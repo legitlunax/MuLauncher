@@ -1,0 +1,469 @@
+import { computeCrc32Bytes } from './crc32';
+import { applyGraphicsPreset, createDefaultRootConfigIni } from './rootConfigIni';
+import type { PatchEntry, ServerProfile, WebServerState } from './types';
+
+function makeSeedPatch(
+  id: string,
+  relativePath: string,
+  category: PatchEntry['category'],
+  version: string,
+  required: boolean,
+  payloadSeed: string,
+  sha256: string
+): PatchEntry {
+  const bytes = new TextEncoder().encode(payloadSeed);
+  return {
+    id,
+    relativePath,
+    category,
+    version,
+    sizeBytes: bytes.byteLength,
+    crc32: computeCrc32Bytes(bytes),
+    sha256,
+    required,
+    updatedAt: '2026-11-12T18:30:00.000Z',
+    content: payloadSeed,
+  };
+}
+
+export function getActiveServer(state: WebServerState, serverId?: string): ServerProfile {
+  const id = serverId ?? state.activeServerId;
+  return state.servers.find((s) => s.id === id) ?? state.servers[0];
+}
+
+export function createInitialWebServerState(): WebServerState {
+  const seasonX: ServerProfile = {
+    id: 'srv-seasonx',
+    shortCode: 'Season X',
+    heroImageUrl: '/src/assets/images/mu_launcher_hero_1794593914592.jpg',
+    heroAssetName: 'hero_seasonx.jpg',
+    defaultInstallDir: 'C:\\Games\\AethelgardMU\\SeasonX',
+    installedByDefault: true,
+    fullClientZip: {
+      packageName: 'Aethelgard-SeasonX-FullClient.zip',
+      archiveUrl: '',
+      clientArchiveVersion: '1.04.22',
+      displayArchiveSize: '1.68 GB',
+      displayExtractedSize: '2.45 GB',
+      includesConfigIni: true,
+      includesMainExe: true,
+    },
+    config: {
+      serverName: 'Aethelgard Season X',
+      seasonLabel: 'Season X · Ep 20',
+      expRate: '150x Dynamic',
+      dropRate: '40%',
+      clientVersion: '1.04.22',
+      minLauncherVersion: '2.4.0',
+      connectServerHost: 'cs-sx.aethelgardmu.net',
+      connectServerPort: 44405,
+      launcherWebHost: '',
+      launcherWebPort: 443,
+      launcherWebProtocol: 'https',
+      launcherAssetsDir: 'Data/launcher',
+      updateBaseUrl: '',
+      websiteUrl: 'https://aethelgardmu.net',
+      discordUrl: 'https://discord.gg/aethelgardmu',
+      maintenanceMode: false,
+      maintenanceMessage:
+        'Scheduled realm maintenance in progress. Castle Siege database backup completing shortly.',
+    },
+    mainExe: {
+      executableName: 'main.exe',
+      requiredParentProcess: 'Launcher.exe',
+      enforceParentCheck: true,
+      cliTemplate: 'connect /u{HOST} /p{PORT} /t{TOKEN}',
+      mutexName: 'WZ_MU_AETHELGARD_SX',
+      enforceMutex: true,
+      requireAdmin: true,
+      enforceWorkingDir: true,
+      registryPath: 'HKEY_CURRENT_USER\\Software\\Webzen\\Mu\\Config',
+      writeRegistryOnLaunch: true,
+      requireLaunchToken: true,
+      maxMultiClient: 3,
+      antiCheatDll: 'MHPClient.dll',
+      verifyCriticalDlls: true,
+      customMainDll: 'Main.dll',
+      targetArchitecture: 'x86-universal',
+      dpiAwareness: 'system',
+      windowsCompatLayer: 'none',
+      forceTls12Legacy: true,
+      registry32BitView: true,
+    },
+    patches: [
+      makeSeedPatch(
+        'sx-main-exe',
+        'main.exe',
+        'executable',
+        '1.04.22',
+        true,
+        'MZ_WEBZEN_MU_SEASONX_MAIN_EXE_BUILD_10422',
+        '8e7d4b3a91c05e28f3d67a19b24c8e0f5a123456789abcdef0123456789abcde'
+      ),
+      makeSeedPatch(
+        'sx-main-dll',
+        'Main.dll',
+        'library',
+        '1.04.22',
+        true,
+        'AETHELGARD_SEASONX_MAIN_DLL_V24',
+        '1f3a9d7c5e8b2046a1c3e5f7091b3d5f7a9c1e3b5d7f90123456789abcdef012'
+      ),
+      makeSeedPatch(
+        'sx-mhp-dll',
+        'MHPClient.dll',
+        'library',
+        '1.04.22',
+        true,
+        'MHP_ANTICHEAT_SX_CRC_GUARD',
+        '4c8e2a6f0b9d1357e9a1c3e5f7091b3d5f7a9c1e3b5d7f90123456789abcdef0'
+      ),
+      makeSeedPatch(
+        'sx-item-bmd',
+        'Data/Local/Eng/Item_eng.bmd',
+        'data',
+        '1.04.22',
+        true,
+        'MU_BMD_ITEM_TABLE_SX_MASTERY_SETS_V10422',
+        '9a2c4e6f80123456789abcdef0123456789abcdef0123456789abcdef0123456'
+      ),
+      makeSeedPatch(
+        'sx-text-bmd',
+        'Data/Local/Eng/Text_eng.bmd',
+        'data',
+        '1.04.22',
+        false,
+        'MU_BMD_LOCALIZATION_SX_ENG_V10422',
+        '7b5d3f1a9c8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a19081726354453627180'
+      ),
+      makeSeedPatch(
+        'sx-launcher-exe',
+        'Launcher.exe',
+        'launcher',
+        '2.4.0',
+        true,
+        'AETHELGARD_HEXTECH_LAUNCHER_SELF_UPDATE_V240',
+        '3e5a7c9d1b3f5a7c9e1d3b5f7a9c1e3d5b7f9a1c3e5d7b9f1a3c5e7d9b1f3a5c'
+      ),
+      makeSeedPatch(
+        'sx-version-dat',
+        'Data/launcher/version.dat',
+        'launcher',
+        '1.04.22',
+        true,
+        'Version=1.04.22\nServerId=srv-seasonx',
+        '4a1c8e2d9b7f5031c8e2d9b7f50314a1c8e2d9b7f50314a1c8e2d9b7f50314a1'
+      ),
+      makeSeedPatch(
+        'sx-asset-hero',
+        'Data/launcher/assets/hero_seasonx.jpg',
+        'launcher',
+        '2.4.0',
+        false,
+        'ASSET_HERO_SEASONX_BACKDROP',
+        '5b2d9f3e0c8a6142d9f3e0c8a61425b2d9f3e0c8a61425b2d9f3e0c8a61425b2'
+      ),
+    ],
+    news: [
+      {
+        id: 'sx-news-1',
+        title: 'Season X Patch 1.04.22: Blood Angel & Apocalypse Socket Balancing',
+        category: 'Patch Notes',
+        summary:
+          'Updated Item_eng.bmd, refined Dark Wizard AoE cooldown scaling, and reinforced MHPClient.dll memory guard.',
+        publishedAt: '2026-11-12',
+      },
+      {
+        id: 'sx-news-2',
+        title: 'Castle Siege Registration Open for Sunday 20:00 UTC',
+        category: 'Event',
+        summary:
+          'Guild Masters with 200+ members may submit Sign of Lord seals at Lorencia Guards before Saturday midnight.',
+        publishedAt: '2026-11-11',
+      },
+      {
+        id: 'sx-news-3',
+        title: 'Multi-Server Launcher v2.4.0: Direct .zip Client Install & AutoUpdate',
+        category: 'Notice',
+        summary:
+          'Download complete Season X, Classic 99b, or Season 6 Ep 3 clients via streaming .zip installation and keep each folder synced.',
+        publishedAt: '2026-11-09',
+      },
+    ],
+    events: [
+      { id: 'sx-ev-1', name: 'Blood Castle', intervalMinutes: 120, offsetMinutes: 15, mapName: 'Devias Church' },
+      { id: 'sx-ev-2', name: 'Devil Square', intervalMinutes: 180, offsetMinutes: 45, mapName: 'Noria Portal' },
+      { id: 'sx-ev-3', name: 'Chaos Castle', intervalMinutes: 240, offsetMinutes: 30, mapName: 'Lorencia Ring' },
+      { id: 'sx-ev-4', name: 'Castle Siege', intervalMinutes: 10080, offsetMinutes: 1200, mapName: 'Valley of Loren' },
+    ],
+    realms: [
+      { id: 'sx-r1', name: 'SeasonX-1', subCode: 0, type: 'Non-PVP', online: true, playersOnline: 218, maxPlayers: 400 },
+      { id: 'sx-r2', name: 'SeasonX-PVP', subCode: 1, type: 'PVP', online: true, playersOnline: 164, maxPlayers: 350 },
+      { id: 'sx-r3', name: 'Loren-Siege', subCode: 19, type: 'Castle Siege', online: true, playersOnline: 42, maxPlayers: 500 },
+    ],
+    rootConfigIni: createDefaultRootConfigIni(),
+  };
+
+  const classic99bRootCfg = applyGraphicsPreset(createDefaultRootConfigIni(), 0);
+  classic99bRootCfg.graphics.NewEngine = 0;
+  classic99bRootCfg.graphics.FpsTarget = 30;
+  classic99bRootCfg.graphics.FpsLimitMode = 30;
+
+  const classic99b: ServerProfile = {
+    id: 'srv-99b',
+    shortCode: '99b',
+    heroImageUrl: '/src/assets/images/mu_classic_99b_hero_1794594850590.jpg',
+    heroAssetName: 'hero_99b.jpg',
+    defaultInstallDir: 'C:\\Games\\AethelgardMU\\Classic99b',
+    installedByDefault: false,
+    fullClientZip: {
+      packageName: 'Lorencia-99b-FullClient.zip',
+      archiveUrl: '',
+      clientArchiveVersion: '0.99.62',
+      displayArchiveSize: '214 MB',
+      displayExtractedSize: '390 MB',
+      includesConfigIni: true,
+      includesMainExe: true,
+    },
+    config: {
+      serverName: 'Lorencia Classic 99b',
+      seasonLabel: 'Version 0.99b+',
+      expRate: '15x Hardcore',
+      dropRate: '25%',
+      clientVersion: '0.99.62',
+      minLauncherVersion: '2.4.0',
+      connectServerHost: 'cs-99b.aethelgardmu.net',
+      connectServerPort: 44406,
+      launcherWebHost: '',
+      launcherWebPort: 443,
+      launcherWebProtocol: 'https',
+      launcherAssetsDir: 'Data/launcher',
+      updateBaseUrl: '',
+      websiteUrl: 'https://99b.aethelgardmu.net',
+      discordUrl: 'https://discord.gg/aethelgardmu',
+      maintenanceMode: false,
+      maintenanceMessage: 'Lorencia 99b maintenance window.',
+    },
+    mainExe: {
+      executableName: 'main.exe',
+      requiredParentProcess: 'Launcher.exe',
+      enforceParentCheck: true,
+      cliTemplate: 'connect /u{HOST} /p{PORT} /t{TOKEN}',
+      mutexName: 'WZ_MU_CLASSIC_99B',
+      enforceMutex: true,
+      requireAdmin: true,
+      enforceWorkingDir: true,
+      registryPath: 'HKEY_CURRENT_USER\\Software\\Webzen\\Mu\\Config',
+      writeRegistryOnLaunch: true,
+      requireLaunchToken: true,
+      maxMultiClient: 2,
+      antiCheatDll: 'MHPClient99b.dll',
+      verifyCriticalDlls: true,
+      customMainDll: 'Main99b.dll',
+      targetArchitecture: 'x86-universal',
+      dpiAwareness: 'system',
+      windowsCompatLayer: 'WIN7RTM',
+      forceTls12Legacy: true,
+      registry32BitView: true,
+    },
+    patches: [
+      makeSeedPatch(
+        '99b-main-exe',
+        'main.exe',
+        'executable',
+        '0.99.62',
+        true,
+        'MZ_WEBZEN_CLASSIC_099B_MAIN_EXE_BUILD_09962',
+        'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
+      ),
+      makeSeedPatch(
+        '99b-main-dll',
+        'Main99b.dll',
+        'library',
+        '0.99.62',
+        true,
+        'CLASSIC_99B_MAIN_DLL_CAMERA_GLOW_V62',
+        'b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1'
+      ),
+      makeSeedPatch(
+        '99b-mhp-dll',
+        'MHPClient99b.dll',
+        'library',
+        '0.99.62',
+        true,
+        'MHP_99B_ANTICHEAT_MODULE',
+        'c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2'
+      ),
+      makeSeedPatch(
+        '99b-item-bmd',
+        'Data/Local/Item.bmd',
+        'data',
+        '0.99.62',
+        true,
+        'MU_99B_CLASSIC_ITEM_BMD_NO_SOCKETS',
+        'd4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3'
+      ),
+      makeSeedPatch(
+        '99b-version-dat',
+        'Data/launcher/version.dat',
+        'launcher',
+        '0.99.62',
+        true,
+        'Version=0.99.62\nServerId=srv-99b',
+        'e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4'
+      ),
+    ],
+    news: [
+      {
+        id: '99b-news-1',
+        title: 'Classic 99b+ Nostalgia Server: Pure 3-Class Meta & +11 Glow',
+        category: 'Notice',
+        summary:
+          'Install the lightweight 214 MB .zip full client directly into its own folder alongside your Season X installation.',
+        publishedAt: '2026-11-11',
+      },
+      {
+        id: '99b-news-2',
+        title: 'Patch 0.99.62: Stadium Spot Respawn & Chaos Mix Rate Polish',
+        category: 'Patch Notes',
+        summary:
+          'Balanced Arena/Stadium monster density and verified Win7-Win11 DirectX compatibility.',
+        publishedAt: '2026-11-08',
+      },
+    ],
+    events: [
+      { id: '99b-ev-1', name: 'Blood Castle +6', intervalMinutes: 60, offsetMinutes: 0, mapName: 'Devias Church' },
+      { id: '99b-ev-2', name: 'Devil Square +4', intervalMinutes: 120, offsetMinutes: 30, mapName: 'Noria Portal' },
+      { id: '99b-ev-3', name: 'Golden Invasion', intervalMinutes: 180, offsetMinutes: 10, mapName: 'Lorencia / Noria' },
+    ],
+    realms: [
+      { id: '99b-r1', name: 'Classic-1', subCode: 0, type: 'PVP', online: true, playersOnline: 192, maxPlayers: 250 },
+      { id: '99b-r2', name: 'Classic-VIP', subCode: 1, type: 'Non-PVP', online: true, playersOnline: 84, maxPlayers: 150 },
+    ],
+    rootConfigIni: classic99bRootCfg,
+  };
+
+  const season6RootCfg = applyGraphicsPreset(createDefaultRootConfigIni(), 3);
+
+  const season6: ServerProfile = {
+    id: 'srv-season6',
+    shortCode: 'S6E3',
+    heroImageUrl: '/src/assets/images/mu_season6_hero_1794594850943.jpg',
+    heroAssetName: 'hero_s6.jpg',
+    defaultInstallDir: 'C:\\Games\\AethelgardMU\\Season6Ep3',
+    installedByDefault: false,
+    fullClientZip: {
+      packageName: 'Valhalla-S6Ep3-FullClient.zip',
+      archiveUrl: '',
+      clientArchiveVersion: '1.03.52',
+      displayArchiveSize: '745 MB',
+      displayExtractedSize: '1.12 GB',
+      includesConfigIni: true,
+      includesMainExe: true,
+    },
+    config: {
+      serverName: 'Valhalla Season 6 Ep 3',
+      seasonLabel: 'Season 6 · Ep 3',
+      expRate: '500x Fast PVP',
+      dropRate: '60%',
+      clientVersion: '1.03.52',
+      minLauncherVersion: '2.4.0',
+      connectServerHost: 'cs-s6.aethelgardmu.net',
+      connectServerPort: 44407,
+      launcherWebHost: '',
+      launcherWebPort: 443,
+      launcherWebProtocol: 'https',
+      launcherAssetsDir: 'Data/launcher',
+      updateBaseUrl: '',
+      websiteUrl: 'https://s6.aethelgardmu.net',
+      discordUrl: 'https://discord.gg/aethelgardmu',
+      maintenanceMode: false,
+      maintenanceMessage: 'Season 6 Ep 3 maintenance.',
+    },
+    mainExe: {
+      executableName: 'main.exe',
+      requiredParentProcess: 'Launcher.exe',
+      enforceParentCheck: true,
+      cliTemplate: 'connect /u{HOST} /p{PORT} /t{TOKEN}',
+      mutexName: 'WZ_MU_VALHALLA_S6E3',
+      enforceMutex: true,
+      requireAdmin: true,
+      enforceWorkingDir: true,
+      registryPath: 'HKEY_CURRENT_USER\\Software\\Webzen\\Mu\\Config',
+      writeRegistryOnLaunch: true,
+      requireLaunchToken: true,
+      maxMultiClient: 4,
+      antiCheatDll: 'MHPClient.dll',
+      verifyCriticalDlls: true,
+      customMainDll: 'Main.dll',
+      targetArchitecture: 'x86-universal',
+      dpiAwareness: 'perMonitorV2',
+      windowsCompatLayer: 'none',
+      forceTls12Legacy: true,
+      registry32BitView: true,
+    },
+    patches: [
+      makeSeedPatch(
+        's6-main-exe',
+        'main.exe',
+        'executable',
+        '1.03.52',
+        true,
+        'MZ_WEBZEN_S6E3_MAIN_EXE_BUILD_10352',
+        '11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff'
+      ),
+      makeSeedPatch(
+        's6-main-dll',
+        'Main.dll',
+        'library',
+        '1.03.52',
+        true,
+        'VALHALLA_S6E3_MAIN_DLL_CUSTOM_WINGS',
+        '223344556677889900aabbccddeeff11223344556677889900aabbccddeeff11'
+      ),
+      makeSeedPatch(
+        's6-item-bmd',
+        'Data/Local/Eng/Item_eng.bmd',
+        'data',
+        '1.03.52',
+        true,
+        'MU_S6E3_ITEM_BMD_ENG',
+        '3344556677889900aabbccddeeff11223344556677889900aabbccddeeff1122'
+      ),
+      makeSeedPatch(
+        's6-version-dat',
+        'Data/launcher/version.dat',
+        'launcher',
+        '1.03.52',
+        true,
+        'Version=1.03.52\nServerId=srv-season6',
+        '44556677889900aabbccddeeff11223344556677889900aabbccddeeff112233'
+      ),
+    ],
+    news: [
+      {
+        id: 's6-news-1',
+        title: 'Valhalla S6 Ep3: Crywolf Fortress & Kanturu Maya Boss',
+        category: 'Event',
+        summary:
+          'Download the full 745 MB Season 6 Ep3 .zip client and dive straight into Rage Fighter & Summoner arenas.',
+        publishedAt: '2026-11-10',
+      },
+    ],
+    events: [
+      { id: 's6-ev-1', name: 'Crywolf Fortress', intervalMinutes: 360, offsetMinutes: 60, mapName: 'Crywolf' },
+      { id: 's6-ev-2', name: 'Kanturu Maya', intervalMinutes: 480, offsetMinutes: 120, mapName: 'Kanturu Relics' },
+    ],
+    realms: [
+      { id: 's6-r1', name: 'Valhalla-PVP', subCode: 0, type: 'PVP', online: true, playersOnline: 148, maxPlayers: 400 },
+      { id: 's6-r2', name: 'Valhalla-Castle', subCode: 19, type: 'Castle Siege', online: true, playersOnline: 38, maxPlayers: 400 },
+    ],
+    rootConfigIni: season6RootCfg,
+  };
+
+  return {
+    networkName: 'Aethelgard MU Network',
+    activeServerId: 'srv-seasonx',
+    servers: [seasonX, classic99b, season6],
+  };
+}

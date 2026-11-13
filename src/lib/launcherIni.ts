@@ -1,0 +1,216 @@
+import type { ServerConfig, ServerProfile, WebServerState } from './types';
+
+export interface ParsedLauncherIni {
+  webServerHost: string;
+  webServerPort: number;
+  protocol: 'http' | 'https';
+  manifestPath: string;
+  patchListPath: string;
+  handshakePath: string;
+  updatePath: string;
+  clientZipPath: string;
+  assetsDir: string;
+  versionFile: string;
+  cacheDir: string;
+  clientVersion: string;
+  minLauncherVersion: string;
+  serverCount: number;
+}
+
+export function normalizeAssetsDir(dir: string): string {
+  const cleaned = dir.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  return cleaned || 'Data/launcher';
+}
+
+export function resolveWebServerOrigin(
+  config: Pick<ServerConfig, 'launcherWebHost' | 'launcherWebPort' | 'launcherWebProtocol'>,
+  fallbackOrigin: string
+): { protocol: 'http' | 'https'; host: string; port: number; origin: string } {
+  const hostInput = (config.launcherWebHost ?? '').trim();
+  if (!hostInput) {
+    try {
+      const url = new URL(fallbackOrigin);
+      const protocol = url.protocol === 'https:' ? 'https' : 'http';
+      const port = url.port ? parseInt(url.port, 10) : protocol === 'https' ? 443 : 80;
+      return { protocol, host: url.hostname, port, origin: url.origin };
+    } catch {
+      return {
+        protocol: 'http',
+        host: '127.0.0.1',
+        port: 3000,
+        origin: 'http://127.0.0.1:3000',
+      };
+    }
+  }
+
+  const protocol = config.launcherWebProtocol === 'https' ? 'https' : 'http';
+  const port = Number(config.launcherWebPort) || (protocol === 'https' ? 443 : 80);
+  const omitPort =
+    (protocol === 'https' && port === 443) || (protocol === 'http' && port === 80);
+  const origin = `${protocol}://${hostInput}${omitPort ? '' : `:${port}`}`;
+  return { protocol, host: hostInput, port, origin };
+}
+
+export function resolveClientZipUrl(server: ServerProfile, origin: string): string {
+  const custom = server.fullClientZip.archiveUrl.trim();
+  if (custom) return custom;
+  return `${origin.replace(/\/+$/, '')}/api/servers/${server.id}/client-package.zip`;
+}
+
+export function generateLauncherIni(
+  stateOrServer: WebServerState | ServerProfile,
+  fallbackOrigin: string,
+  targetServerId?: string
+): string {
+  const isState = 'servers' in stateOrServer;
+  const servers: ServerProfile[] = isState ? stateOrServer.servers : [stateOrServer];
+  const primary: ServerProfile = isState
+    ? servers.find((s) => s.id === (targetServerId ?? stateOrServer.activeServerId)) ?? servers[0]
+    : stateOrServer;
+  const networkName = isState ? stateOrServer.networkName : primary.config.serverName;
+
+  const resolved = resolveWebServerOrigin(primary.config, fallbackOrigin);
+  const assetsDirWin = normalizeAssetsDir(primary.config.launcherAssetsDir).replace(/\//g, '\\');
+
+  const serverKeys = servers.map((srv, idx) => `Server${idx}=${srv.id}`).join('\n');
+  const serverSections = servers
+    .map((srv) => {
+      const srvResolved = resolveWebServerOrigin(srv.config, fallbackOrigin);
+      const updateUrl =
+        srv.config.updateBaseUrl.trim() || `${srvResolved.origin}/api/servers/${srv.id}/updates`;
+      const zipUrl = resolveClientZipUrl(srv, srvResolved.origin);
+      return `[Server.${srv.id}]
+Name=${srv.config.serverName}
+ShortCode=${srv.shortCode}
+Season=${srv.config.seasonLabel}
+InstallDir=${srv.defaultInstallDir}
+ClientZipUrl=${zipUrl}
+ClientZipName=${srv.fullClientZip.packageName}
+ManifestUrl=${srvResolved.origin}/api/servers/${srv.id}/manifest
+PatchListUrl=${srvResolved.origin}/api/servers/${srv.id}/patchlist.txt
+HandshakeUrl=${srvResolved.origin}/api/servers/${srv.id}/launch-handshake
+UpdateBaseUrl=${updateUrl}
+Executable=${srv.mainExe.executableName}
+ConnectServerHost=${srv.config.connectServerHost}
+ConnectServerPort=${srv.config.connectServerPort}
+CliTemplate=${srv.mainExe.cliTemplate}
+MutexName=${srv.mainExe.mutexName}
+ClientVersion=${srv.config.clientVersion}`;
+    })
+    .join('\n\n');
+
+  return `; ============================================================================
+; ${networkName} — Multi-Server Client Launcher Configuration
+; Location: %root%\\${assetsDirWin}\\launcher.ini
+; ============================================================================
+
+[WebServer]
+; IP address or domain hosting the AutoUpdate & .zip Client WebServer
+Host=${resolved.host}
+Port=${resolved.port}
+Protocol=${resolved.protocol}
+ManifestPath=/api/servers/${primary.id}/manifest
+PatchListPath=/api/servers/${primary.id}/patchlist.txt
+HandshakePath=/api/servers/${primary.id}/launch-handshake
+UpdateBasePath=/api/servers/${primary.id}/updates
+ClientZipPath=/api/servers/${primary.id}/client-package.zip
+
+[Launcher]
+; All client-side launcher assets, ini, cache, and version state live inside %root%\\${assetsDirWin}
+NetworkName=${networkName}
+DefaultServerId=${primary.id}
+ServerName=${primary.config.serverName}
+AssetsDir=${assetsDirWin}
+VersionFile=${assetsDirWin}\\version.dat
+CacheDir=${assetsDirWin}\\cache
+HeroImage=${assetsDirWin}\\assets\\${primary.heroAssetName}
+CrestImage=${assetsDirWin}\\assets\\crest.jpg
+SiegeImage=${assetsDirWin}\\assets\\siege.jpg
+MinLauncherVersion=${primary.config.minLauncherVersion}
+
+[AutoUpdate]
+ClientVersion=${primary.config.clientVersion}
+VerifyCRC32=1
+SelfUpdateFile=Launcher.exe
+
+[MainExe]
+Executable=${primary.mainExe.executableName}
+ConnectServerHost=${primary.config.connectServerHost}
+ConnectServerPort=${primary.config.connectServerPort}
+CliTemplate=${primary.mainExe.cliTemplate}
+MutexName=${primary.mainExe.mutexName}
+
+[ServerList]
+Count=${servers.length}
+${serverKeys}
+
+${serverSections}
+`;
+}
+
+export function generateVersionDat(server: ServerProfile): string {
+  return `[ClientVersion]
+ServerId=${server.id}
+Version=${server.config.clientVersion}
+LauncherVersion=${server.config.minLauncherVersion}
+AssetsDir=${normalizeAssetsDir(server.config.launcherAssetsDir).replace(/\//g, '\\')}
+UpdatedAt=${new Date().toISOString()}
+`;
+}
+
+export function parseLauncherIni(iniText: string): ParsedLauncherIni {
+  const map: Record<string, Record<string, string>> = {};
+  let currentSection = 'General';
+
+  for (const rawLine of iniText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith(';') || line.startsWith('#')) continue;
+    if (line.startsWith('[') && line.endsWith(']')) {
+      currentSection = line.slice(1, -1).trim();
+      if (!map[currentSection]) map[currentSection] = {};
+      continue;
+    }
+    const eqIdx = line.indexOf('=');
+    if (eqIdx > 0) {
+      const key = line.slice(0, eqIdx).trim();
+      const val = line.slice(eqIdx + 1).trim();
+      if (!map[currentSection]) map[currentSection] = {};
+      map[currentSection][key] = val;
+    }
+  }
+
+  const ws = map.WebServer ?? {};
+  const launcher = map.Launcher ?? {};
+  const auto = map.AutoUpdate ?? {};
+  const serverList = map.ServerList ?? {};
+
+  const protocol = ws.Protocol?.toLowerCase() === 'http' ? 'http' : 'https';
+  const port = parseInt(ws.Port ?? '', 10) || (protocol === 'https' ? 443 : 80);
+
+  return {
+    webServerHost: ws.Host ?? '',
+    webServerPort: port,
+    protocol,
+    manifestPath: ws.ManifestPath || '/api/manifest',
+    patchListPath: ws.PatchListPath || '/api/patchlist.txt',
+    handshakePath: ws.HandshakePath || '/api/launch-handshake',
+    updatePath: ws.UpdateBasePath || '/api/updates',
+    clientZipPath: ws.ClientZipPath || '/api/servers/srv-seasonx/client-package.zip',
+    assetsDir: normalizeAssetsDir(launcher.AssetsDir || 'Data/launcher'),
+    versionFile: (launcher.VersionFile || 'Data/launcher/version.dat').replace(/\\/g, '/'),
+    cacheDir: (launcher.CacheDir || 'Data/launcher/cache').replace(/\\/g, '/'),
+    clientVersion: auto.ClientVersion || '1.04.22',
+    minLauncherVersion: launcher.MinLauncherVersion || '2.4.0',
+    serverCount: parseInt(serverList.Count ?? '1', 10) || 1,
+  };
+}
+
+export function buildManifestUrlFromIni(parsed: ParsedLauncherIni): string {
+  const host = parsed.webServerHost.trim();
+  if (!host) return parsed.manifestPath;
+  const omitPort =
+    (parsed.protocol === 'https' && parsed.webServerPort === 443) ||
+    (parsed.protocol === 'http' && parsed.webServerPort === 80);
+  const path = parsed.manifestPath.startsWith('/') ? parsed.manifestPath : `/${parsed.manifestPath}`;
+  return `${parsed.protocol}://${host}${omitPort ? '' : `:${parsed.webServerPort}`}${path}`;
+}

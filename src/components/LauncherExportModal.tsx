@@ -1,0 +1,196 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, Download, FileCode2, X } from 'lucide-react';
+import {
+  generateAppManifest,
+  generateBuildBat,
+  generateCsproj,
+  generateLauncherCs,
+  generateReadmeMd,
+} from '../lib/launcherGenerator';
+import {
+  generateLauncherIni,
+  generateVersionDat,
+  normalizeAssetsDir,
+} from '../lib/launcherIni';
+import { serializeRootConfigIni } from '../lib/rootConfigIni';
+import { getActiveServer } from '../lib/seedState';
+import type { WebServerState } from '../lib/types';
+
+interface LauncherExportModalProps {
+  open: boolean;
+  state: WebServerState;
+  selectedServerId: string;
+  onClose: () => void;
+}
+
+type KitFileId =
+  | 'Data/launcher/launcher.ini'
+  | 'config.ini'
+  | 'Data/launcher/version.dat'
+  | 'Launcher.cs'
+  | 'MuLauncher.csproj'
+  | 'app.manifest'
+  | 'build-launcher.bat'
+  | 'README.md';
+
+export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
+  open,
+  state,
+  selectedServerId,
+  onClose,
+}) => {
+  const [selectedFile, setSelectedFile] = useState<KitFileId>('Data/launcher/launcher.ini');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+  const activeSrv = getActiveServer(state, selectedServerId);
+  const assetsDir = normalizeAssetsDir(activeSrv.config.launcherAssetsDir);
+
+  const files = useMemo<Record<KitFileId, string>>(
+    () => ({
+      'Data/launcher/launcher.ini': generateLauncherIni(state, origin, activeSrv.id),
+      'config.ini': serializeRootConfigIni(activeSrv.rootConfigIni),
+      'Data/launcher/version.dat': generateVersionDat(activeSrv),
+      'Launcher.cs': generateLauncherCs(state, origin),
+      'MuLauncher.csproj': generateCsproj(state),
+      'app.manifest': generateAppManifest(state),
+      'build-launcher.bat': generateBuildBat(state),
+      'README.md': generateReadmeMd(state, origin),
+    }),
+    [state, origin, activeSrv]
+  );
+
+  if (!open) return null;
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(files[selectedFile]);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard fallback ignored if blocked
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="export-kit-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+    >
+      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-sm border border-[#463714] bg-[#091428] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[#1E2837] px-6 py-4">
+          <div>
+            <h2
+              id="export-kit-title"
+              className="font-display text-lg font-semibold text-[#F0E6D2]"
+            >
+              Launcher-First Windows Bootstrapper Kit ({state.servers.length} Servers)
+            </h2>
+            <p className="mt-0.5 text-xs text-[#A09B8C]">
+              Install <span className="font-mono text-[#F0E6D2]">Launcher.exe</span> + <span className="font-mono text-[#C8AA6E]">{assetsDir.replace(/\//g, '\\')}\</span> first (~4 MB). Individual server <span className="font-mono text-[#0AC8B9]">.zip</span> clients download &amp; update afterwards.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Export Modal"
+            className="rounded-sm p-2 text-[#A09B8C] hover:bg-[#1E2837] hover:text-white transition-colors"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-[#1E2837] bg-[#010A13] px-6 py-2.5">
+          {(Object.keys(files) as KitFileId[]).map((fileId) => (
+            <button
+              key={fileId}
+              type="button"
+              onClick={() => setSelectedFile(fileId)}
+              className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1.5 font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 ${
+                selectedFile === fileId
+                  ? 'bg-[#091428] text-[#C8AA6E] border border-[#463714]'
+                  : 'text-[#A09B8C] hover:text-white border border-transparent'
+              }`}
+            >
+              <FileCode2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+              {fileId}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative flex-1 overflow-auto bg-[#010A13] p-5">
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="sticky top-0 float-right inline-flex items-center gap-1.5 rounded-sm border border-[#463714] bg-[#091428] px-3 py-1.5 text-xs font-medium text-[#F0E6D2] hover:border-[#C8AA6E] hover:text-white transition-colors"
+          >
+            {copied ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                Copied
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                Copy File
+              </>
+            )}
+          </button>
+          <pre className="font-mono text-xs leading-relaxed text-[#D1D5DB] whitespace-pre-wrap break-words">
+            {files[selectedFile]}
+          </pre>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#1E2837] bg-[#091428] px-6 py-4">
+          <div className="text-xs text-[#A09B8C]">
+            Active preview config: <span className="font-mono text-[#F0E6D2]">{activeSrv.config.serverName}</span> ({activeSrv.shortCode})
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={`/api/config.ini?serverId=${encodeURIComponent(activeSrv.id)}`}
+              download="config.ini"
+              className="inline-flex items-center gap-1.5 rounded-sm border border-[#1E2837] px-3.5 py-2 text-xs font-medium text-[#F0E6D2] hover:bg-[#1E2837] transition-colors"
+            >
+              <Download className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
+              config.ini
+            </a>
+            <a
+              href={`/api/launcher.ini?serverId=${encodeURIComponent(activeSrv.id)}`}
+              download="launcher.ini"
+              className="inline-flex items-center gap-1.5 rounded-sm border border-[#1E2837] px-3.5 py-2 text-xs font-medium text-[#F0E6D2] hover:bg-[#1E2837] transition-colors"
+            >
+              <Download className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
+              launcher.ini
+            </a>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-sm border border-[#1E2837] px-4 py-2 text-xs font-medium text-[#A09B8C] hover:bg-[#1E2837] hover:text-white transition-colors"
+            >
+              Close
+            </button>
+            <a
+              href="/api/export-launcher-kit"
+              download
+              className="inline-flex items-center gap-2 rounded-sm bg-[#C8AA6E] px-5 py-2 text-xs font-semibold text-[#010A13] hover:bg-[#D9BC82] transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Download Launcher Bootstrapper (.zip)
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

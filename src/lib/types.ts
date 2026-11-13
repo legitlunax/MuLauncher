@@ -1,0 +1,206 @@
+import type { RootConfigIni } from './rootConfigIni';
+
+export type ResolutionPreset =
+  | '640x480'
+  | '800x600'
+  | '1024x768'
+  | '1280x1024'
+  | '1366x768'
+  | '1600x900'
+  | '1920x1080'
+  | '2560x1440';
+
+export type ClientLanguage = 'Eng' | 'Por' | 'Spn' | 'Kor' | 'Vtm';
+
+export type PatchCategory = 'executable' | 'library' | 'data' | 'launcher';
+
+export interface ServerConfig {
+  serverName: string;
+  seasonLabel: string;
+  expRate: string;
+  dropRate: string;
+  clientVersion: string;
+  minLauncherVersion: string;
+  connectServerHost: string;
+  connectServerPort: number;
+  launcherWebHost: string;
+  launcherWebPort: number;
+  launcherWebProtocol: 'http' | 'https';
+  launcherAssetsDir: string;
+  updateBaseUrl: string;
+  websiteUrl: string;
+  discordUrl: string;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+}
+
+export interface MainExeRequirements {
+  executableName: string;
+  requiredParentProcess: string;
+  enforceParentCheck: boolean;
+  cliTemplate: string;
+  mutexName: string;
+  enforceMutex: boolean;
+  requireAdmin: boolean;
+  enforceWorkingDir: boolean;
+  registryPath: string;
+  writeRegistryOnLaunch: boolean;
+  requireLaunchToken: boolean;
+  maxMultiClient: number;
+  antiCheatDll: string;
+  verifyCriticalDlls: boolean;
+  customMainDll: string;
+  targetArchitecture: 'x86-universal' | 'net8-x86' | 'net8-x64';
+  dpiAwareness: 'system' | 'perMonitorV2' | 'unaware';
+  windowsCompatLayer: 'none' | 'WIN7RTM' | 'WIN8RTM';
+  forceTls12Legacy: boolean;
+  registry32BitView: boolean;
+}
+
+export interface FullClientZipPackage {
+  packageName: string;
+  archiveUrl: string;
+  clientArchiveVersion: string;
+  displayArchiveSize: string;
+  displayExtractedSize: string;
+  includesConfigIni: boolean;
+  includesMainExe: boolean;
+}
+
+export interface PatchEntry {
+  id: string;
+  relativePath: string;
+  category: PatchCategory;
+  version: string;
+  sizeBytes: number;
+  crc32: string;
+  sha256: string;
+  required: boolean;
+  updatedAt: string;
+  content?: string;
+}
+
+export interface NewsItem {
+  id: string;
+  title: string;
+  category: 'Patch Notes' | 'Event' | 'Notice';
+  summary: string;
+  publishedAt: string;
+}
+
+export interface EventScheduleItem {
+  id: string;
+  name: string;
+  intervalMinutes: number;
+  offsetMinutes: number;
+  mapName: string;
+}
+
+export interface ServerRealm {
+  id: string;
+  name: string;
+  subCode: number;
+  type: 'Non-PVP' | 'PVP' | 'Castle Siege';
+  online: boolean;
+  playersOnline: number;
+  maxPlayers: number;
+}
+
+export interface ServerProfile {
+  id: string;
+  shortCode: string;
+  heroImageUrl: string;
+  heroAssetName: string;
+  defaultInstallDir: string;
+  installedByDefault: boolean;
+  fullClientZip: FullClientZipPackage;
+  config: ServerConfig;
+  mainExe: MainExeRequirements;
+  patches: PatchEntry[];
+  news: NewsItem[];
+  events: EventScheduleItem[];
+  realms: ServerRealm[];
+  rootConfigIni: RootConfigIni;
+}
+
+export interface ClientOptions {
+  resolution: ResolutionPreset;
+  windowMode: boolean;
+  colorDepth: 16 | 32;
+  soundEnabled: boolean;
+  musicEnabled: boolean;
+  volumeLevel: number;
+  language: ClientLanguage;
+  rememberAccount: string;
+}
+
+export interface RegistryWriteEntry {
+  keyPath: string;
+  valueName: string;
+  valueType: 'REG_DWORD' | 'REG_SZ';
+  value: number | string;
+}
+
+export interface PreflightCheckStep {
+  id: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface LaunchHandshakeResponse {
+  allowed: boolean;
+  serverId?: string;
+  serverName?: string;
+  reason?: string;
+  launchToken?: string;
+  commandLine: string;
+  executablePath: string;
+  workingDirectory: string;
+  mutexName: string;
+  uacElevation: 'requireAdministrator' | 'asInvoker';
+  registryWrites: RegistryWriteEntry[];
+  rootConfigSummary?: {
+    path: string;
+    presetLabel: string;
+    fpsTarget: number;
+    newEngine: boolean;
+    borderless: boolean;
+    languageCode: string;
+  };
+  checks: PreflightCheckStep[];
+  issuedAt: string;
+}
+
+export interface AutoUpdateManifest {
+  serverId: string;
+  serverName: string;
+  shortCode: string;
+  clientVersion: string;
+  minLauncherVersion: string;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  connectServerHost: string;
+  connectServerPort: number;
+  updateBaseUrl: string;
+  clientZipUrl: string;
+  mainExe: MainExeRequirements;
+  files: PatchEntry[];
+  generatedAt: string;
+}
+
+export interface WebServerState {
+  networkName: string;
+  activeServerId: string;
+  servers: ServerProfile[];
+}
+
+export type LocalFileMap = Record<string, { crc32: string; sizeBytes: number }>;
+
+export interface ClientInstallRecord {
+  installed: boolean;
+  installDir: string;
+  installedAt?: string;
+  archiveFileName?: string;
+  extractedFilesCount?: number;
+}

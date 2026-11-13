@@ -1,0 +1,6 @@
+{
+  "name": "Aethelgard MU Launcher & WebServer Admin",
+  "description": "MuOnline Game Launcher with real IEEE CRC32 AutoUpdate engine, WebServer Administration console, main.exe special launch requirements configurator, and downloadable Launcher.exe C# Windows build kit.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

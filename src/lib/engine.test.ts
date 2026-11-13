@@ -1,0 +1,268 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { computeCrc32Text, diffClientManifest, formatBytes } from './crc32';
+import {
+  buildManifestUrlFromIni,
+  generateLauncherIni,
+  generateVersionDat,
+  parseLauncherIni,
+} from './launcherIni';
+import {
+  buildMainExeCliArgs,
+  buildRegistryEntries,
+  bumpPatchVersion,
+  evaluateLaunchPreflight,
+  formatPatchListTxt,
+  getNextEventCountdown,
+  validateMainExeConfig,
+} from './mainExeEngine';
+import {
+  generateAppManifest,
+  generateBuildBat,
+  generateCsproj,
+  generateLauncherCs,
+} from './launcherGenerator';
+import {
+  applyGraphicsPreset,
+  createDefaultRootConfigIni,
+  parseRootConfigIni,
+  serializeRootConfigIni,
+} from './rootConfigIni';
+import { createInitialWebServerState, getActiveServer } from './seedState';
+import type { LocalFileMap, WebServerState } from './types';
+
+function makeMockState(): WebServerState {
+  const base = createInitialWebServerState();
+  const primary = {
+    ...base.servers[0],
+    config: {
+      ...base.servers[0].config,
+      serverName: 'Aethelgard MU',
+      seasonLabel: 'Season 19 Ep 2',
+      launcherWebHost: 'patch.aethelgardmu.net',
+      launcherWebPort: 8443,
+      launcherWebProtocol: 'https' as const,
+      connectServerHost: 'cs.aethelgardmu.net',
+      connectServerPort: 44405,
+    },
+    mainExe: {
+      ...base.servers[0].mainExe,
+      mutexName: 'WZ_MU_CLIENT_GUARD',
+      windowsCompatLayer: 'WIN7RTM' as const,
+    },
+    patches: [
+      {
+        id: 'p1',
+        relativePath: 'main.exe',
+        category: 'executable' as const,
+        version: '1.04.22',
+        sizeBytes: 4096,
+        crc32: computeCrc32Text('main-exe-binary'),
+        sha256: 'abc123',
+        required: true,
+        updatedAt: '2026-11-10T12:00:00.000Z',
+        content: 'main-exe-binary',
+      },
+      {
+        id: 'p2',
+        relativePath: 'Main.dll',
+        category: 'library' as const,
+        version: '1.04.22',
+        sizeBytes: 2048,
+        crc32: computeCrc32Text('main-dll-hook'),
+        sha256: 'def456',
+        required: true,
+        updatedAt: '2026-11-10T12:00:00.000Z',
+        content: 'main-dll-hook',
+      },
+      {
+        id: 'p3',
+        relativePath: 'Data/Local/Item.bmd',
+        category: 'data' as const,
+        version: '1.04.22',
+        sizeBytes: 1024,
+        crc32: computeCrc32Text('item-bmd-data'),
+        sha256: 'ghi789',
+        required: false,
+        updatedAt: '2026-11-10T12:00:00.000Z',
+        content: 'item-bmd-data',
+      },
+    ],
+  };
+
+  return {
+    ...base,
+    servers: [primary, ...base.servers.slice(1)],
+  };
+}
+
+test('IEEE 802.3 CRC32 matches standard test vector "123456789" -> CBF43926', () => {
+  assert.equal(computeCrc32Text('123456789'), 'CBF43926');
+  assert.equal(computeCrc32Text(''), '00000000');
+});
+
+test('diffClientManifest detects missing and mismatched files accurately', () => {
+  const srv = getActiveServer(makeMockState());
+  const local: LocalFileMap = {
+    'main.exe': { crc32: srv.patches[0].crc32, sizeBytes: 4096 },
+    'Main.dll': { crc32: 'DEADBEEF', sizeBytes: 2048 },
+  };
+
+  const diff = diffClientManifest(srv.patches, local);
+  assert.equal(diff.isUpToDate, false);
+  assert.equal(diff.pendingDownloads.length, 2);
+  assert.equal(diff.totalDownloadBytes, 2048 + 1024);
+  assert.equal(diff.items[0].status, 'valid');
+  assert.equal(diff.items[1].status, 'mismatch');
+  assert.equal(diff.items[2].status, 'missing');
+});
+
+test('buildMainExeCliArgs interpolates host, port, and launch token', () => {
+  const srv = getActiveServer(makeMockState());
+  const cmd = buildMainExeCliArgs(srv.mainExe, srv.config, {
+    launchToken: 'TK-9988',
+  });
+  assert.equal(cmd, 'connect /ucs.aethelgardmu.net /p44405 /tTK-9988');
+});
+
+test('buildRegistryEntries maps resolution, windowMode, colorDepth, and audio to Webzen DWORDs', () => {
+  const srv = getActiveServer(makeMockState());
+  const entries = buildRegistryEntries(srv.mainExe, {
+    resolution: '1920x1080',
+    windowMode: true,
+    colorDepth: 32,
+    soundEnabled: false,
+    musicEnabled: true,
+    volumeLevel: 8,
+    language: 'Eng',
+    rememberAccount: 'DarkKnight01',
+  });
+
+  const byName = Object.fromEntries(entries.map((e) => [e.valueName, e]));
+  assert.equal(byName.Resolution.value, 6);
+  assert.equal(byName.ResolutionWidth.value, 1920);
+  assert.equal(byName.ResolutionHeight.value, 1080);
+  assert.equal(byName.WindowMode.value, 1);
+  assert.equal(byName.ColorDepth.value, 1);
+  assert.equal(byName.SoundOnOff.value, 0);
+  assert.equal(byName.MusicOnOff.value, 1);
+  assert.equal(byName.ID.value, 'DarkKnight01');
+});
+
+test('evaluateLaunchPreflight blocks launch on maintenance mode or corrupted Main.dll', () => {
+  const srv = getActiveServer(makeMockState());
+  const validLocal: LocalFileMap = {
+    'main.exe': { crc32: srv.patches[0].crc32, sizeBytes: 4096 },
+    'Main.dll': { crc32: srv.patches[1].crc32, sizeBytes: 2048 },
+    'Data/Local/Item.bmd': { crc32: srv.patches[2].crc32, sizeBytes: 1024 },
+  };
+
+  const pass = evaluateLaunchPreflight(srv, validLocal, '2.4.0');
+  assert.equal(pass.allowed, true);
+
+  srv.config.maintenanceMode = true;
+  const maint = evaluateLaunchPreflight(srv, validLocal, '2.4.0');
+  assert.equal(maint.allowed, false);
+  assert.match(maint.reason ?? '', /maintenance/i);
+
+  srv.config.maintenanceMode = false;
+  validLocal['Main.dll'].crc32 = '00000000';
+  const badDll = evaluateLaunchPreflight(srv, validLocal, '2.4.0');
+  assert.equal(badDll.allowed, false);
+  assert.match(badDll.reason ?? '', /Main\.dll/);
+});
+
+test('validateMainExeConfig enforces .exe extension, host/port, and token placeholder', () => {
+  const srv = getActiveServer(makeMockState());
+  assert.deepEqual(validateMainExeConfig(srv.mainExe), []);
+
+  const invalid = {
+    ...srv.mainExe,
+    executableName: 'main',
+    cliTemplate: 'connect /u{HOST}',
+  };
+  const errs = validateMainExeConfig(invalid);
+  assert.equal(errs.length, 3);
+});
+
+test('formatPatchListTxt, bumpPatchVersion, formatBytes, and countdown helpers behave deterministically', () => {
+  const srv = getActiveServer(makeMockState());
+  const txt = formatPatchListTxt(srv.patches, 'http://localhost:3000/api/updates/');
+  assert.match(txt, /BaseURL=http:\/\/localhost:3000\/api\/updates/);
+  assert.match(txt, /main\.exe\|4096\|/);
+
+  assert.equal(bumpPatchVersion('1.04.22'), '1.04.23');
+  assert.equal(formatBytes(1536), '1.5 KB');
+  const cd = getNextEventCountdown(120, 0, 3600 * 1000);
+  assert.equal(cd.formatted, '01:00:00');
+});
+
+test('multi-server launcher.ini generator preserves WebServer host, ServerList, and %root%/Data/launcher paths', () => {
+  const state = makeMockState();
+  const ini = generateLauncherIni(state, 'http://localhost:3000');
+  assert.match(ini, /Host=patch\.aethelgardmu\.net/);
+  assert.match(ini, /Port=8443/);
+  assert.match(ini, /AssetsDir=Data\\launcher/);
+  assert.match(ini, /\[ServerList\]/);
+  assert.match(ini, /Count=3/);
+  assert.match(ini, /\[Server\.srv-99b\]/);
+  assert.match(ini, /ClientZipUrl=http:\/\/localhost:3000\/api\/servers\/srv-99b\/client-package\.zip/);
+
+  const parsed = parseLauncherIni(ini);
+  assert.equal(parsed.webServerHost, 'patch.aethelgardmu.net');
+  assert.equal(parsed.webServerPort, 8443);
+  assert.equal(parsed.protocol, 'https');
+  assert.equal(parsed.assetsDir, 'Data/launcher');
+  assert.equal(parsed.serverCount, 3);
+  assert.equal(
+    buildManifestUrlFromIni(parsed),
+    'https://patch.aethelgardmu.net:8443/api/servers/srv-seasonx/manifest'
+  );
+
+  const vdat = generateVersionDat(state.servers[1]);
+  assert.match(vdat, /ServerId=srv-99b/);
+  assert.match(vdat, /Version=0\.99\.62/);
+});
+
+test('Launcher.exe C# generator supports multi-server .zip client install + Win7-Win11 compatibility', () => {
+  const state = makeMockState();
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  assert.match(cs, /WZ_MU_CLIENT_GUARD/);
+  assert.match(cs, /Data\\\\launcher/);
+  assert.match(cs, /ZipFile\.OpenRead/);
+  assert.match(cs, /InstallZipClientAsync/);
+  assert.match(cs, /RunAutoUpdateAsync/);
+  assert.match(cs, /srv-99b/);
+  assert.match(cs, /SecurityProtocolType\)3072/);
+  assert.match(cs, /RegistryView\.Registry32/);
+  assert.match(cs, /WIN7RTM/);
+  assert.match(cs, /new Size\(800, 600\)/);
+  assert.match(cs, /AccessibleName/);
+
+  const csproj = generateCsproj(state);
+  assert.match(csproj, /net472/);
+  assert.match(csproj, /System\.IO\.Compression\.FileSystem/);
+
+  const bat = generateBuildBat(state);
+  assert.match(bat, /System\.IO\.Compression\.FileSystem\.dll/);
+
+  const manifestXml = generateAppManifest(state);
+  assert.match(manifestXml, /level="requireAdministrator"/);
+});
+
+test('%root%/config.ini serializer, parser, and preset applicator preserve all sections', () => {
+  const base = createDefaultRootConfigIni();
+  const low = applyGraphicsPreset(base, 0);
+  assert.equal(low.graphics.GraphicsPreset, 0);
+  assert.equal(low.graphics.ShadowQuality, 0);
+
+  const iniText = serializeRootConfigIni(low);
+  assert.match(iniText, /\[SettingsFont\]/);
+  assert.match(iniText, /\[Graphics\]/);
+  assert.match(iniText, /\[CEffect\]/);
+  assert.match(iniText, /\[Language\]/);
+
+  const reparsed = parseRootConfigIni(iniText);
+  assert.equal(reparsed.graphics.GraphicsPreset, 0);
+  assert.equal(reparsed.presetUltra.MSAALevel, 8);
+});
