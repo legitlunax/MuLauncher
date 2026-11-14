@@ -1,5 +1,6 @@
 import React from 'react';
 import { Download } from 'lucide-react';
+import { ArtisticButtonFlourish } from './launcher/HexagonalFrameArt';
 
 export type ActiveTab = 'launcher' | 'manifest' | 'mainexe' | 'admin';
 
@@ -24,7 +25,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenExport,
 }) => {
   return (
-    <header className="sticky top-0 z-30 border-b border-[#1E2837] bg-[#010A13]/95 backdrop-blur-md">
+    <header className="glow-divider-b sticky top-0 z-30 bg-[#010A13]/95 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:gap-8 sm:px-6 sm:py-3.5">
         <button
           type="button"
@@ -56,7 +57,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 -bottom-[15px] h-[2px] bg-[#C8AA6E]"
+                    className="absolute inset-x-0 -bottom-[15px] h-[2px] bg-gradient-to-r from-[#22E4EC] via-[#0AC8B9] to-[#F5E2AC] shadow-[0_0_8px_rgba(34,228,236,0.5)]"
                   />
                 )}
               </button>
@@ -69,8 +70,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={onOpenExport}
             aria-label="Export Launcher.exe"
-            className="inline-flex items-center gap-1.5 rounded-sm border border-[#785A28] bg-[#1E2328] px-3 py-1.5 text-xs font-semibold text-[#F0E6D2] hover:border-[#C8AA6E] hover:bg-[#272D35] transition-colors whitespace-nowrap shrink-0 sm:gap-2 sm:px-4 sm:py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8AA6E]"
+            className="gaming-btn-secondary inline-flex items-center gap-1.5 px-4 py-1.5 font-display text-[11px] font-bold tracking-wider uppercase text-[#F0E6D2] transition-all whitespace-nowrap shrink-0 sm:gap-2 sm:px-5 sm:py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
           >
+            <ArtisticButtonFlourish variant="plaque" />
             <Download className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
             <span className="sm:hidden">Export .exe</span>
             <span className="hidden sm:inline">Export Launcher.exe</span>

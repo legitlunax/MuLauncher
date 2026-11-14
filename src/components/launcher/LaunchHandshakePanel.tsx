@@ -16,10 +16,10 @@ export const LaunchHandshakePanel: React.FC<LaunchHandshakePanelProps> = ({
   return (
     <section
       aria-label="Main.exe Launch Handshake Output"
-      className="mx-auto mt-5 w-full max-w-[800px] rounded-sm border border-[#463714] bg-[#091428] p-5 shadow-2xl"
+      className="glow-border-card mx-auto mt-5 w-full max-w-[800px] rounded-2xl bg-[#091428] p-5"
       data-testid="launch-handshake-panel"
     >
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1E2837] pb-3.5">
+      <div className="glow-divider-b flex flex-wrap items-center justify-between gap-4 pb-3.5">
         <div className="flex items-center gap-2.5">
           <Terminal
             className={`h-5 w-5 ${launchResult.allowed ? 'text-[#0AC8B9]' : 'text-red-400'}`}
@@ -52,7 +52,7 @@ export const LaunchHandshakePanel: React.FC<LaunchHandshakePanelProps> = ({
           <h3 className="text-xs font-semibold text-[#F0E6D2]">
             Pre-Flight Verification Steps
           </h3>
-          <div className="divide-y divide-[#1E2837] rounded-sm border border-[#1E2837] bg-[#010A13]">
+          <div className="glow-border-sm divide-y divide-[#1E2837] rounded-xl bg-[#010A13]">
             {launchResult.checks.map((step) => (
               <div key={step.id} className="flex items-start gap-2 px-3 py-2 text-xs">
                 {step.passed ? (
@@ -80,7 +80,7 @@ export const LaunchHandshakePanel: React.FC<LaunchHandshakePanelProps> = ({
             <h3 className="mb-1 text-xs font-semibold text-[#F0E6D2]">
               Windows ProcessStartInfo Handoff
             </h3>
-            <div className="space-y-1 rounded-sm border border-[#1E2837] bg-[#010A13] p-3 font-mono text-[11px]">
+            <div className="glow-border-sm space-y-1 rounded-xl bg-[#010A13] p-3 font-mono text-[11px]">
               <div>
                 <span className="text-[#A09B8C]">CommandLine: </span>
                 <span className="break-all text-[#C8AA6E]">{launchResult.commandLine}</span>
@@ -107,7 +107,7 @@ export const LaunchHandshakePanel: React.FC<LaunchHandshakePanelProps> = ({
               <h3 className="mb-1 text-xs font-semibold text-[#F0E6D2]">
                 Client Engine Config ({launchResult.rootConfigSummary.path})
               </h3>
-              <div className="grid grid-cols-2 gap-2 rounded-sm border border-[#1E2837] bg-[#010A13] p-2.5 font-mono text-[11px] sm:grid-cols-3">
+              <div className="glow-border-sm grid grid-cols-2 gap-2 rounded-xl bg-[#010A13] p-2.5 font-mono text-[11px] sm:grid-cols-3">
                 <div className="truncate">
                   <span className="text-[#A09B8C]">GraphicsPreset: </span>
                   <span className="text-[#C8AA6E]">
@@ -137,7 +137,7 @@ export const LaunchHandshakePanel: React.FC<LaunchHandshakePanelProps> = ({
               <h3 className="mb-1 text-xs font-semibold text-[#F0E6D2]">
                 Registry Writes ({server.mainExe.registryPath})
               </h3>
-              <div className="grid grid-cols-2 gap-2 rounded-sm border border-[#1E2837] bg-[#010A13] p-2.5 font-mono text-[11px] sm:grid-cols-3">
+              <div className="glow-border-sm grid grid-cols-2 gap-2 rounded-xl bg-[#010A13] p-2.5 font-mono text-[11px] sm:grid-cols-3">
                 {launchResult.registryWrites.map((reg) => (
                   <div key={reg.valueName} className="truncate">
                     <span className="text-[#A09B8C]">{reg.valueName}: </span>

@@ -564,12 +564,13 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[848px] flex-col items-center px-3 py-5 sm:px-6">
-      {/* 800x600 Gaming League-Style Hextech Client Window with Smooth Rounded Corners */}
-      <div
-        data-testid="launcher-shell"
-        className="flex w-full max-w-[800px] flex-col overflow-hidden rounded-2xl border-2 border-[#785A28] bg-[#040B16] shadow-[0_28px_72px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(240,230,210,0.12)] md:h-[600px] md:w-[800px] md:flex-row"
-      >
+    <div className="mx-auto flex w-full max-w-[870px] flex-col items-center px-3 py-6 sm:px-6">
+      {/* 800x600 Gaming Launcher Window with Two-Colored Glowing Border */}
+      <div className="glow-border-shell relative rounded-[16px] p-[2px]">
+        <div
+          data-testid="launcher-shell"
+          className="relative z-10 flex w-full max-w-[800px] flex-col overflow-hidden rounded-[14px] bg-[#040B16] md:h-[600px] md:w-[800px] md:flex-row"
+        >
         {/* Left/Center Gaming Main Column (~584px on 800px shell) */}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <LauncherActionBar
@@ -592,21 +593,14 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
             </div>
           )}
 
-          {/* Center Stage: Home, News, Events, Game Chat, or Gaming Configuration */}
+          {/* Center Stage: Home (Merged Servers & Realms), News, Events, Game Chat, or Gaming Configuration */}
           <div className="min-h-0 flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top,#0C1E38_0%,#040B16_75%)]">
             {lolTab === 'home' && (
               <HomeShowcasePanel
-                server={srv}
-                isInstalled={currentInstall.installed}
-                isInstallingZip={phase === 'installing_zip'}
-                castleSiegeTimer={castleSiegeTimer}
-                latestChatMessage={chatMessages[chatMessages.length - 1]}
-                heroFailed={Boolean(imgFailedMap[srv.id])}
-                onHeroError={() => setImgFailedMap((p) => ({ ...p, [srv.id]: true }))}
-                onReadMore={() => setLolTab('news')}
-                onOpenEvents={() => setLolTab('events')}
-                onOpenChat={() => setLolTab('chat')}
-                onInstallZip={handleInstallFullZipClient}
+                servers={state.servers}
+                activeServer={srv}
+                installs={installs}
+                onSelectServer={onSelectServer}
               />
             )}
 
@@ -661,18 +655,22 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
           />
         </div>
 
-        {/* Right Gaming Sidebar: Profile + Multi-Server Selector + Active Realms */}
+        {/* Right Gaming Sidebar: Profile + Hero Spotlight + News & Event Highlights */}
         <ServerLibraryRail
-          servers={state.servers}
           activeServer={srv}
-          installs={installs}
           accountId={clientOptions.rememberAccount}
           rootConfig={activeRootConfig}
-          realms={srv.realms}
+          castleSiegeTimer={castleSiegeTimer}
+          latestChatMessage={chatMessages[chatMessages.length - 1]}
+          heroFailed={Boolean(imgFailedMap[srv.id])}
+          onHeroError={() => setImgFailedMap((p) => ({ ...p, [srv.id]: true }))}
+          onReadMore={() => setLolTab('news')}
+          onOpenEvents={() => setLolTab('events')}
+          onOpenChat={() => setLolTab('chat')}
           websiteUrl={srv.config.websiteUrl}
           discordUrl={chatDiscord.inviteUrl || srv.config.discordUrl}
-          onSelectServer={onSelectServer}
         />
+        </div>
       </div>
 
       {launchResult && (

@@ -132,8 +132,8 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
       aria-labelledby="client-options-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
     >
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#785A28] bg-[#091428] shadow-[0_28px_72px_rgba(0,0,0,0.88)]">
-        <div className="flex items-center justify-between border-b border-[#1E2837] px-6 py-4">
+      <div className="glow-border-card relative flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-[#091428]">
+        <div className="glow-divider-b relative z-10 flex items-center justify-between px-7 py-4">
           <div>
             <h2
               id="client-options-title"
@@ -159,7 +159,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
         <div
           role="tablist"
           aria-label="Client Options Sections"
-          className="flex items-center gap-2 border-b border-[#1E2837] bg-[#010A13] px-6 py-2.5"
+          className="glow-divider-b flex items-center gap-2 bg-[#010A13] px-6 py-2.5"
         >
           <button
             type="button"
@@ -168,8 +168,8 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
             onClick={() => setActiveTab('registry')}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
               activeTab === 'registry'
-                ? 'bg-gradient-to-b from-[#152B4E] to-[#0C1930] text-[#F0E6D2] border border-[#C8AA6E]/70 shadow-[inset_0_1px_0_rgba(240,230,210,0.16)]'
-                : 'text-[#A09B8C] hover:bg-[#0D1C34] hover:text-white border border-transparent'
+                ? 'glow-border-sm bg-gradient-to-b from-[#152B4E] to-[#0C1930] text-[#F0E6D2]'
+                : 'text-[#A09B8C] hover:bg-[#0D1C34] hover:text-white'
             }`}
           >
             <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
@@ -182,8 +182,8 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
             onClick={() => setActiveTab('configini')}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
               activeTab === 'configini'
-                ? 'bg-gradient-to-b from-[#152B4E] to-[#0C1930] text-[#F0E6D2] border border-[#C8AA6E]/70 shadow-[inset_0_1px_0_rgba(240,230,210,0.16)]'
-                : 'text-[#A09B8C] hover:bg-[#0D1C34] hover:text-white border border-transparent'
+                ? 'glow-border-sm bg-gradient-to-b from-[#152B4E] to-[#0C1930] text-[#F0E6D2]'
+                : 'text-[#A09B8C] hover:bg-[#0D1C34] hover:text-white'
             }`}
           >
             <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
@@ -213,7 +213,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                           resolution: e.target.value as ResolutionPreset,
                         }))
                       }
-                      className="w-full rounded-xl border border-[#2C3242] bg-[#0A0B0E] px-3 py-2 text-sm text-[#E6E8EC] focus:border-[#C89B3C] focus:outline-none"
+                      className="glow-border-input w-full rounded-xl px-3 py-2 text-sm text-[#E6E8EC]"
                     >
                       {Object.entries(RESOLUTION_PRESETS).map(([key, info]) => (
                         <option key={key} value={key}>
@@ -239,7 +239,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                           language: e.target.value as ClientLanguage,
                         }))
                       }
-                      className="w-full rounded-xl border border-[#2C3242] bg-[#0A0B0E] px-3 py-2 text-sm text-[#E6E8EC] focus:border-[#C89B3C] focus:outline-none"
+                      className="glow-border-input w-full rounded-xl px-3 py-2 text-sm text-[#E6E8EC]"
                     >
                       {LANGUAGES.map((l) => (
                         <option key={l.value} value={l.value}>
@@ -259,10 +259,10 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                           key={depth}
                           type="button"
                           onClick={() => setDraft((prev) => ({ ...prev, colorDepth: depth }))}
-                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-all duration-150 ${
+                          className={`rounded-xl px-3 py-2 text-xs font-semibold transition-all duration-150 ${
                             draft.colorDepth === depth
-                              ? 'border-[#C89B3C] bg-gradient-to-b from-[#172B4D] to-[#0B1830] text-[#F5E6C4] shadow-[inset_0_1px_0_rgba(240,230,210,0.2)]'
-                              : 'border-[#2C3242] bg-[#0A0B0E] text-[#9CA3AF] hover:border-[#463714] hover:text-white'
+                              ? 'glow-border-sm bg-gradient-to-b from-[#172B4D] to-[#0B1830] text-[#F5E6C4]'
+                              : 'glow-border-subtle bg-[#0A0B0E] text-[#9CA3AF] hover:text-white'
                           }`}
                         >
                           {depth}-bit Color
@@ -287,12 +287,12 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                       onChange={(e) =>
                         setDraft((prev) => ({ ...prev, rememberAccount: e.target.value }))
                       }
-                      className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-3 py-2 text-sm text-[#E6E8EC] placeholder:text-[#6B7280] focus:border-[#C89B3C] focus:outline-none"
+                      className="glow-border-input w-full rounded-xl px-3 py-2 text-sm text-[#E6E8EC] placeholder:text-[#6B7280]"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 border-t border-[#242936] pt-4 sm:grid-cols-3">
+                <div className="glow-divider-t grid grid-cols-1 gap-4 pt-4 sm:grid-cols-3">
                   <label className="flex items-center gap-2.5 text-sm text-[#E6E8EC] cursor-pointer">
                     <input
                       type="checkbox"
@@ -353,7 +353,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                   />
                 </div>
 
-                <div className="rounded-md border border-[#242936] bg-[#0A0B0E] p-3">
+                <div className="glow-border-sm rounded-xl bg-[#0A0B0E] p-3">
                   <div className="mb-2 text-xs font-medium text-[#9CA3AF]">
                     Registry Payload Preview
                   </div>
@@ -400,10 +400,10 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                         key={presetId}
                         type="button"
                         onClick={() => setRootDraft((prev) => applyGraphicsPreset(prev, presetId))}
-                        className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-all duration-150 ${
+                        className={`rounded-xl px-3 py-2 text-xs font-semibold transition-all duration-150 ${
                           rootDraft.graphics.GraphicsPreset === presetId
-                            ? 'border-[#C89B3C] bg-gradient-to-b from-[#172B4D] to-[#0B1830] text-[#F5E6C4] shadow-[inset_0_1px_0_rgba(240,230,210,0.2)]'
-                            : 'border-[#2C3242] bg-[#0A0B0E] text-[#9CA3AF] hover:border-[#463714] hover:text-white'
+                            ? 'glow-border-sm bg-gradient-to-b from-[#172B4D] to-[#0B1830] text-[#F5E6C4]'
+                            : 'glow-border-subtle bg-[#0A0B0E] text-[#9CA3AF] hover:text-white'
                         }`}
                       >
                         {GRAPHICS_PRESET_LABELS[presetId]}
@@ -413,13 +413,13 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                 </div>
 
                 {showRawIni && (
-                  <pre className="max-h-56 overflow-auto rounded-xl border border-[#242936] bg-[#0A0B0E] p-3 font-mono text-[11px] leading-relaxed text-[#D1D5DB]">
+                  <pre className="glow-border-sm max-h-56 overflow-auto rounded-xl bg-[#0A0B0E] p-3 font-mono text-[11px] leading-relaxed text-[#D1D5DB]">
                     {rawIniPreview}
                   </pre>
                 )}
 
                 {/* Engine, Frame Rate & Rendering */}
-                <div className="grid grid-cols-2 gap-4 border-t border-[#242936] pt-4 sm:grid-cols-4">
+                <div className="glow-divider-t grid grid-cols-2 gap-4 pt-4 sm:grid-cols-4">
                   <div>
                     <label htmlFor="cfg-fps-target" className="mb-1 block text-xs text-[#9CA3AF]">
                       FpsTarget
@@ -428,7 +428,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                       id="cfg-fps-target"
                       value={rootDraft.graphics.FpsTarget}
                       onChange={(e) => updateGraphics('FpsTarget', Number(e.target.value))}
-                      className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
+                      className="glow-border-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
                     >
                       <option value={30}>30 FPS (Legacy)</option>
                       <option value={60}>60 FPS</option>
@@ -449,7 +449,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                       max={240}
                       value={rootDraft.graphics.FpsLimitMode}
                       onChange={(e) => updateGraphics('FpsLimitMode', Number(e.target.value))}
-                      className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
+                      className="glow-border-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
                     />
                   </div>
 
@@ -461,7 +461,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                       id="cfg-msaa"
                       value={rootDraft.graphics.MSAALevel}
                       onChange={(e) => updateGraphics('MSAALevel', Number(e.target.value))}
-                      className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
+                      className="glow-border-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
                     >
                       <option value={0}>Off (0x)</option>
                       <option value={2}>2x MSAA</option>
@@ -478,7 +478,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                       id="cfg-shadow"
                       value={rootDraft.graphics.ShadowQuality}
                       onChange={(e) => updateGraphics('ShadowQuality', Number(e.target.value))}
-                      className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
+                      className="glow-border-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
                     >
                       <option value={0}>0 · Off</option>
                       <option value={1}>1 · Low</option>
@@ -495,7 +495,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                       id="cfg-effect"
                       value={rootDraft.graphics.EffectQuality}
                       onChange={(e) => updateGraphics('EffectQuality', Number(e.target.value))}
-                      className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
+                      className="glow-border-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
                     >
                       <option value={1}>1 · Low</option>
                       <option value={2}>2 · Medium</option>
@@ -512,7 +512,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                       id="cfg-texture"
                       value={rootDraft.graphics.TextureQuality}
                       onChange={(e) => updateGraphics('TextureQuality', Number(e.target.value))}
-                      className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
+                      className="glow-border-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
                     >
                       <option value={0}>0 · Low</option>
                       <option value={1}>1 · Medium</option>
@@ -528,7 +528,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                       id="cfg-aniso"
                       value={rootDraft.graphics.AnisotropyLevel}
                       onChange={(e) => updateGraphics('AnisotropyLevel', Number(e.target.value))}
-                      className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
+                      className="glow-border-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
                     >
                       <option value={1}>1x</option>
                       <option value={4}>4x</option>
@@ -545,7 +545,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                       id="cfg-water"
                       value={rootDraft.graphics.WaterQuality}
                       onChange={(e) => updateGraphics('WaterQuality', Number(e.target.value))}
-                      className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
+                      className="glow-border-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
                     >
                       <option value={0}>0 · Legacy</option>
                       <option value={1}>1 · Low</option>
@@ -556,7 +556,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                 </div>
 
                 {/* Color, Camera & HUD Toggles */}
-                <div className="border-t border-[#242936] pt-4">
+                <div className="glow-divider-t pt-4">
                   <div className="mb-3 text-xs font-semibold text-[#D1D5DB]">
                     Engine, Camera &amp; HUD Flags
                   </div>
@@ -597,7 +597,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                 </div>
 
                 {/* Sliders: Gamma / Zoom */}
-                <div className="grid grid-cols-2 gap-4 border-t border-[#242936] pt-4 sm:grid-cols-4">
+                <div className="glow-divider-t grid grid-cols-2 gap-4 pt-4 sm:grid-cols-4">
                   <div>
                     <label htmlFor="cfg-gamma" className="mb-1 block text-xs text-[#9CA3AF]">
                       GammaX100 ({rootDraft.graphics.GammaX100})
@@ -653,7 +653,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                           languageCode: e.target.value as RootConfigLanguageCode,
                         }))
                       }
-                      className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
+                      className="glow-border-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-[#E6E8EC]"
                     >
                       {CONFIG_LANGUAGES.map((l) => (
                         <option key={l.value || 'blank'} value={l.value}>
@@ -665,7 +665,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                 </div>
 
                 {/* [CEffect] & [SettingsFont] */}
-                <div className="grid grid-cols-1 gap-6 border-t border-[#242936] pt-4 sm:grid-cols-2">
+                <div className="glow-divider-t grid grid-cols-1 gap-6 pt-4 sm:grid-cols-2">
                   <div>
                     <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-[#D1D5DB]">
                       <Sparkles className="h-3.5 w-3.5 text-[#C89B3C]" aria-hidden="true" />
@@ -708,7 +708,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                           type="number"
                           value={rootDraft.ceffect.IndexKeyx10}
                           onChange={(e) => updateCeffect('IndexKeyx10', Number(e.target.value))}
-                          className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-2.5 py-1 font-mono text-xs text-[#E6E8EC]"
+                          className="glow-border-input w-full rounded-lg px-2.5 py-1 font-mono text-xs text-[#E6E8EC]"
                         />
                       </div>
                       <div>
@@ -720,7 +720,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                           type="number"
                           value={rootDraft.ceffect.IndexKeyx100}
                           onChange={(e) => updateCeffect('IndexKeyx100', Number(e.target.value))}
-                          className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-2.5 py-1 font-mono text-xs text-[#E6E8EC]"
+                          className="glow-border-input w-full rounded-lg px-2.5 py-1 font-mono text-xs text-[#E6E8EC]"
                         />
                       </div>
                     </div>
@@ -757,7 +757,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-3 border-t border-[#1E2837] px-6 py-4">
+          <div className="glow-divider-t flex items-center justify-end gap-3 px-6 py-4">
             <button
               type="button"
               onClick={onClose}

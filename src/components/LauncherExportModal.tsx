@@ -117,8 +117,8 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
       aria-labelledby="export-kit-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
     >
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#785A28] bg-[#091428] shadow-[0_28px_72px_rgba(0,0,0,0.88)]">
-        <div className="flex items-center justify-between border-b border-[#1E2837] px-6 py-4">
+      <div className="glow-border-card relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[#091428]">
+        <div className="glow-divider-b relative z-10 flex items-center justify-between px-7 py-4">
           <div>
             <h2
               id="export-kit-title"
@@ -140,16 +140,16 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[#1E2837] bg-[#010A13] px-6 py-2.5">
+        <div className="glow-divider-b flex shrink-0 items-center gap-1.5 overflow-x-auto bg-[#010A13] px-6 py-2.5">
           {(Object.keys(files) as KitFileId[]).map((fileId) => (
             <button
               key={fileId}
               type="button"
               onClick={() => setSelectedFile(fileId)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-mono text-[11px] transition-all duration-150 whitespace-nowrap shrink-0 ${
+              className={`relative inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-mono text-[11px] transition-all duration-150 whitespace-nowrap shrink-0 ${
                 selectedFile === fileId
-                  ? 'bg-gradient-to-b from-[#152B4E] to-[#0C1930] text-[#F0E6D2] border border-[#C8AA6E]/70 shadow-[inset_0_1px_0_rgba(240,230,210,0.16)]'
-                  : 'text-[#A09B8C] hover:bg-[#0D1C34] hover:text-white border border-transparent'
+                  ? 'glow-border-sm bg-gradient-to-b from-[#152B4E] to-[#0C1930] text-[#F0E6D2]'
+                  : 'text-[#A09B8C] hover:bg-[#0D1C34] hover:text-white'
               }`}
             >
               <FileCode2 className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -158,7 +158,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
           ))}
         </div>
 
-        <div className="flex items-start gap-2.5 border-b border-[#1E2837] bg-[#04101E] px-6 py-2.5 text-[11px] text-[#A09B8C]">
+        <div className="glow-divider-b flex shrink-0 items-start gap-2.5 bg-[#04101E] px-6 py-2.5 text-[11px] text-[#A09B8C]">
           <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0AC8B9]" aria-hidden="true" />
           <span>
             <strong className="text-[#F0E6D2]">How to compile Launcher.exe on Windows:</strong> Download &amp; extract the <span className="font-mono text-[#C8AA6E]">Launcher.exe Build Kit (.zip)</span>, then double-click <span className="font-mono text-[#0AC8B9]">build-launcher.bat</span> — builds a 1:1 <span className="font-mono text-[#F0E6D2]">800×600 Hextech</span> executable (Home showcase cards, News, live Siege countdowns, Active Realms, Discord Chat, Options &amp; <span className="font-mono">launcher.ini</span>) via built-in <span className="font-mono">.NET csc.exe</span>.
@@ -188,7 +188,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
           </pre>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#1E2837] bg-[#091428] px-6 py-4">
+        <div className="glow-divider-t flex shrink-0 flex-wrap items-center justify-between gap-4 bg-[#091428] px-6 py-4">
           <div className="text-xs text-[#A09B8C]">
             Active preview: <span className="font-mono text-[#F0E6D2]">{activeSrv.config.serverName}</span> ({activeSrv.shortCode})
           </div>

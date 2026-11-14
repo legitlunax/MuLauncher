@@ -65,8 +65,8 @@ export const ClientIniModal: React.FC<ClientIniModalProps> = ({
       aria-labelledby="client-ini-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#785A28] bg-[#091428] shadow-[0_28px_72px_rgba(0,0,0,0.88)]">
-        <div className="flex items-center justify-between border-b border-[#1E2837] px-6 py-4">
+      <div className="glow-border-card relative w-full max-w-2xl overflow-hidden rounded-2xl bg-[#091428]">
+        <div className="glow-divider-b relative z-10 flex items-center justify-between px-7 py-4">
           <div className="flex items-center gap-2.5">
             <FileCog className="h-5 w-5 text-[#C8AA6E]" aria-hidden="true" />
             <div>
@@ -92,7 +92,7 @@ export const ClientIniModal: React.FC<ClientIniModalProps> = ({
         </div>
 
         <form onSubmit={handleSave} className="p-6 space-y-4">
-          <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#1E2837] bg-[#010A13] p-3.5 text-xs sm:grid-cols-2">
+          <div className="glow-border-sm grid grid-cols-1 gap-3 rounded-xl bg-[#010A13] p-3.5 text-xs sm:grid-cols-2">
             <div>
               <span className="text-[#A09B8C]">Primary Manifest URL: </span>
               <span className="font-mono text-[#C8AA6E] break-all">{resolvedManifestUrl}</span>
@@ -134,11 +134,11 @@ export const ClientIniModal: React.FC<ClientIniModalProps> = ({
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               spellCheck={false}
-              className="w-full rounded-xl border border-[#1E2837] bg-[#010A13] p-3 font-mono text-xs leading-relaxed text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
+              className="glow-border-input w-full rounded-xl p-3 font-mono text-xs leading-relaxed text-[#F0E6D2]"
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1E2837] pt-4">
+          <div className="glow-divider-t flex flex-wrap items-center justify-between gap-3 pt-4">
             <button
               type="button"
               onClick={() => downloadTextBlob('launcher.ini', draft)}

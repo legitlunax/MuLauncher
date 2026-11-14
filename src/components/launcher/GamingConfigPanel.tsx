@@ -22,6 +22,7 @@ import type {
   ResolutionPreset,
   ServerProfile,
 } from '../../lib/types';
+import { ArtisticButtonFlourish } from './HexagonalFrameArt';
 
 interface GamingConfigPanelProps {
   server: ServerProfile;
@@ -129,7 +130,7 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
     >
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5">
         {/* Header Bar */}
-        <div className="flex items-center justify-between gap-2 border-b border-[#1E2837] pb-2">
+        <div className="glow-divider-b flex items-center justify-between gap-2 pb-2">
           <div className="min-w-0">
             <h2 className="font-display text-sm font-bold tracking-wide text-[#F0E6D2]">
               Game &amp; Engine Configuration
@@ -145,8 +146,9 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
           <button
             type="button"
             onClick={onOpenAdvancedModal}
-            className="gaming-btn-secondary inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold text-[#C8AA6E]"
+            className="gaming-btn-secondary inline-flex shrink-0 items-center gap-1.5 px-5 py-1.5 text-[11px] font-semibold text-[#C8AA6E]"
           >
+            <ArtisticButtonFlourish variant="plaque" />
             <Sliders className="h-3 w-3" aria-hidden="true" />
             <span>Full CEffect &amp; INI</span>
           </button>
@@ -172,19 +174,17 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setRootDraft((prev) => applyGraphicsPreset(prev, card.id))}
-                  className={`rounded-xl border px-2.5 py-1.5 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
-                    active
-                      ? 'border-[#C8AA6E] bg-gradient-to-b from-[#172B4D] to-[#0B1830] shadow-[inset_0_1px_0_rgba(240,230,210,0.22),0_4px_14px_rgba(200,170,110,0.16)]'
-                      : 'border-[#1E2837] bg-[#071122] hover:border-[#463714] hover:bg-[#0B192E]'
+                  className={`art-chip relative px-3.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
+                    active ? 'art-chip-active' : ''
                   }`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="relative z-10 flex items-center justify-between">
                     <span className="font-display text-xs font-bold text-[#F0E6D2]">
                       {card.title}
                     </span>
                     {active && <Check className="h-3.5 w-3.5 text-[#0AC8B9]" aria-hidden="true" />}
                   </div>
-                  <div className={`mt-0.5 truncate font-mono text-[9.5px] ${card.accent}`}>
+                  <div className={`relative z-10 mt-0.5 truncate font-mono text-[9.5px] ${card.accent}`}>
                     {card.spec}
                   </div>
                 </button>
@@ -195,13 +195,13 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
 
         {/* Display, Window Mode & Frame Rate */}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <div className="space-y-2 rounded-xl border border-[#1E2837] bg-[#071122] p-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#F0E6D2]">
+          <div className="glow-border-sm relative space-y-2 overflow-hidden rounded-xl bg-gradient-to-b from-[#081529] to-[#050D1A] p-3">
+            <div className="relative z-10 flex items-center gap-1.5 text-[11px] font-semibold text-[#F0E6D2]">
               <Monitor className="h-3.5 w-3.5 text-[#0AC8B9]" aria-hidden="true" />
               <span>Display &amp; Resolution</span>
             </div>
 
-            <div className="grid grid-cols-3 gap-1 rounded-lg border border-[#1E2837] bg-[#030A14] p-1">
+            <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
                   ['windowed', 'Windowed'],
@@ -216,10 +216,8 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => handleSetDisplayMode(mode)}
-                    className={`rounded-md py-1 text-[10px] font-semibold transition-colors ${
-                      active
-                        ? 'bg-[#142A4A] text-[#F0E6D2] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
-                        : 'text-[#A09B8C] hover:text-[#F0E6D2]'
+                    className={`art-chip py-1.5 text-[10px] font-semibold ${
+                      active ? 'art-chip-active text-[#F0E6D2]' : 'text-[#A09B8C] hover:text-[#F0E6D2]'
                     }`}
                   >
                     {label}
@@ -239,7 +237,7 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, resolution: e.target.value as ResolutionPreset }))
                   }
-                  className="w-full rounded-lg border border-[#1E2837] bg-[#030A14] px-2 py-1.5 font-mono text-[11px] text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
+                  className="glow-border-input w-full rounded-lg px-2 py-1.5 font-mono text-[11px] text-[#F0E6D2]"
                 >
                   {Object.entries(RESOLUTION_PRESETS).map(([k, info]) => (
                     <option key={k} value={k}>
@@ -258,7 +256,7 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
                   onChange={(e) =>
                     setDraft((p) => ({ ...p, language: e.target.value as ClientLanguage }))
                   }
-                  className="w-full rounded-lg border border-[#1E2837] bg-[#030A14] px-2 py-1.5 font-mono text-[11px] text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
+                  className="glow-border-input w-full rounded-lg px-2 py-1.5 font-mono text-[11px] text-[#F0E6D2]"
                 >
                   {LANGUAGES.map((l) => (
                     <option key={l.value} value={l.value}>
@@ -271,8 +269,8 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
           </div>
 
           {/* FPS Cap + Visual Effects */}
-          <div className="space-y-2 rounded-xl border border-[#1E2837] bg-[#071122] p-2.5">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-[#F0E6D2]">
+          <div className="glow-border-sm relative space-y-2 overflow-hidden rounded-xl bg-gradient-to-b from-[#081529] to-[#050D1A] p-3">
+            <div className="relative z-10 flex items-center justify-between text-[11px] font-semibold text-[#F0E6D2]">
               <span className="inline-flex items-center gap-1.5">
                 <Sparkles className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
                 Frame Cap &amp; Shaders
@@ -284,7 +282,7 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-4 gap-1 rounded-lg border border-[#1E2837] bg-[#030A14] p-1">
+            <div className="grid grid-cols-4 gap-1.5">
               {FPS_TARGETS.map((item) => {
                 const active = rootDraft.graphics.FpsTarget === item.value;
                 return (
@@ -293,10 +291,8 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => updateGfx('FpsTarget', item.value)}
-                    className={`rounded-md px-1 py-1 font-mono text-[10px] font-semibold transition-colors ${
-                      active
-                        ? 'bg-[#083B4A] text-[#0AC8B9] shadow-[inset_0_1px_0_rgba(10,200,185,0.25)]'
-                        : 'text-[#A09B8C] hover:text-[#F0E6D2]'
+                    className={`art-chip px-1 py-1.5 font-mono text-[10px] font-semibold ${
+                      active ? 'art-chip-active text-[#0AC8B9]' : 'text-[#A09B8C] hover:text-[#F0E6D2]'
                     }`}
                   >
                     {item.label}
@@ -321,10 +317,8 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
                     type="button"
                     aria-pressed={on}
                     onClick={() => updateGfx(key, on ? 0 : 1)}
-                    className={`flex items-center justify-between rounded-lg border px-2 py-1 text-[10px] font-medium transition-colors ${
-                      on
-                        ? 'border-[#463714] bg-[#0E223F] text-[#F0E6D2]'
-                        : 'border-[#1E2837] bg-[#030A14] text-[#A09B8C]'
+                    className={`art-chip flex items-center justify-between px-2.5 py-1.5 text-[10px] font-medium ${
+                      on ? 'art-chip-active text-[#F0E6D2]' : 'text-[#A09B8C]'
                     }`}
                   >
                     <span className="truncate">{label}</span>
@@ -339,17 +333,15 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
         </div>
 
         {/* Audio, Account & Client Root Row */}
-        <div className="rounded-xl border border-[#1E2837] bg-[#071122] p-2.5">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12 sm:items-center">
+        <div className="glow-border-sm relative overflow-hidden rounded-xl bg-gradient-to-b from-[#081529] to-[#050D1A] px-3.5 py-2.5">
+          <div className="relative z-10 grid grid-cols-1 gap-2.5 sm:grid-cols-12 sm:items-center">
             <div className="flex items-center gap-1.5 sm:col-span-6">
               <button
                 type="button"
                 aria-pressed={draft.soundEnabled}
                 onClick={() => setDraft((p) => ({ ...p, soundEnabled: !p.soundEnabled }))}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition-colors ${
-                  draft.soundEnabled
-                    ? 'border-[#463714] bg-[#0E223F] text-[#F0E6D2]'
-                    : 'border-[#1E2837] bg-[#030A14] text-[#A09B8C]'
+                className={`art-chip relative inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold ${
+                  draft.soundEnabled ? 'art-chip-active text-[#F0E6D2]' : 'text-[#A09B8C]'
                 }`}
               >
                 {draft.soundEnabled ? (
@@ -363,10 +355,8 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
                 type="button"
                 aria-pressed={draft.musicEnabled}
                 onClick={() => setDraft((p) => ({ ...p, musicEnabled: !p.musicEnabled }))}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition-colors ${
-                  draft.musicEnabled
-                    ? 'border-[#463714] bg-[#0E223F] text-[#F0E6D2]'
-                    : 'border-[#1E2837] bg-[#030A14] text-[#A09B8C]'
+                className={`art-chip relative inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold ${
+                  draft.musicEnabled ? 'art-chip-active text-[#F0E6D2]' : 'text-[#A09B8C]'
                 }`}
               >
                 <span>Music</span>
@@ -398,7 +388,7 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
                 value={draft.rememberAccount}
                 onChange={(e) => setDraft((p) => ({ ...p, rememberAccount: e.target.value }))}
                 placeholder="DARK_KNIGHT_99"
-                className="min-w-0 flex-1 rounded-lg border border-[#1E2837] bg-[#030A14] px-2.5 py-1 font-mono text-[11px] text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
+                className="glow-border-input min-w-0 flex-1 rounded-lg px-2.5 py-1 font-mono text-[11px] text-[#F0E6D2]"
               />
             </div>
           </div>
@@ -406,12 +396,13 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
       </div>
 
       {/* Bottom Gaming Action Strip */}
-      <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#1E2837] pt-2">
+      <div className="glow-divider-t mt-2 flex items-center justify-between gap-2 pt-2">
         <button
           type="button"
           onClick={handleReset}
-          className="gaming-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-semibold text-[#A09B8C] hover:text-[#F0E6D2]"
+          className="gaming-btn-secondary inline-flex items-center gap-1.5 px-5 py-1.5 text-[11px] font-semibold text-[#A09B8C] hover:text-[#F0E6D2]"
         >
+          <ArtisticButtonFlourish variant="plaque" />
           <RotateCcw className="h-3 w-3" aria-hidden="true" />
           <span>Reset Defaults</span>
         </button>
@@ -425,16 +416,18 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
           <button
             type="button"
             onClick={onBackHome}
-            className="gaming-btn-secondary rounded-xl px-3.5 py-1.5 text-[11px] font-semibold text-[#F0E6D2]"
+            className="gaming-btn-secondary px-5 py-1.5 text-[11px] font-semibold text-[#F0E6D2]"
           >
-            Back to Home
+            <ArtisticButtonFlourish variant="plaque" />
+            <span>Back to Home</span>
           </button>
           <button
             type="button"
             onClick={handleApply}
             data-testid="gaming-config-save"
-            className="gaming-btn-gold inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 font-display text-[11px] font-bold tracking-wider uppercase text-[#010A13]"
+            className="gaming-btn-gold inline-flex items-center gap-1.5 px-5 py-1.5 font-display text-[11px] font-bold tracking-wider uppercase text-[#010A13]"
           >
+            <ArtisticButtonFlourish variant="plaque" tone="gold" />
             <Check className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Save &amp; Apply</span>
           </button>

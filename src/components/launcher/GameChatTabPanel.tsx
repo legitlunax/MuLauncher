@@ -7,6 +7,7 @@ import {
   MAX_CHAT_TEXT_LENGTH,
 } from '../../lib/chatEngine';
 import type { ChatChannel, ChatMessage, DiscordConfig, ServerProfile } from '../../lib/types';
+import { ArtisticButtonFlourish } from './HexagonalFrameArt';
 
 interface GameChatTabPanelProps {
   server: ServerProfile;
@@ -71,7 +72,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
       className="flex h-full flex-col justify-between p-3.5"
     >
       {/* Top Chat Filter & Discord Community Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E2837] pb-2.5">
+      <div className="glow-divider-b flex flex-wrap items-center justify-between gap-2 pb-2.5">
         <div className="flex flex-wrap items-center gap-1">
           {CHANNEL_FILTERS.map((ch) => {
             const active = channelFilter === ch;
@@ -81,10 +82,8 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
                 type="button"
                 onClick={() => setChannelFilter(ch)}
                 aria-pressed={active}
-                className={`rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
-                  active
-                    ? 'bg-gradient-to-b from-[#152B4E] to-[#0C1930] text-[#F0E6D2] border border-[#C8AA6E]/70 shadow-[inset_0_1px_0_rgba(240,230,210,0.16)]'
-                    : 'text-[#A09B8C] hover:bg-[#0D1C34] hover:text-[#F0E6D2] border border-transparent'
+                className={`art-chip relative px-3 py-1 font-display text-[10.5px] font-bold tracking-wider uppercase whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
+                  active ? 'art-chip-active text-[#F0E6D2]' : 'text-[#A09B8C] hover:text-[#F0E6D2]'
                 }`}
               >
                 {ch}
@@ -116,7 +115,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
         aria-live="polite"
         aria-label="Game Chat Message History"
         data-testid="game-chat-feed"
-        className="my-2.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto rounded-xl border border-[#1E2837] bg-[#020812] p-3 shadow-inner"
+        className="glow-border-sm my-2.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto rounded-xl bg-[#020812] p-3"
       >
         {visibleMessages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center py-8 text-center text-xs text-[#A09B8C]">
@@ -182,7 +181,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
           id="chat-channel-select"
           value={composerChannel}
           onChange={(e) => setComposerChannel(e.target.value as ChatChannel)}
-          className="rounded-xl border border-[#1E2837] bg-[#091428] px-2.5 py-2 text-[11px] font-medium text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
+          className="glow-border-input rounded-xl px-2.5 py-2 text-[11px] font-medium text-[#F0E6D2]"
         >
           {COMPOSER_CHANNELS.map((ch) => (
             <option key={ch} value={ch}>
@@ -201,7 +200,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
           value={author}
           onChange={(e) => setAuthor(e.target.value)}
           placeholder="Character"
-          className="w-28 shrink-0 rounded-xl border border-[#1E2837] bg-[#091428] px-3 py-2 text-[11px] text-[#F0E6D2] placeholder:text-[#6B7280] focus:border-[#C8AA6E] focus:outline-none"
+          className="glow-border-input w-28 shrink-0 rounded-xl px-3 py-2 text-[11px] text-[#F0E6D2] placeholder:text-[#6B7280]"
         />
 
         <label htmlFor="chat-message-input" className="sr-only">
@@ -214,14 +213,15 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={`Message ${server.shortCode}${discord.enabled && discord.bridgeChatToDiscord ? ` (synced to ${discord.channelName})` : ''}...`}
-          className="min-w-0 flex-1 rounded-xl border border-[#1E2837] bg-[#091428] px-3 py-2 text-xs text-[#F0E6D2] placeholder:text-[#6B7280] focus:border-[#C8AA6E] focus:outline-none"
+          className="glow-border-input min-w-0 flex-1 rounded-xl px-3 py-2 text-xs text-[#F0E6D2] placeholder:text-[#6B7280]"
         />
 
         <button
           type="submit"
           disabled={sending || !text.trim()}
-          className="gaming-btn-gold inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-[#010A13] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="gaming-btn-gold inline-flex shrink-0 items-center gap-1.5 px-5 py-2 font-display text-xs font-bold tracking-wider uppercase text-[#010A13] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
         >
+          <ArtisticButtonFlourish variant="plaque" tone="gold" />
           <Send className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{sending ? 'Sending' : 'Send'}</span>
         </button>

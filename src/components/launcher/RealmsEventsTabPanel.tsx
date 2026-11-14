@@ -28,7 +28,7 @@ export const RealmsEventsTabPanel: React.FC<RealmsEventsTabPanelProps> = ({
           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
           In-Game Event Schedule
         </h2>
-        <div className="divide-y divide-[#1E2837] rounded-xl border border-[#1E2837] bg-[#091428] px-3.5 shadow-[0_6px_18px_rgba(0,0,0,0.35)]">
+        <div className="glow-border-sm divide-y divide-[#1E2837] rounded-xl bg-[#091428] px-3.5">
           {events.map((ev) => {
             const cd = getNextEventCountdown(ev.intervalMinutes, ev.offsetMinutes, nowMs);
             return (
@@ -51,7 +51,7 @@ export const RealmsEventsTabPanel: React.FC<RealmsEventsTabPanelProps> = ({
           <Server className="h-3.5 w-3.5" aria-hidden="true" />
           Sub-Server Realms
         </h2>
-        <div className="space-y-2.5 rounded-xl border border-[#1E2837] bg-[#091428] p-3.5 shadow-[0_6px_18px_rgba(0,0,0,0.35)]">
+        <div className="glow-border-sm space-y-2.5 rounded-xl bg-[#091428] p-3.5">
           {realms.map((realm) => {
             const pct = Math.min(
               100,
