@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Download } from 'lucide-react';
+import { downloadLauncherKitZip } from '../../lib/clientZipExport';
 import type { WebServerState } from '../../lib/types';
 
 interface LauncherBootstrapScreenProps {
@@ -19,6 +20,19 @@ export const LauncherBootstrapScreen: React.FC<LauncherBootstrapScreenProps> = (
   bootstrapProgress,
   onInstallLauncher,
 }) => {
+  const [downloadingKit, setDownloadingKit] = useState(false);
+
+  const handleDownloadBootstrapperZip = async () => {
+    setDownloadingKit(true);
+    try {
+      const origin =
+        typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+      await downloadLauncherKitZip(state, origin, state.activeServerId);
+    } finally {
+      setDownloadingKit(false);
+    }
+  };
+
   return (
     <div className="mx-auto flex w-full max-w-[848px] justify-center px-3 py-5 sm:px-6">
       <section
@@ -103,14 +117,17 @@ export const LauncherBootstrapScreen: React.FC<LauncherBootstrapScreenProps> = (
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#1E2837] pt-4">
-            <a
-              href="/api/export-launcher-kit"
-              download
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#C8AA6E] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+            <button
+              type="button"
+              onClick={handleDownloadBootstrapperZip}
+              disabled={downloadingKit}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#C8AA6E] hover:underline disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              Download Real Windows Launcher Bootstrapper (.zip)
-            </a>
+              {downloadingKit
+                ? 'Packing Launcher Build Kit (.zip)...'
+                : 'Download Real Windows Launcher Build Kit (.zip)'}
+            </button>
 
             <button
               type="button"

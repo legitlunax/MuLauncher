@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Download, FileCog, RotateCcw, X } from 'lucide-react';
-import { apiDownloadHref } from '../lib/apiBase';
+import { downloadTextBlob } from '../lib/clientZipExport';
 import {
   buildManifestUrlFromIni,
   generateLauncherIni,
@@ -139,14 +139,14 @@ export const ClientIniModal: React.FC<ClientIniModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1E2837] pt-4">
-            <a
-              href={apiDownloadHref(`/api/launcher.ini?serverId=${encodeURIComponent(activeServerId)}`)}
-              download="launcher.ini"
+            <button
+              type="button"
+              onClick={() => downloadTextBlob('launcher.ini', draft)}
               className="inline-flex items-center gap-1.5 rounded-sm border border-[#463714] px-3.5 py-2 text-xs font-medium text-[#F0E6D2] hover:bg-[#1E2837]"
             >
               <Download className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
               Download launcher.ini
-            </a>
+            </button>
 
             <div className="flex items-center gap-3">
               <button

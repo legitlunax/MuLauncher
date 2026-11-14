@@ -1,0 +1,72 @@
+import JSZip from 'jszip';
+import {
+  generateAppManifest,
+  generateBuildBat,
+  generateCsproj,
+  generateLauncherCs,
+  generateReadmeMd,
+} from './launcherGenerator';
+import { generateLauncherIni, generateVersionDat, normalizeAssetsDir } from './launcherIni';
+import { serializeRootConfigIni } from './rootConfigIni';
+import { getActiveServer } from './seedState';
+import type { WebServerState } from './types';
+
+export function buildLauncherKitFiles(
+  state: WebServerState,
+  origin: string,
+  activeServerId?: string
+): Record<string, string> {
+  const primary = getActiveServer(state, activeServerId);
+  const assetsDir = normalizeAssetsDir(primary.config.launcherAssetsDir);
+
+  return {
+    'Launcher.cs': generateLauncherCs(state, origin),
+    'MuLauncher.csproj': generateCsproj(state),
+    'app.manifest': generateAppManifest(state),
+    'build-launcher.bat': generateBuildBat(state),
+    'README.md': generateReadmeMd(state, origin),
+    'config.ini': serializeRootConfigIni(primary.rootConfigIni),
+    [`${assetsDir}/launcher.ini`]: generateLauncherIni(state, origin, primary.id),
+    [`${assetsDir}/version.dat`]: generateVersionDat(primary),
+  };
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2500);
+}
+
+export function downloadTextBlob(filename: string, content: string): void {
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  triggerBlobDownload(blob, filename);
+}
+
+export async function downloadLauncherKitZip(
+  state: WebServerState,
+  origin: string,
+  activeServerId?: string
+): Promise<string> {
+  const zip = new JSZip();
+  const files = buildLauncherKitFiles(state, origin, activeServerId);
+  for (const [filePath, fileContent] of Object.entries(files)) {
+    zip.file(filePath, fileContent);
+  }
+
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
+
+  const safeName =
+    state.networkName.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'MuOnline';
+  const filename = `${safeName}-Launcher-Bootstrapper.zip`;
+  triggerBlobDownload(blob, filename);
+  return filename;
+}

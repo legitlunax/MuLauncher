@@ -108,27 +108,32 @@ export function generateBuildBat(stateOrServer?: WebServerState | ServerProfile)
   const arch = srv?.mainExe.targetArchitecture ?? 'x86-universal';
   if (arch === 'x86-universal') {
     return `@echo off
+setlocal
+cd /d "%~dp0"
 echo ============================================================
 echo   Building Multi-Server Hextech Launcher.exe (Win7 - Win11 x86)
 echo ============================================================
 if not exist dist mkdir dist
-set CSC=%SystemRoot%\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe
+set "CSC=%SystemRoot%\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe"
+if not exist "%CSC%" set "CSC=%SystemRoot%\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe"
 if exist "%CSC%" (
-  echo [INFO] Compiling natively with built-in Windows .NET 4.x csc.exe (zero SDK needed)...
+  echo [INFO] Compiling natively with built-in Windows .NET 4.x csc.exe...
   "%CSC%" /nologo /target:winexe /platform:x86 /optimize+ /win32manifest:app.manifest /out:dist\\Launcher.exe ^
-    /reference:System.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Net.Http.dll,System.Web.Extensions.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll ^
+    /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
     Launcher.cs
   if %ERRORLEVEL% EQU 0 (
     echo.
-    echo [SUCCESS] Built ./dist/Launcher.exe (Universal 32-bit, runs on Win7/8/10/11)
-    echo Copy ./dist/Launcher.exe and ./Data/launcher/ into your MuOnline launcher folder.
+    echo [SUCCESS] Built dist\\Launcher.exe (Universal 32-bit, runs on Win7/8/10/11)
+    echo Copy dist\\Launcher.exe and Data\\launcher\\ into your MuOnline launcher folder.
     pause
     exit /b 0
   )
+  echo [WARN] Built-in csc.exe exited with code %ERRORLEVEL%. Trying dotnet SDK...
 )
 where dotnet >nul 2>nul
 if %ERRORLEVEL% NEQ 0 (
-  echo [ERROR] Neither built-in csc.exe nor dotnet SDK was found.
+  echo [ERROR] Could not compile with csc.exe and dotnet SDK was not found.
+  echo Check errors above or install .NET Framework 4.7.2+ / .NET 8 SDK.
   pause
   exit /b 1
 )

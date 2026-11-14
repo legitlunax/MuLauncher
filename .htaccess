@@ -36,6 +36,7 @@ DirectoryIndex index.php index.html
   RewriteRule ^api/manifest$ api.php?route=manifest [QSA,L]
   RewriteRule ^api/patchlist\.txt$ api.php?route=patchlist [QSA,L]
   RewriteRule ^api/launch-handshake$ api.php?route=handshake [QSA,L]
+  RewriteRule ^api/export-launcher-kit$ api.php?route=export_launcher_kit [QSA,L]
   RewriteRule ^api/export-xampp-package$ api.php?route=export_xampp_package [QSA,L]
 
   RewriteRule ^api/servers/([^/]+)/manifest$ api.php?route=manifest&serverId=$1 [QSA,L]

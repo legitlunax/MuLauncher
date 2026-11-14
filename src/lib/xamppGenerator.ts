@@ -1,3 +1,4 @@
+import { buildLauncherKitFiles } from './clientZipExport';
 import { normalizeBasePath } from './launcherIni';
 import { getActiveServer } from './seedState';
 import type { ServerProfile, WebServerState } from './types';
@@ -44,6 +45,7 @@ DirectoryIndex index.php index.html
   RewriteRule ^api/manifest$ api.php?route=manifest [QSA,L]
   RewriteRule ^api/patchlist\\.txt$ api.php?route=patchlist [QSA,L]
   RewriteRule ^api/launch-handshake$ api.php?route=handshake [QSA,L]
+  RewriteRule ^api/export-launcher-kit$ api.php?route=export_launcher_kit [QSA,L]
   RewriteRule ^api/export-xampp-package$ api.php?route=export_xampp_package [QSA,L]
 
   RewriteRule ^api/servers/([^/]+)/manifest$ api.php?route=manifest&serverId=$1 [QSA,L]
@@ -88,6 +90,8 @@ function encodeBase64Utf8(text: string): string {
 export function generateXamppApiPhp(state: WebServerState): string {
   const primary = getActiveServer(state);
   const seedB64 = encodeBase64Utf8(JSON.stringify(state));
+  const kitFiles = buildLauncherKitFiles(state, 'http://127.0.0.1', primary.id);
+  const kitB64 = encodeBase64Utf8(JSON.stringify(kitFiles));
   return `<?php
 /**
  * ============================================================================
@@ -108,6 +112,7 @@ define('UPDATES_DIR', __DIR__ . '/updates');
 define('CLIENTS_DIR', __DIR__ . '/clients');
 define('MAX_CHAT_MESSAGES', 30);
 define('DEFAULT_STATE_B64', '${seedB64}');
+define('LAUNCHER_KIT_B64', '${kitB64}');
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
@@ -242,6 +247,54 @@ function serialize_config_ini(array $cfg): string {
         'LangSelection=' . ($cfg['languageCode'] ?? 'Eng'),
     ];
     return implode("\\r\\n", $lines) . "\\r\\n";
+}
+
+function build_zip_bytes(array $entries): string {
+    $local = '';
+    $central = '';
+    $offset = 0;
+    $count = 0;
+    foreach ($entries as $name => $data) {
+        $name = str_replace('\\\\', '/', ltrim((string)$name, '/'));
+        $data = (string)$data;
+        $crc = crc32($data);
+        $len = strlen($data);
+        $nameLen = strlen($name);
+        $localHeader = pack('VvvvvvVVVvv', 0x04034b50, 20, 0, 0, 0, 0, $crc, $len, $len, $nameLen, 0);
+        $local .= $localHeader . $name . $data;
+        $centralHeader = pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0, 0, 0, 0, $crc, $len, $len, $nameLen, 0, 0, 0, 0, 0, $offset);
+        $central .= $centralHeader . $name;
+        $offset += strlen($localHeader) + $nameLen + $len;
+        $count++;
+    }
+    $eocd = pack('VvvvvVVv', 0x06054b50, 0, 0, $count, $count, strlen($central), $offset, 0);
+    return $local . $central . $eocd;
+}
+
+function stream_zip_entries(string $downloadName, array $entries): void {
+    $bytes = build_zip_bytes($entries);
+    header('Content-Type: application/zip');
+    header('Content-Length: ' . strlen($bytes));
+    header('Content-Disposition: attachment; filename="' . basename($downloadName) . '"');
+    echo $bytes;
+    exit;
+}
+
+function build_launcher_ini_text(array $state, array $srv, string $base): string {
+    $parsed = parse_url($base);
+    $host = $parsed['host'] ?? '127.0.0.1';
+    $proto = $parsed['scheme'] ?? 'http';
+    $port = $parsed['port'] ?? ($proto === 'https' ? 443 : 80);
+    $bp = rtrim($parsed['path'] ?? '', '/');
+    $out = "[WebServer]\\r\\nHost={$host}\\r\\nPort={$port}\\r\\nProtocol={$proto}\\r\\nBasePath={$bp}\\r\\nEngine=xampp\\r\\n";
+    $out .= "ManifestPath={$bp}/api/servers/{$srv['id']}/manifest\\r\\n";
+    $out .= "ChatPath={$bp}/api/servers/{$srv['id']}/chat\\r\\n";
+    $out .= "ClientZipPath={$bp}/api/servers/{$srv['id']}/client-package.zip\\r\\n\\r\\n";
+    $out .= "[Launcher]\\r\\nNetworkName={$state['networkName']}\\r\\nDefaultServerId={$srv['id']}\\r\\nAssetsDir=Data\\\\launcher\\r\\n\\r\\n";
+    $out .= "[Discord]\\r\\nEnabled=" . (!empty($srv['discord']['enabled']) ? '1' : '0') . "\\r\\n";
+    $out .= "InviteUrl=" . ($srv['discord']['inviteUrl'] ?? '') . "\\r\\n";
+    $out .= "Channel=" . ($srv['discord']['channelName'] ?? '#global-chat') . "\\r\\n";
+    return $out;
 }
 
 $route = $_GET['route'] ?? '';
@@ -383,23 +436,57 @@ switch ($route) {
 
     case 'launcher_ini':
         if (!$srv) { http_response_code(404); exit('Server not found'); }
-        $base = base_url();
-        $parsed = parse_url($base);
-        $host = $parsed['host'] ?? '127.0.0.1';
-        $proto = $parsed['scheme'] ?? 'http';
-        $port = $parsed['port'] ?? ($proto === 'https' ? 443 : 80);
-        $bp = rtrim($parsed['path'] ?? '', '/');
         header('Content-Type: text/plain; charset=utf-8');
         header('Content-Disposition: attachment; filename="launcher.ini"');
-        echo "[WebServer]\\r\\nHost={$host}\\r\\nPort={$port}\\r\\nProtocol={$proto}\\r\\nBasePath={$bp}\\r\\nEngine=xampp\\r\\n";
-        echo "ManifestPath={$bp}/api/servers/{$srv['id']}/manifest\\r\\n";
-        echo "ChatPath={$bp}/api/servers/{$srv['id']}/chat\\r\\n";
-        echo "ClientZipPath={$bp}/api/servers/{$srv['id']}/client-package.zip\\r\\n\\r\\n";
-        echo "[Launcher]\\r\\nNetworkName={$state['networkName']}\\r\\nDefaultServerId={$srv['id']}\\r\\nAssetsDir=Data\\\\launcher\\r\\n\\r\\n";
-        echo "[Discord]\\r\\nEnabled=" . (!empty($srv['discord']['enabled']) ? '1' : '0') . "\\r\\n";
-        echo "InviteUrl=" . ($srv['discord']['inviteUrl'] ?? '') . "\\r\\n";
-        echo "Channel=" . ($srv['discord']['channelName'] ?? '#global-chat') . "\\r\\n";
+        echo build_launcher_ini_text($state, $srv, base_url());
         exit;
+
+    case 'export_launcher_kit':
+        $entries = json_decode(base64_decode(LAUNCHER_KIT_B64) ?: '{}', true);
+        if (!is_array($entries) || empty($entries)) {
+            json_out(['error' => 'Launcher kit template missing.'], 500);
+        }
+        if ($srv) {
+            $assetsRel = trim(str_replace('\\\\', '/', (string)($srv['config']['launcherAssetsDir'] ?? 'Data/launcher')), '/');
+            $entries[$assetsRel . '/launcher.ini'] = build_launcher_ini_text($state, $srv, base_url());
+        }
+        $safe = preg_replace('/[^a-z0-9]+/i', '-', (string)($state['networkName'] ?? 'MuOnline'));
+        $safe = trim((string)$safe, '-') ?: 'MuOnline';
+        stream_zip_entries($safe . '-Launcher-Bootstrapper.zip', $entries);
+        break;
+
+    case 'export_xampp_package':
+        $entries = [];
+        foreach (['index.php', '.htaccess', 'api.php', 'admin.php', 'XAMPP-SETUP.md', 'index.html'] as $rootFile) {
+            $fp = __DIR__ . '/' . $rootFile;
+            if (is_file($fp)) {
+                $content = file_get_contents($fp);
+                if ($rootFile === 'index.html' && strpos((string)$content, '/src/main.tsx') !== false) {
+                    continue;
+                }
+                $entries[$rootFile] = $content;
+            }
+        }
+        if (!isset($entries['index.html']) && is_file(__DIR__ . '/dist/index.html')) {
+            $entries['index.html'] = file_get_contents(__DIR__ . '/dist/index.html');
+        }
+        $assetDirs = [__DIR__ . '/assets' => 'assets', __DIR__ . '/dist/assets' => 'assets'];
+        foreach ($assetDirs as $dirPath => $zipPrefix) {
+            if (!is_dir($dirPath)) continue;
+            foreach (scandir($dirPath) ?: [] as $f) {
+                if ($f === '.' || $f === '..') continue;
+                $full = $dirPath . '/' . $f;
+                if (is_file($full) && !isset($entries[$zipPrefix . '/' . $f])) {
+                    $entries[$zipPrefix . '/' . $f] = file_get_contents($full);
+                }
+            }
+        }
+        $entries['data/webserver-state.json'] = json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        $entries['clients/README.txt'] = "Drop pre-packaged full client .zip archives here.\\n";
+        $safe = preg_replace('/[^a-z0-9]+/i', '-', (string)($state['networkName'] ?? 'MuOnline'));
+        $safe = trim((string)$safe, '-') ?: 'MuOnline';
+        stream_zip_entries($safe . '-XAMPP-htdocs.zip', $entries);
+        break;
 
     case 'chat':
         if (!$srv) json_out(['error' => 'Server not found.'], 404);

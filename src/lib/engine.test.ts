@@ -22,6 +22,7 @@ import {
   mapApiPathToPhpQuery,
   resolveApiUrl,
 } from './apiBase';
+import { buildLauncherKitFiles } from './clientZipExport';
 import {
   generateXamppAdminPhp,
   generateXamppApiPhp,
@@ -370,16 +371,29 @@ test('XAMPP BasePath normalization, launcher.ini [Discord] + subfolder URLs, and
   assert.match(htaccess, /DirectoryIndex index\.php index\.html/);
   assert.doesNotMatch(htaccess, /Options -Indexes/);
   assert.match(htaccess, /<IfModule mod_rewrite\.c>/);
+  assert.match(htaccess, /api\.php\?route=export_launcher_kit/);
+  assert.match(htaccess, /api\.php\?route=export_xampp_package/);
   assert.match(htaccess, /api\.php\?route=chat&serverId=\$1/);
   assert.match(htaccess, /api\.php\?route=client_zip&serverId=\$1/);
 
   const apiPhp = generateXamppApiPhp(state);
   assert.match(apiPhp, /MAX_CHAT_MESSAGES', 30/);
   assert.match(apiPhp, /DEFAULT_STATE_B64/);
+  assert.match(apiPhp, /LAUNCHER_KIT_B64/);
+  assert.match(apiPhp, /build_zip_bytes/);
+  assert.match(apiPhp, /case 'export_launcher_kit':/);
+  assert.match(apiPhp, /case 'export_xampp_package':/);
   assert.match(apiPhp, /ZipArchive/);
   assert.match(apiPhp, /crc32b/);
   assert.match(apiPhp, /post_discord_webhook/);
   assert.equal(apiPhp.includes('str_ends_with'), false);
+
+  const kitFiles = buildLauncherKitFiles(state, 'http://127.0.0.1/mu-launcher');
+  assert.equal(Object.keys(kitFiles).length, 8);
+  assert.ok('Launcher.cs' in kitFiles);
+  assert.ok('build-launcher.bat' in kitFiles);
+  assert.ok('Data/launcher/launcher.ini' in kitFiles);
+  assert.match(kitFiles['build-launcher.bat'], /Framework64/);
 
   const indexPhp = generateXamppIndexPhp(state);
   assert.match(indexPhp, /dist\/index\.html/);

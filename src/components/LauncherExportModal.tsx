@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Download, FileCode2, Server, X } from 'lucide-react';
+import { Check, Copy, Download, FileCode2, Server, Terminal, X } from 'lucide-react';
 import { apiDownloadHref } from '../lib/apiBase';
+import { downloadLauncherKitZip, downloadTextBlob } from '../lib/clientZipExport';
 import {
   generateAppManifest,
   generateBuildBat,
@@ -52,6 +53,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
 }) => {
   const [selectedFile, setSelectedFile] = useState<KitFileId>('Data/launcher/launcher.ini');
   const [copied, setCopied] = useState(false);
+  const [downloadingKit, setDownloadingKit] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -96,6 +98,15 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
       setTimeout(() => setCopied(false), 1800);
     } catch {
       // Clipboard fallback ignored if blocked
+    }
+  };
+
+  const handleDownloadKit = async () => {
+    setDownloadingKit(true);
+    try {
+      await downloadLauncherKitZip(state, origin, activeSrv.id);
+    } finally {
+      setDownloadingKit(false);
     }
   };
 
@@ -147,6 +158,13 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
           ))}
         </div>
 
+        <div className="flex items-start gap-2.5 border-b border-[#1E2837] bg-[#04101E] px-6 py-2.5 text-[11px] text-[#A09B8C]">
+          <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0AC8B9]" aria-hidden="true" />
+          <span>
+            <strong className="text-[#F0E6D2]">How to compile Launcher.exe on Windows:</strong> Download &amp; extract the <span className="font-mono text-[#C8AA6E]">Launcher.exe Build Kit (.zip)</span>, then double-click <span className="font-mono text-[#0AC8B9]">build-launcher.bat</span> — Windows compiles <span className="font-mono text-[#F0E6D2]">dist\Launcher.exe</span> natively via built-in <span className="font-mono">.NET csc.exe</span> (no SDK install needed).
+          </span>
+        </div>
+
         <div className="relative flex-1 overflow-auto bg-[#010A13] p-5">
           <button
             type="button"
@@ -175,14 +193,14 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
             Active preview: <span className="font-mono text-[#F0E6D2]">{activeSrv.config.serverName}</span> ({activeSrv.shortCode})
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <a
-              href={apiDownloadHref(`/api/launcher.ini?serverId=${encodeURIComponent(activeSrv.id)}`)}
-              download="launcher.ini"
+            <button
+              type="button"
+              onClick={() => downloadTextBlob('launcher.ini', files['Data/launcher/launcher.ini'])}
               className="inline-flex items-center gap-1.5 rounded-sm border border-[#1E2837] px-3 py-2 text-xs font-medium text-[#F0E6D2] hover:bg-[#1E2837] transition-colors"
             >
               <Download className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
               launcher.ini
-            </a>
+            </button>
             <a
               href={apiDownloadHref('/api/export-xampp-package')}
               download
@@ -191,14 +209,15 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
               <Server className="h-3.5 w-3.5" aria-hidden="true" />
               Download XAMPP htdocs (.zip)
             </a>
-            <a
-              href={apiDownloadHref('/api/export-launcher-kit')}
-              download
-              className="inline-flex items-center gap-1.5 rounded-sm bg-[#C8AA6E] px-4 py-2 text-xs font-semibold text-[#010A13] hover:bg-[#D9BC82] transition-colors"
+            <button
+              type="button"
+              onClick={handleDownloadKit}
+              disabled={downloadingKit}
+              className="inline-flex items-center gap-1.5 rounded-sm bg-[#C8AA6E] px-4 py-2 text-xs font-semibold text-[#010A13] hover:bg-[#D9BC82] disabled:opacity-60 transition-colors"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              Download Launcher.exe Kit (.zip)
-            </a>
+              {downloadingKit ? 'Packing .zip...' : 'Download Launcher.exe Kit (.zip)'}
+            </button>
           </div>
         </div>
       </div>
