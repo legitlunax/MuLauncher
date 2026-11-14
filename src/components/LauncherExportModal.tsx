@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Download, FileCode2, Server, Terminal, X } from 'lucide-react';
-import { apiDownloadHref } from '../lib/apiBase';
+import { apiDownloadHref, getBrowserAppBaseUrl } from '../lib/apiBase';
 import { downloadLauncherKitZip, downloadTextBlob } from '../lib/clientZipExport';
 import {
   generateAppManifest,
@@ -64,7 +64,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+  const origin = getBrowserAppBaseUrl('http://localhost:3000');
   const activeSrv = getActiveServer(state, selectedServerId);
   const assetsDir = normalizeAssetsDir(activeSrv.config.launcherAssetsDir);
 

@@ -53,9 +53,30 @@ export async function downloadLauncherKitZip(
   activeServerId?: string
 ): Promise<string> {
   const zip = new JSZip();
+  const primary = getActiveServer(state, activeServerId);
+  const assetsDir = normalizeAssetsDir(primary.config.launcherAssetsDir);
   const files = buildLauncherKitFiles(state, origin, activeServerId);
   for (const [filePath, fileContent] of Object.entries(files)) {
     zip.file(filePath, fileContent);
+  }
+
+  // Embed bundled hero, crest, and siege artwork into Data/launcher/assets/
+  try {
+    const { BUNDLED_LAUNCHER_ASSETS } = await import('./bundledAssets');
+    await Promise.all(
+      Object.entries(BUNDLED_LAUNCHER_ASSETS).map(async ([assetName, assetUrl]) => {
+        try {
+          const resp = await fetch(assetUrl);
+          if (resp.ok) {
+            zip.file(`${assetsDir}/assets/${assetName}`, await resp.arrayBuffer());
+          }
+        } catch {
+          // Skip unreadable asset silently
+        }
+      })
+    );
+  } catch {
+    // Non-browser environment skips image fetch
   }
 
   const blob = await zip.generateAsync({

@@ -40,7 +40,20 @@ export function resolveWebServerOrigin(
   >,
   fallbackOrigin: string
 ): { protocol: 'http' | 'https'; host: string; port: number; basePath: string; origin: string; baseUrl: string } {
-  const basePath = normalizeBasePath(config.launcherWebBasePath);
+  let inferredBasePath = '';
+  try {
+    const parsedFallback = new URL(fallbackOrigin);
+    const cleanedPath = parsedFallback.pathname
+      .replace(/\/(index\.(html|php)|admin\.php|dist\/?)$/i, '')
+      .replace(/\/+$/, '');
+    if (cleanedPath && cleanedPath !== '/') {
+      inferredBasePath = normalizeBasePath(cleanedPath);
+    }
+  } catch {
+    // Ignore non-URL fallback
+  }
+
+  const basePath = normalizeBasePath(config.launcherWebBasePath) || inferredBasePath;
   const hostInput = (config.launcherWebHost ?? '').trim();
 
   if (!hostInput) {

@@ -17,6 +17,19 @@ export function resolveApiUrl(apiPath: string): string {
   return clean;
 }
 
+export function getBrowserAppBaseUrl(fallback: string = 'http://localhost:3000'): string {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const u = new URL(window.location.href);
+    const cleanedPath = u.pathname
+      .replace(/\/(index\.(html|php)|admin\.php|dist\/?)$/i, '')
+      .replace(/\/+$/, '');
+    return `${u.origin}${cleanedPath}`;
+  } catch {
+    return window.location.origin || fallback;
+  }
+}
+
 export function mapApiPathToPhpQuery(apiPath: string, prefix: string = ''): string {
   const normalized = apiPath.startsWith('/') ? apiPath : `/${apiPath}`;
   const [pathname, rawQuery = ''] = normalized.split('?');

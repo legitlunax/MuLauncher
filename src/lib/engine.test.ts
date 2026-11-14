@@ -433,3 +433,43 @@ test('Launcher.exe C# source replaces Update Log tab with 30-message Chat + Disc
   assert.match(cs, /SendChatMessageAsync/);
   assert.match(cs, /Game Chat Last 30 Messages/);
 });
+
+test('Hextech GDI+ WinForms Launcher.cs is strictly C# 5 compatible and supports subfolder PHP fallbacks', () => {
+  const state = makeMockState();
+  // Test subfolder inference when launcherWebHost/launcherWebBasePath are unset
+  state.servers[0] = {
+    ...state.servers[0],
+    config: {
+      ...state.servers[0].config,
+      launcherWebHost: '',
+      launcherWebBasePath: '',
+    },
+  };
+  const inferred = resolveWebServerOrigin(
+    state.servers[0].config,
+    'http://localhost/mu-folder/index.php'
+  );
+  assert.equal(inferred.basePath, '/mu-folder');
+  assert.equal(inferred.baseUrl, 'http://localhost/mu-folder');
+
+  const cs = generateLauncherCs(state, 'http://localhost/mu-folder');
+  assert.match(cs, /public sealed class HextechButton/);
+  assert.match(cs, /public sealed class HextechProgressBar/);
+  assert.match(cs, /DrawMode\.OwnerDrawFixed/);
+  assert.match(cs, /GetPhpRouteUrl/);
+  assert.match(cs, /GetStringWithPhpFallbackAsync/);
+  assert.match(cs, /GetBytesWithPhpFallbackAsync/);
+  assert.match(cs, /ResolveLauncherRoot/);
+  assert.match(cs, /hero_seasonx\.jpg/);
+  assert.match(cs, /crest\.jpg/);
+
+  // Must NOT contain C# 6+ only features so built-in Windows .NET v4.0.30319 csc.exe succeeds
+  assert.equal(cs.includes('$"'), false, 'C# 6 string interpolation must not be used');
+  assert.equal(cs.includes('?.'), false, 'C# 6 null-conditional operator must not be used');
+  assert.equal(cs.includes('nameof('), false, 'C# 6 nameof() must not be used');
+  assert.equal(/\n[ \t]*[A-Za-z0-9_]+\s*=\s*"[^"\r\n]*\r?\n/.test(cs), false, 'No unescaped multiline C# string literals');
+
+  const bat = generateBuildBat(state);
+  assert.match(bat, /xcopy \/E \/I \/Y \/Q Data dist\\Data/);
+});
+

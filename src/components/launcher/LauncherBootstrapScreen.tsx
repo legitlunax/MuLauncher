@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Download } from 'lucide-react';
+import { getBrowserAppBaseUrl } from '../../lib/apiBase';
 import { downloadLauncherKitZip } from '../../lib/clientZipExport';
 import type { WebServerState } from '../../lib/types';
 
@@ -25,8 +26,7 @@ export const LauncherBootstrapScreen: React.FC<LauncherBootstrapScreenProps> = (
   const handleDownloadBootstrapperZip = async () => {
     setDownloadingKit(true);
     try {
-      const origin =
-        typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+      const origin = getBrowserAppBaseUrl('http://localhost:3000');
       await downloadLauncherKitZip(state, origin, state.activeServerId);
     } finally {
       setDownloadingKit(false);
