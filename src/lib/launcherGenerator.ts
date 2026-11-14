@@ -186,9 +186,9 @@ export function generateLauncherCs(
   const seedServersCode = servers
     .map((srv) => {
       const srvResolved = resolveWebServerOrigin(srv.config, serverBaseUrl);
-      const zipUrl = resolveClientZipUrl(srv, srvResolved.origin);
+      const zipUrl = resolveClientZipUrl(srv, srvResolved.baseUrl);
       const updateUrl =
-        srv.config.updateBaseUrl.trim() || `${srvResolved.origin}/api/servers/${srv.id}/updates`;
+        srv.config.updateBaseUrl.trim() || `${srvResolved.baseUrl}/api/servers/${srv.id}/updates`;
       return `                new ServerProfileEntry {
                     Id = "${escapeCSharpString(srv.id)}",
                     Name = "${escapeCSharpString(srv.config.serverName)}",
@@ -197,15 +197,17 @@ export function generateLauncherCs(
                     InstallDir = "${escapeCSharpString(srv.defaultInstallDir)}",
                     ClientZipUrl = "${escapeCSharpString(zipUrl)}",
                     ClientZipName = "${escapeCSharpString(srv.fullClientZip.packageName)}",
-                    ManifestUrl = "${escapeCSharpString(srvResolved.origin + '/api/servers/' + srv.id + '/manifest')}",
-                    HandshakeUrl = "${escapeCSharpString(srvResolved.origin + '/api/servers/' + srv.id + '/launch-handshake')}",
+                    ManifestUrl = "${escapeCSharpString(srvResolved.baseUrl + '/api/servers/' + srv.id + '/manifest')}",
+                    HandshakeUrl = "${escapeCSharpString(srvResolved.baseUrl + '/api/servers/' + srv.id + '/launch-handshake')}",
+                    ChatUrl = "${escapeCSharpString(srvResolved.baseUrl + '/api/servers/' + srv.id + '/chat')}",
                     UpdateBaseUrl = "${escapeCSharpString(updateUrl)}",
                     ExecutableName = "${escapeCSharpString(srv.mainExe.executableName)}",
                     ConnectServerHost = "${escapeCSharpString(srv.config.connectServerHost)}",
                     ConnectServerPort = ${srv.config.connectServerPort},
                     CliTemplate = "${escapeCSharpString(srv.mainExe.cliTemplate)}",
                     MutexName = "${escapeCSharpString(srv.mainExe.mutexName)}",
-                    ClientVersion = "${escapeCSharpString(srv.config.clientVersion)}"
+                    ClientVersion = "${escapeCSharpString(srv.config.clientVersion)}",
+                    DiscordInvite = "${escapeCSharpString(srv.discord?.inviteUrl || srv.config.discordUrl)}"
                 }`;
     })
     .join(',\n');
@@ -257,6 +259,7 @@ namespace MuOnlineLauncher
         public string ClientZipName = "";
         public string ManifestUrl = "";
         public string HandshakeUrl = "";
+        public string ChatUrl = "";
         public string UpdateBaseUrl = "";
         public string ExecutableName = "main.exe";
         public string ConnectServerHost = "";
@@ -264,6 +267,7 @@ namespace MuOnlineLauncher
         public string CliTemplate = "connect /u{HOST} /p{PORT} /t{TOKEN}";
         public string MutexName = "";
         public string ClientVersion = "";
+        public string DiscordInvite = "";
 
         public override string ToString()
         {
@@ -277,6 +281,7 @@ namespace MuOnlineLauncher
         public string WebServerHost = "${escapeCSharpString(resolved.host)}";
         public int WebServerPort = ${resolved.port};
         public string Protocol = "${escapeCSharpString(resolved.protocol)}";
+        public string BasePath = "${escapeCSharpString(resolved.basePath)}";
         public string AssetsDir = "${escapeCSharpString(assetsDirWin)}";
         public string CacheDir = "${escapeCSharpString(assetsDirWin)}\\\\cache";
         public string RegistrySubkey = "${escapeCSharpString(registrySubkey)}";
@@ -354,13 +359,15 @@ ${seedServersCode}
                             ClientZipName = s.ContainsKey("ClientZipName") ? s["ClientZipName"] : srvId + "-client.zip",
                             ManifestUrl = s.ContainsKey("ManifestUrl") ? s["ManifestUrl"] : "",
                             HandshakeUrl = s.ContainsKey("HandshakeUrl") ? s["HandshakeUrl"] : "",
+                            ChatUrl = s.ContainsKey("ChatUrl") ? s["ChatUrl"] : "",
                             UpdateBaseUrl = s.ContainsKey("UpdateBaseUrl") ? s["UpdateBaseUrl"] : "",
                             ExecutableName = s.ContainsKey("Executable") ? s["Executable"] : "main.exe",
                             ConnectServerHost = s.ContainsKey("ConnectServerHost") ? s["ConnectServerHost"] : "",
                             ConnectServerPort = cp,
                             CliTemplate = s.ContainsKey("CliTemplate") ? s["CliTemplate"] : "connect /u{HOST} /p{PORT} /t{TOKEN}",
                             MutexName = s.ContainsKey("MutexName") ? s["MutexName"] : "",
-                            ClientVersion = s.ContainsKey("ClientVersion") ? s["ClientVersion"] : "1.0.0"
+                            ClientVersion = s.ContainsKey("ClientVersion") ? s["ClientVersion"] : "1.0.0",
+                            DiscordInvite = s.ContainsKey("DiscordInvite") ? s["DiscordInvite"] : ""
                         });
                     }
                     if (loaded.Count > 0) cfg.Servers = loaded;
@@ -416,7 +423,7 @@ ${seedServersCode}
         private readonly Panel _serverRail = new Panel();
         private readonly Panel _splashHeader = new Panel();
         private readonly Panel _overviewModule = new Panel();
-        private readonly Panel _notesModule = new Panel();
+        private readonly Panel _chatModule = new Panel();
 
         private readonly ListBox _serverListBox = new ListBox();
         private readonly Label _networkTitle = new Label();
@@ -426,14 +433,17 @@ ${seedServersCode}
         private readonly Label _statusLabel = new Label();
         private readonly ProgressBar _progressBar = new ProgressBar();
         private readonly Button _overviewTabButton = new Button();
-        private readonly Button _notesTabButton = new Button();
+        private readonly Button _chatTabButton = new Button();
+        private readonly Button _discordButton = new Button();
         private readonly Button _installZipButton = new Button();
         private readonly Button _updateButton = new Button();
         private readonly Button _playButton = new Button();
         private readonly CheckBox _windowModeBox = new CheckBox();
         private readonly ComboBox _resolutionBox = new ComboBox();
         private readonly ComboBox _presetBox = new ComboBox();
-        private readonly TextBox _notesTextBox = new TextBox();
+        private readonly TextBox _chatFeedBox = new TextBox();
+        private readonly TextBox _chatInputBox = new TextBox();
+        private readonly Button _chatSendButton = new Button();
 
         private ServerProfileEntry ActiveServer
         {
@@ -452,7 +462,7 @@ ${seedServersCode}
 
             Text = _cfg.NetworkName + " — Multi-Server Launcher (800x600)";
             AccessibleName = _cfg.NetworkName + " Multi-Server Launcher Window";
-            AccessibleDescription = "League-style Hextech game launcher supporting full .zip installation, incremental CRC32 updates, and config.ini configuration.";
+            AccessibleDescription = "League-style Hextech game launcher supporting full .zip installation, silent updates, 30-message Game Chat, Discord integration, and config.ini configuration.";
             ClientSize = new Size(800, 600);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -465,7 +475,7 @@ ${seedServersCode}
             BuildServerRail();
             BuildSplashHeader();
             BuildOverviewModule();
-            BuildPatchNotesModule();
+            BuildChatModule();
 
             KeyDown += async (sender, e) =>
             {
@@ -474,11 +484,14 @@ ${seedServersCode}
                 else if (e.Alt && e.KeyCode == Keys.D1)
                     SwitchModuleTab(true);
                 else if (e.Alt && e.KeyCode == Keys.D2)
+                {
                     SwitchModuleTab(false);
+                    await LoadChatMessagesAsync(ActiveServer);
+                }
             };
 
             Controls.AddRange(new Control[] {
-                _topBar, _serverRail, _splashHeader, _overviewModule, _notesModule
+                _topBar, _serverRail, _splashHeader, _overviewModule, _chatModule
             });
 
             SwitchModuleTab(true);
@@ -502,41 +515,55 @@ ${seedServersCode}
             _playButton.SetBounds(16, 12, 148, 38);
             _playButton.Click += async delegate { await LaunchMainExeAsync(ActiveServer); };
 
-            _overviewTabButton.Text = "OVERVIEW (Alt+1)";
-            _overviewTabButton.AccessibleName = "Overview Module Tab";
+            _overviewTabButton.Text = "HOME (Alt+1)";
+            _overviewTabButton.AccessibleName = "Home Overview Tab";
             _overviewTabButton.FlatStyle = FlatStyle.Flat;
             _overviewTabButton.FlatAppearance.BorderSize = 0;
             _overviewTabButton.BackColor = Color.FromArgb(9, 20, 40);
             _overviewTabButton.ForeColor = Color.FromArgb(200, 170, 110);
             _overviewTabButton.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
             _overviewTabButton.TabIndex = 1;
-            _overviewTabButton.SetBounds(182, 16, 136, 30);
+            _overviewTabButton.SetBounds(182, 16, 120, 30);
             _overviewTabButton.Click += delegate { SwitchModuleTab(true); };
 
-            _notesTabButton.Text = "PATCH NOTES (Alt+2)";
-            _notesTabButton.AccessibleName = "Patch Notes Module Tab";
-            _notesTabButton.FlatStyle = FlatStyle.Flat;
-            _notesTabButton.FlatAppearance.BorderSize = 0;
-            _notesTabButton.BackColor = Color.FromArgb(9, 20, 40);
-            _notesTabButton.ForeColor = Color.FromArgb(160, 155, 140);
-            _notesTabButton.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-            _notesTabButton.TabIndex = 2;
-            _notesTabButton.SetBounds(324, 16, 152, 30);
-            _notesTabButton.Click += delegate { SwitchModuleTab(false); };
+            _chatTabButton.Text = "CHAT (Alt+2)";
+            _chatTabButton.AccessibleName = "Game Chat 30 Messages Tab";
+            _chatTabButton.FlatStyle = FlatStyle.Flat;
+            _chatTabButton.FlatAppearance.BorderSize = 0;
+            _chatTabButton.BackColor = Color.FromArgb(9, 20, 40);
+            _chatTabButton.ForeColor = Color.FromArgb(160, 155, 140);
+            _chatTabButton.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _chatTabButton.TabIndex = 2;
+            _chatTabButton.SetBounds(308, 16, 120, 30);
+            _chatTabButton.Click += async delegate { SwitchModuleTab(false); await LoadChatMessagesAsync(ActiveServer); };
 
-            _updateButton.Text = "&CHECK UPDATES (F5)";
-            _updateButton.AccessibleName = "Check Incremental AutoUpdates";
+            _discordButton.Text = "DISCORD";
+            _discordButton.AccessibleName = "Join Server Discord";
+            _discordButton.FlatStyle = FlatStyle.Flat;
+            _discordButton.FlatAppearance.BorderColor = Color.FromArgb(88, 101, 242);
+            _discordButton.BackColor = Color.FromArgb(22, 28, 48);
+            _discordButton.ForeColor = Color.FromArgb(165, 180, 252);
+            _discordButton.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            _discordButton.TabIndex = 3;
+            _discordButton.SetBounds(504, 15, 102, 32);
+            _discordButton.Click += delegate {
+                if (!string.IsNullOrWhiteSpace(ActiveServer.DiscordInvite))
+                    Process.Start(new ProcessStartInfo(ActiveServer.DiscordInvite) { UseShellExecute = true });
+            };
+
+            _updateButton.Text = "&SYNC CLIENT (F5)";
+            _updateButton.AccessibleName = "Verify and Sync Client";
             _updateButton.FlatStyle = FlatStyle.Flat;
             _updateButton.FlatAppearance.BorderColor = Color.FromArgb(70, 55, 20);
             _updateButton.BackColor = Color.FromArgb(1, 10, 19);
             _updateButton.ForeColor = Color.FromArgb(200, 170, 110);
             _updateButton.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
-            _updateButton.TabIndex = 3;
+            _updateButton.TabIndex = 4;
             _updateButton.SetBounds(618, 15, 166, 32);
             _updateButton.Click += async delegate { await RunAutoUpdateAsync(ActiveServer); };
 
             _topBar.Controls.AddRange(new Control[] {
-                _playButton, _overviewTabButton, _notesTabButton, _updateButton
+                _playButton, _overviewTabButton, _chatTabButton, _discordButton, _updateButton
             });
         }
 
@@ -636,30 +663,88 @@ ${seedServersCode}
             });
         }
 
-        private void BuildPatchNotesModule()
+        private void BuildChatModule()
         {
-            _notesModule.SetBounds(212, 194, 588, 406);
-            _notesModule.BackColor = Color.FromArgb(1, 10, 19);
+            _chatModule.SetBounds(212, 194, 588, 406);
+            _chatModule.BackColor = Color.FromArgb(1, 10, 19);
 
-            _notesTextBox.Multiline = true;
-            _notesTextBox.ReadOnly = true;
-            _notesTextBox.ScrollBars = ScrollBars.Vertical;
-            _notesTextBox.BorderStyle = BorderStyle.FixedSingle;
-            _notesTextBox.BackColor = Color.FromArgb(9, 20, 40);
-            _notesTextBox.ForeColor = Color.FromArgb(240, 230, 210);
-            _notesTextBox.Font = new Font("Segoe UI", 9.5f);
-            _notesTextBox.AccessibleName = "Server Patch Notes and Connection Endpoints";
-            _notesTextBox.SetBounds(20, 20, 548, 356);
+            _chatFeedBox.Multiline = true;
+            _chatFeedBox.ReadOnly = true;
+            _chatFeedBox.ScrollBars = ScrollBars.Vertical;
+            _chatFeedBox.BorderStyle = BorderStyle.FixedSingle;
+            _chatFeedBox.BackColor = Color.FromArgb(9, 20, 40);
+            _chatFeedBox.ForeColor = Color.FromArgb(240, 230, 210);
+            _chatFeedBox.Font = new Font("Segoe UI", 9.5f);
+            _chatFeedBox.AccessibleName = "Game Chat Last 30 Messages";
+            _chatFeedBox.SetBounds(20, 20, 548, 310);
 
-            _notesModule.Controls.Add(_notesTextBox);
+            _chatInputBox.AccessibleName = "Send Game Chat Message";
+            _chatInputBox.BackColor = Color.FromArgb(9, 20, 40);
+            _chatInputBox.ForeColor = Color.FromArgb(240, 230, 210);
+            _chatInputBox.BorderStyle = BorderStyle.FixedSingle;
+            _chatInputBox.Font = new Font("Segoe UI", 9.5f);
+            _chatInputBox.SetBounds(20, 342, 438, 30);
+
+            _chatSendButton.Text = "SEND";
+            _chatSendButton.AccessibleName = "Send Chat Message";
+            _chatSendButton.FlatStyle = FlatStyle.Flat;
+            _chatSendButton.BackColor = Color.FromArgb(200, 170, 110);
+            _chatSendButton.ForeColor = Color.FromArgb(1, 10, 19);
+            _chatSendButton.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _chatSendButton.SetBounds(468, 342, 100, 30);
+            _chatSendButton.Click += async delegate { await SendChatMessageAsync(ActiveServer); };
+
+            _chatModule.Controls.AddRange(new Control[] { _chatFeedBox, _chatInputBox, _chatSendButton });
         }
 
         private void SwitchModuleTab(bool showOverview)
         {
             _overviewModule.Visible = showOverview;
-            _notesModule.Visible = !showOverview;
+            _chatModule.Visible = !showOverview;
             _overviewTabButton.ForeColor = showOverview ? Color.FromArgb(200, 170, 110) : Color.FromArgb(160, 155, 140);
-            _notesTabButton.ForeColor = !showOverview ? Color.FromArgb(200, 170, 110) : Color.FromArgb(160, 155, 140);
+            _chatTabButton.ForeColor = !showOverview ? Color.FromArgb(200, 170, 110) : Color.FromArgb(160, 155, 140);
+        }
+
+        private async Task LoadChatMessagesAsync(ServerProfileEntry srv)
+        {
+            if (string.IsNullOrWhiteSpace(srv.ChatUrl)) return;
+            try
+            {
+                string raw = await Http.GetStringAsync(srv.ChatUrl);
+                var dto = Json.Deserialize<Dictionary<string, object>>(raw);
+                var list = dto != null && dto.ContainsKey("messages") ? dto["messages"] as ArrayList : null;
+                var sb = new StringBuilder();
+                if (list != null)
+                {
+                    foreach (Dictionary<string, object> m in list)
+                    {
+                        sb.AppendLine("[" + Convert.ToString(m["channel"]) + "] " + Convert.ToString(m["author"]) + ": " + Convert.ToString(m["text"]));
+                    }
+                }
+                _chatFeedBox.Text = sb.Length > 0 ? sb.ToString() : "No chat messages yet.";
+            }
+            catch
+            {
+                _chatFeedBox.Text = "Unable to connect to Game Chat.";
+            }
+        }
+
+        private async Task SendChatMessageAsync(ServerProfileEntry srv)
+        {
+            string txt = _chatInputBox.Text.Trim();
+            if (txt.Length == 0 || string.IsNullOrWhiteSpace(srv.ChatUrl)) return;
+            try
+            {
+                string payload = Json.Serialize(new Dictionary<string, string> {
+                    { "author", Environment.UserName },
+                    { "channel", "Global" },
+                    { "text", txt }
+                });
+                await Http.PostAsync(srv.ChatUrl, new StringContent(payload, Encoding.UTF8, "application/json"));
+                _chatInputBox.Text = "";
+                await LoadChatMessagesAsync(srv);
+            }
+            catch { }
         }
 
         private void RefreshServerStateUi()
@@ -668,21 +753,14 @@ ${seedServersCode}
             _serverHeader.Text = srv.Name;
             _serverMetaLabel.Text = srv.ShortCode + "  ·  " + srv.Season + "  ·  v" + srv.ClientVersion;
             _installPathLabel.Text = "%root%: " + srv.InstallDir;
-            _notesTextBox.Text =
-                "SERVER: " + srv.Name + " (" + srv.ShortCode + ")\r\n" +
-                "CLIENT PACKAGE (.zip): " + srv.ClientZipName + "\r\n" +
-                "INSTALL PATH (%root%): " + srv.InstallDir + "\r\n" +
-                "CONNECTSERVER: " + srv.ConnectServerHost + ":" + srv.ConnectServerPort + "\r\n" +
-                "MUTEX: " + srv.MutexName + "\r\n" +
-                "AUTO-UPDATE MANIFEST: " + srv.ManifestUrl;
 
             bool isInstalled = File.Exists(Path.Combine(srv.InstallDir, srv.ExecutableName));
             _installZipButton.Visible = !isInstalled;
             _updateButton.Enabled = isInstalled;
             _playButton.Enabled = isInstalled;
             _statusLabel.Text = isInstalled
-                ? "Installed at " + srv.InstallDir + " — ready for AutoUpdate check or PLAY."
-                : "Not installed yet. Click INSTALL .ZIP CLIENT to stream & extract " + srv.ClientZipName;
+                ? "Ready to Play (" + srv.Name + " v" + srv.ClientVersion + ")"
+                : "Not installed yet. Click INSTALL .ZIP CLIENT to get " + srv.Name;
         }
 
         // STAGE 1 (Distinct from AutoUpdates): Download .zip package and extract simultaneously
@@ -760,7 +838,7 @@ ${seedServersCode}
             _progressBar.Value = 0;
             try
             {
-                _statusLabel.Text = "Checking incremental updates for " + srv.Name + "...";
+                _statusLabel.Text = "Syncing client...";
                 string rawJson = await Http.GetStringAsync(srv.ManifestUrl);
                 var manifest = Json.Deserialize<Dictionary<string, object>>(rawJson);
 
@@ -793,7 +871,7 @@ ${seedServersCode}
 
                     if (needsDownload)
                     {
-                        _statusLabel.Text = "Patching delta file " + rel + "...";
+                        _statusLabel.Text = "Updating client (" + processed + "/" + total + ")...";
                         Directory.CreateDirectory(Path.GetDirectoryName(targetPath));
                         byte[] bytes = await Http.GetByteArrayAsync(updateBaseUrl + "/" + rel.TrimStart('/'));
                         File.WriteAllBytes(targetPath, bytes);
@@ -802,7 +880,7 @@ ${seedServersCode}
                     _progressBar.Value = Math.Min(100, (int)(processed * 100.0 / total));
                 }
 
-                _statusLabel.Text = srv.Name + " v" + clientVersion + " verified via IEEE CRC32. Ready to PLAY.";
+                _statusLabel.Text = srv.Name + " v" + clientVersion + " — Ready to PLAY.";
                 _playButton.Enabled = true;
             }
             catch (Exception ex)

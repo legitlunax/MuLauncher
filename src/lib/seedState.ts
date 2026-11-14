@@ -1,6 +1,6 @@
 import { computeCrc32Bytes } from './crc32';
 import { applyGraphicsPreset, createDefaultRootConfigIni } from './rootConfigIni';
-import type { PatchEntry, ServerProfile, WebServerState } from './types';
+import type { ChatMessage, PatchEntry, ServerProfile, WebServerState } from './types';
 
 function makeSeedPatch(
   id: string,
@@ -24,6 +24,13 @@ function makeSeedPatch(
     updatedAt: '2026-11-12T18:30:00.000Z',
     content: payloadSeed,
   };
+}
+
+function makeSeedChat(
+  serverId: string,
+  entries: Array<Omit<ChatMessage, 'serverId'>>
+): ChatMessage[] {
+  return entries.map((e) => ({ ...e, serverId }));
 }
 
 export function getActiveServer(state: WebServerState, serverId?: string): ServerProfile {
@@ -60,6 +67,8 @@ export function createInitialWebServerState(): WebServerState {
       launcherWebHost: '',
       launcherWebPort: 443,
       launcherWebProtocol: 'https',
+      launcherWebBasePath: '',
+      webServerMode: 'node',
       launcherAssetsDir: 'Data/launcher',
       updateBaseUrl: '',
       websiteUrl: 'https://aethelgardmu.net',
@@ -170,7 +179,7 @@ export function createInitialWebServerState(): WebServerState {
         title: 'Season X Patch 1.04.22: Blood Angel & Apocalypse Socket Balancing',
         category: 'Patch Notes',
         summary:
-          'Updated Item_eng.bmd, refined Dark Wizard AoE cooldown scaling, and reinforced MHPClient.dll memory guard.',
+          'Refined Dark Wizard AoE cooldown scaling, balanced Blood Angel mastery sets, and reinforced anti-cheat guard.',
         publishedAt: '2026-11-12',
       },
       {
@@ -183,10 +192,10 @@ export function createInitialWebServerState(): WebServerState {
       },
       {
         id: 'sx-news-3',
-        title: 'Multi-Server Launcher v2.4.0: Direct .zip Client Install & AutoUpdate',
+        title: 'Discord Live Chat Bridge & Multi-Realm Launcher Ready',
         category: 'Notice',
         summary:
-          'Download complete Season X, Classic 99b, or Season 6 Ep 3 clients via streaming .zip installation and keep each folder synced.',
+          'Speak directly with in-game parties and Discord #global-chat from the Launcher Chat tab.',
         publishedAt: '2026-11-09',
       },
     ],
@@ -202,6 +211,77 @@ export function createInitialWebServerState(): WebServerState {
       { id: 'sx-r3', name: 'Loren-Siege', subCode: 19, type: 'Castle Siege', online: true, playersOnline: 42, maxPlayers: 500 },
     ],
     rootConfigIni: createDefaultRootConfigIni(),
+    discord: {
+      enabled: true,
+      inviteUrl: 'https://discord.gg/aethelgardmu',
+      guildId: '112233445566778899',
+      channelName: '#seasonx-global',
+      webhookUrl: '',
+      bridgeChatToDiscord: true,
+      richPresenceEnabled: true,
+    },
+    chatMessages: makeSeedChat('srv-seasonx', [
+      {
+        id: 'sx-c1',
+        author: 'GM_Kundun',
+        role: 'gm',
+        channel: 'Global',
+        characterClass: 'Game Master',
+        text: 'Welcome to Season X! Double Jewel of Bless drop active in Kanturu Ruins.',
+        timestamp: '2026-11-13T17:12:00.000Z',
+        source: 'ingame',
+      },
+      {
+        id: 'sx-c2',
+        author: 'DarkViper',
+        role: 'discord',
+        channel: 'Discord',
+        characterClass: 'Discord',
+        text: 'Anyone hosting a Blood Castle 8 party on SeasonX-1? Need EE + Soul Master.',
+        timestamp: '2026-11-13T17:18:00.000Z',
+        source: 'discord',
+      },
+      {
+        id: 'sx-c3',
+        author: 'AureliaELF',
+        role: 'player',
+        channel: 'Global',
+        characterClass: 'Muse Elf',
+        text: 'Buffing at Lorencia fountain for the next 10 minutes before Devil Square.',
+        timestamp: '2026-11-13T17:24:00.000Z',
+        source: 'ingame',
+      },
+      {
+        id: 'sx-c4',
+        author: 'KaelenBK',
+        role: 'player',
+        channel: 'Trade',
+        characterClass: 'Blade Master',
+        text: 'WTT +13 Dragon Knight Helm Luck+DD for 45 Bless or Ruud.',
+        timestamp: '2026-11-13T17:31:00.000Z',
+        source: 'ingame',
+      },
+      {
+        id: 'sx-c5',
+        author: 'ValkyrieGuild',
+        role: 'guild',
+        channel: 'Guild',
+        characterClass: 'Guild Leader',
+        text: 'Castle Siege Sign of Lord turn-ins start tonight at 20:00 server time.',
+        timestamp: '2026-11-13T17:40:00.000Z',
+        source: 'launcher',
+      },
+      {
+        id: 'sx-c6',
+        author: 'MorgathSM',
+        role: 'discord',
+        channel: 'Discord',
+        characterClass: 'Discord',
+        text: 'Just downloaded the client, logging onto SeasonX-PVP now!',
+        timestamp: '2026-11-13T17:46:00.000Z',
+        source: 'discord',
+      },
+    ]),
   };
 
   const classic99bRootCfg = applyGraphicsPreset(createDefaultRootConfigIni(), 0);
@@ -237,6 +317,8 @@ export function createInitialWebServerState(): WebServerState {
       launcherWebHost: '',
       launcherWebPort: 443,
       launcherWebProtocol: 'https',
+      launcherWebBasePath: '',
+      webServerMode: 'node',
       launcherAssetsDir: 'Data/launcher',
       updateBaseUrl: '',
       websiteUrl: 'https://99b.aethelgardmu.net',
@@ -319,7 +401,7 @@ export function createInitialWebServerState(): WebServerState {
         title: 'Classic 99b+ Nostalgia Server: Pure 3-Class Meta & +11 Glow',
         category: 'Notice',
         summary:
-          'Install the lightweight 214 MB .zip full client directly into its own folder alongside your Season X installation.',
+          'Install the lightweight 214 MB full client directly into its own folder alongside your Season X installation.',
         publishedAt: '2026-11-11',
       },
       {
@@ -341,6 +423,47 @@ export function createInitialWebServerState(): WebServerState {
       { id: '99b-r2', name: 'Classic-VIP', subCode: 1, type: 'Non-PVP', online: true, playersOnline: 84, maxPlayers: 150 },
     ],
     rootConfigIni: classic99bRootCfg,
+    discord: {
+      enabled: true,
+      inviteUrl: 'https://discord.gg/aethelgardmu',
+      guildId: '112233445566778899',
+      channelName: '#classic-99b',
+      webhookUrl: '',
+      bridgeChatToDiscord: true,
+      richPresenceEnabled: true,
+    },
+    chatMessages: makeSeedChat('srv-99b', [
+      {
+        id: '99b-c1',
+        author: 'OldSchoolGM',
+        role: 'gm',
+        channel: 'Global',
+        characterClass: 'Game Master',
+        text: 'Golden Tantallos invading Tarkan in 15 minutes!',
+        timestamp: '2026-11-13T17:10:00.000Z',
+        source: 'ingame',
+      },
+      {
+        id: '99b-c2',
+        author: 'SorenDK',
+        role: 'player',
+        channel: 'Trade',
+        characterClass: 'Dark Knight',
+        text: 'B> Black Dragon Armor +9+L+12 at Lorencia Bar.',
+        timestamp: '2026-11-13T17:22:00.000Z',
+        source: 'ingame',
+      },
+      {
+        id: '99b-c3',
+        author: 'NoriaElf',
+        role: 'discord',
+        channel: 'Discord',
+        characterClass: 'Discord',
+        text: 'Need 1 Soul Master for Stadium spot 3, full party bonus!',
+        timestamp: '2026-11-13T17:35:00.000Z',
+        source: 'discord',
+      },
+    ]),
   };
 
   const season6RootCfg = applyGraphicsPreset(createDefaultRootConfigIni(), 3);
@@ -373,6 +496,8 @@ export function createInitialWebServerState(): WebServerState {
       launcherWebHost: '',
       launcherWebPort: 443,
       launcherWebProtocol: 'https',
+      launcherWebBasePath: '',
+      webServerMode: 'node',
       launcherAssetsDir: 'Data/launcher',
       updateBaseUrl: '',
       websiteUrl: 'https://s6.aethelgardmu.net',
@@ -446,7 +571,7 @@ export function createInitialWebServerState(): WebServerState {
         title: 'Valhalla S6 Ep3: Crywolf Fortress & Kanturu Maya Boss',
         category: 'Event',
         summary:
-          'Download the full 745 MB Season 6 Ep3 .zip client and dive straight into Rage Fighter & Summoner arenas.',
+          'Download the full 745 MB Season 6 Ep3 client and dive straight into Rage Fighter & Summoner arenas.',
         publishedAt: '2026-11-10',
       },
     ],
@@ -459,6 +584,37 @@ export function createInitialWebServerState(): WebServerState {
       { id: 's6-r2', name: 'Valhalla-Castle', subCode: 19, type: 'Castle Siege', online: true, playersOnline: 38, maxPlayers: 400 },
     ],
     rootConfigIni: season6RootCfg,
+    discord: {
+      enabled: true,
+      inviteUrl: 'https://discord.gg/aethelgardmu',
+      guildId: '112233445566778899',
+      channelName: '#valhalla-s6',
+      webhookUrl: '',
+      bridgeChatToDiscord: true,
+      richPresenceEnabled: true,
+    },
+    chatMessages: makeSeedChat('srv-season6', [
+      {
+        id: 's6-c1',
+        author: 'ValhallaGM',
+        role: 'gm',
+        channel: 'Global',
+        characterClass: 'Game Master',
+        text: 'Crywolf Fortress Balgass raid begins in 45 minutes!',
+        timestamp: '2026-11-13T17:15:00.000Z',
+        source: 'ingame',
+      },
+      {
+        id: 's6-c2',
+        author: 'RageFury',
+        role: 'player',
+        channel: 'Global',
+        characterClass: 'Rage Fighter',
+        text: 'LFG Kanturu Relics boss run, 18k agi RF ready.',
+        timestamp: '2026-11-13T17:38:00.000Z',
+        source: 'ingame',
+      },
+    ]),
   };
 
   return {

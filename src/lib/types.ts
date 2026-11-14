@@ -14,6 +14,32 @@ export type ClientLanguage = 'Eng' | 'Por' | 'Spn' | 'Kor' | 'Vtm';
 
 export type PatchCategory = 'executable' | 'library' | 'data' | 'launcher';
 
+export type ChatChannel = 'Global' | 'Trade' | 'Guild' | 'Discord';
+
+export type ChatRole = 'player' | 'gm' | 'discord' | 'guild';
+
+export interface ChatMessage {
+  id: string;
+  serverId: string;
+  author: string;
+  role: ChatRole;
+  channel: ChatChannel;
+  characterClass?: string;
+  text: string;
+  timestamp: string;
+  source: 'launcher' | 'ingame' | 'discord';
+}
+
+export interface DiscordConfig {
+  enabled: boolean;
+  inviteUrl: string;
+  guildId: string;
+  channelName: string;
+  webhookUrl: string;
+  bridgeChatToDiscord: boolean;
+  richPresenceEnabled: boolean;
+}
+
 export interface ServerConfig {
   serverName: string;
   seasonLabel: string;
@@ -26,6 +52,8 @@ export interface ServerConfig {
   launcherWebHost: string;
   launcherWebPort: number;
   launcherWebProtocol: 'http' | 'https';
+  launcherWebBasePath?: string;
+  webServerMode?: 'node' | 'xampp';
   launcherAssetsDir: string;
   updateBaseUrl: string;
   websiteUrl: string;
@@ -121,6 +149,8 @@ export interface ServerProfile {
   events: EventScheduleItem[];
   realms: ServerRealm[];
   rootConfigIni: RootConfigIni;
+  discord: DiscordConfig;
+  chatMessages: ChatMessage[];
 }
 
 export interface ClientOptions {

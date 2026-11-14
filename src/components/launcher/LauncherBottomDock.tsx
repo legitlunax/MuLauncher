@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileText, HardDriveDownload, Play, RefreshCw, ShieldCheck } from 'lucide-react';
+import { FileText, HardDriveDownload, MessageSquare, Play, RefreshCw } from 'lucide-react';
 import type { ServerProfile } from '../../lib/types';
 import type { AutoUpdatePhase } from './AutoUpdateModule';
 
@@ -17,10 +17,9 @@ interface LauncherBottomDockProps {
   phase: AutoUpdatePhase;
   progressPct: number;
   statusLine: string;
-  isInstalled: boolean;
   onSelectServer: (serverId: string) => void;
   onOpenPatchNotes: () => void;
-  onOpenUpdatesPanel: () => void;
+  onOpenChat: () => void;
 }
 
 export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
@@ -30,10 +29,9 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
   phase,
   progressPct,
   statusLine,
-  isInstalled,
   onSelectServer,
   onOpenPatchNotes,
-  onOpenUpdatesPanel,
+  onOpenChat,
 }) => {
   const isOnline = !activeServer.config.maintenanceMode;
 
@@ -59,7 +57,7 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
           </select>
         </div>
 
-        {/* Center: Forged Gold Beveled PLAY / INSTALL .ZIP Centerpiece + Patch Progress Track */}
+        {/* Center: Forged Gold Beveled PLAY / INSTALL CLIENT Centerpiece + Progress Bar */}
         <div className="flex flex-col items-center gap-1.5 md:col-span-5">
           <div
             className={`lol-play-bevel w-full max-w-[206px] p-[1.5px] ${
@@ -100,7 +98,7 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
             </div>
             <div
               role="progressbar"
-              aria-label="Client Patch & Zip Installation Progress"
+              aria-label="Client Readiness Progress"
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={progressPct}
@@ -120,7 +118,7 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
           </div>
         </div>
 
-        {/* Right: Patch Notes + Updates/Verify + Server Online */}
+        {/* Right: Patch Notes + Game Chat + Server Online */}
         <div className="flex items-center justify-between gap-2 md:col-span-3 md:justify-end">
           <button
             type="button"
@@ -133,11 +131,11 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
 
           <button
             type="button"
-            onClick={onOpenUpdatesPanel}
+            onClick={onOpenChat}
             className="inline-flex flex-col items-center gap-0.5 rounded-sm px-2 py-1 text-[10px] font-medium uppercase text-[#A09B8C] transition-colors hover:text-[#F0E6D2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
           >
-            <ShieldCheck className="h-3.5 w-3.5 text-[#0AC8B9]" aria-hidden="true" />
-            <span>{isInstalled ? 'Files' : '.zip'}</span>
+            <MessageSquare className="h-3.5 w-3.5 text-[#8EA1E1]" aria-hidden="true" />
+            <span>Chat</span>
           </button>
 
           <div className="pl-1 text-right font-mono text-[10px] font-semibold uppercase">

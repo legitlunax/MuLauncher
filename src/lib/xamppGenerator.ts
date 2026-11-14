@@ -1,0 +1,636 @@
+import { normalizeBasePath } from './launcherIni';
+import { getActiveServer } from './seedState';
+import type { ServerProfile, WebServerState } from './types';
+
+export function generateXamppHtaccess(basePath?: string): string {
+  const bp = normalizeBasePath(basePath);
+  const rewriteBase = bp ? `${bp}/` : '/';
+
+  return `# ============================================================================
+# MuOnline Hextech Launcher — XAMPP Apache (.htaccess)
+# Place inside C:\\xampp\\htdocs${bp ? bp.replace(/\//g, '\\\\') : '\\mu-launcher'}\\
+# Requires Apache mod_rewrite & mod_headers (enabled by default in XAMPP)
+# ============================================================================
+
+Options -Indexes
+RewriteEngine On
+RewriteBase ${rewriteBase}
+
+# CORS headers for web preview + launcher clients
+<IfModule mod_headers.c>
+  Header set Access-Control-Allow-Origin "*"
+  Header set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+  Header set Access-Control-Allow-Headers "Content-Type, Authorization"
+</IfModule>
+
+# Proper MIME types for MuOnline client binaries & configs
+AddType application/zip .zip
+AddType text/plain .ini .dat .txt
+AddType application/octet-stream .bmd .dll .exe .att .ogg
+
+# Handle CORS preflight
+RewriteCond %{REQUEST_METHOD} OPTIONS
+RewriteRule ^(.*)$ api.php [QSA,L]
+
+# Map REST /api/* routes seamlessly to api.php
+RewriteRule ^api/state$ api.php?route=state [QSA,L]
+RewriteRule ^api/launcher\\.ini$ api.php?route=launcher_ini [QSA,L]
+RewriteRule ^api/config\\.ini$ api.php?route=config_ini [QSA,L]
+RewriteRule ^api/manifest$ api.php?route=manifest [QSA,L]
+RewriteRule ^api/patchlist\\.txt$ api.php?route=patchlist [QSA,L]
+RewriteRule ^api/launch-handshake$ api.php?route=handshake [QSA,L]
+
+RewriteRule ^api/servers/([^/]+)/manifest$ api.php?route=manifest&serverId=$1 [QSA,L]
+RewriteRule ^api/servers/([^/]+)/patchlist\\.txt$ api.php?route=patchlist&serverId=$1 [QSA,L]
+RewriteRule ^api/servers/([^/]+)/config\\.ini$ api.php?route=config_ini&serverId=$1 [QSA,L]
+RewriteRule ^api/servers/([^/]+)/client-package\\.zip$ api.php?route=client_zip&serverId=$1 [QSA,L]
+RewriteRule ^api/servers/([^/]+)/launch-handshake$ api.php?route=handshake&serverId=$1 [QSA,L]
+RewriteRule ^api/servers/([^/]+)/chat$ api.php?route=chat&serverId=$1 [QSA,L]
+RewriteRule ^api/servers/([^/]+)/discord/inbound$ api.php?route=discord_inbound&serverId=$1 [QSA,L]
+RewriteRule ^api/servers/([^/]+)/discord/widget$ api.php?route=discord_widget&serverId=$1 [QSA,L]
+RewriteRule ^api/servers/([^/]+)/updates/(.*)$ api.php?route=update_file&serverId=$1&file=$2 [QSA,L]
+
+# Admin routes
+RewriteRule ^api/admin/servers/([^/]+)/discord/test$ api.php?route=admin_discord_test&serverId=$1 [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)/discord$ api.php?route=admin_discord&serverId=$1 [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)/config$ api.php?route=admin_config&serverId=$1 [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)/scan-updates$ api.php?route=admin_scan&serverId=$1 [QSA,L]
+`;
+}
+
+export function generateXamppApiPhp(state: WebServerState): string {
+  const primary = getActiveServer(state);
+  return `<?php
+/**
+ * ============================================================================
+ * ${state.networkName} — XAMPP Apache + PHP 7.4/8.x Launcher API
+ * Works out-of-the-box in C:\\xampp\\htdocs\\<subfolder>\\api.php (zero MySQL needed)
+ * Handles:
+ *   - Multi-Server AutoUpdate Manifest + IEEE CRC32 file verification
+ *   - Streaming Full Client .zip Packages (clients/<packageName> or ZipArchive)
+ *   - Game Chat (last 30 messages) + Discord Webhook & Widget Integration
+ *   - main.exe Launch Handshake + Token Issuance + launcher.ini / config.ini
+ * ============================================================================
+ */
+declare(strict_types=1);
+error_reporting(E_ALL & ~E_NOTICE);
+
+define('DATA_FILE', __DIR__ . '/data/webserver-state.json');
+define('UPDATES_DIR', __DIR__ . '/updates');
+define('CLIENTS_DIR', __DIR__ . '/clients');
+define('MAX_CHAT_MESSAGES', 30);
+
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, Authorization');
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
+
+function json_out($payload, int $status = 200): void {
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function load_state(): array {
+    if (!file_exists(DATA_FILE)) {
+        json_out(['error' => 'data/webserver-state.json missing in XAMPP folder.'], 500);
+    }
+    $raw = file_get_contents(DATA_FILE);
+    $decoded = json_decode($raw ?: '{}', true);
+    if (!is_array($decoded) || empty($decoded['servers'])) {
+        json_out(['error' => 'Invalid webserver-state.json structure.'], 500);
+    }
+    return $decoded;
+}
+
+function save_state(array $state): void {
+    $dir = dirname(DATA_FILE);
+    if (!is_dir($dir)) mkdir($dir, 0775, true);
+    file_put_contents(DATA_FILE, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+}
+
+function find_server(array &$state, ?string $serverId): ?array {
+    $target = $serverId ?: ($state['activeServerId'] ?? '${primary.id}');
+    foreach ($state['servers'] as $srv) {
+        if ($srv['id'] === $target) return $srv;
+    }
+    return $state['servers'][0] ?? null;
+}
+
+function base_url(): string {
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? '') === '443');
+    $scheme = $https ? 'https' : 'http';
+    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+    $scriptDir = rtrim(str_replace('\\\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/');
+    return $scheme . '://' . $host . $scriptDir;
+}
+
+function compute_crc32_hex(string $filePath): string {
+    return strtoupper(hash_file('crc32b', $filePath));
+}
+
+function post_discord_webhook(string $webhookUrl, array $payload): array {
+    if (!$webhookUrl) return ['ok' => false, 'error' => 'No Discord Webhook URL configured.'];
+    $json = json_encode($payload, JSON_UNESCAPED_SLASHES);
+    if (function_exists('curl_init')) {
+        $ch = curl_init($webhookUrl);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $json,
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 6,
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+        return ['ok' => $code >= 200 && $code < 300, 'status' => $code, 'error' => $err ?: (string)$resp];
+    }
+    $ctx = stream_context_create([
+        'http' => [
+            'method' => 'POST',
+            'header' => "Content-Type: application/json\\r\\n",
+            'content' => $json,
+            'timeout' => 6,
+        ],
+    ]);
+    $res = @file_get_contents($webhookUrl, false, $ctx);
+    return ['ok' => $res !== false, 'error' => $res === false ? 'HTTP stream request failed.' : ''];
+}
+
+function recent_chat(array $messages): array {
+    usort($messages, fn($a, $b) => strtotime($a['timestamp'] ?? '0') <=> strtotime($b['timestamp'] ?? '0'));
+    return array_slice($messages, -MAX_CHAT_MESSAGES);
+}
+
+function sanitize_rel_path(string $rel): string {
+    $clean = str_replace(['\\\\', '..'], ['/', ''], ltrim($rel, '/'));
+    return trim($clean, '/');
+}
+
+function serialize_config_ini(array $cfg): string {
+    $g = $cfg['graphics'] ?? [];
+    $f = $cfg['settingsFont'] ?? [];
+    $c = $cfg['ceffect'] ?? [];
+    $lines = [
+        '[SettingsFont]',
+        'Enable=' . ($f['Enable'] ?? 0),
+        'Size=' . ($f['Size'] ?? 12),
+        'Bold=' . ($f['Bold'] ?? 0),
+        'Italic=' . ($f['Italic'] ?? 0),
+        '',
+        '[Graphics]',
+        'GraphicsPreset=' . ($g['GraphicsPreset'] ?? 2),
+        'NewEngine=' . ($g['NewEngine'] ?? 1),
+        'FpsTarget=' . ($g['FpsTarget'] ?? 60),
+        'FpsLimitMode=' . ($g['FpsLimitMode'] ?? 60),
+        'Borderless=' . ($g['Borderless'] ?? 0),
+        'ShadowQuality=' . ($g['ShadowQuality'] ?? 2),
+        'TextureQuality=' . ($g['TextureQuality'] ?? 2),
+        '',
+        '[CEffect]',
+        'Enable=' . ($c['Enable'] ?? 1),
+        '',
+        '[Language]',
+        'LangSelection=' . ($cfg['languageCode'] ?? 'Eng'),
+    ];
+    return implode("\\r\\n", $lines) . "\\r\\n";
+}
+
+$route = $_GET['route'] ?? '';
+$serverId = $_GET['serverId'] ?? ($_POST['serverId'] ?? null);
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$bodyRaw = file_get_contents('php://input');
+$body = json_decode($bodyRaw ?: '{}', true) ?: [];
+
+$state = load_state();
+$srv = find_server($state, $serverId);
+
+switch ($route) {
+    case 'state':
+        // Strip private webhookUrl from public state response
+        $safe = $state;
+        foreach ($safe['servers'] as &$s) {
+            if (!empty($s['discord']['webhookUrl'])) {
+                $s['discord']['webhookUrl'] = '***CONFIGURED***';
+            }
+        }
+        json_out($safe);
+        break;
+
+    case 'manifest':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $base = base_url();
+        $srvDir = UPDATES_DIR . '/' . $srv['id'];
+        $files = [];
+        foreach (($srv['patches'] ?? []) as $p) {
+            $rel = sanitize_rel_path($p['relativePath']);
+            $disk = $srvDir . '/' . $rel;
+            if (is_file($disk)) {
+                $p['sizeBytes'] = filesize($disk);
+                $p['crc32'] = compute_crc32_hex($disk);
+                $p['sha256'] = hash_file('sha256', $disk);
+            }
+            unset($p['content']);
+            $files[] = $p;
+        }
+        $zipUrl = !empty($srv['fullClientZip']['archiveUrl'])
+            ? $srv['fullClientZip']['archiveUrl']
+            : $base . '/api/servers/' . $srv['id'] . '/client-package.zip';
+        $updUrl = !empty($srv['config']['updateBaseUrl'])
+            ? $srv['config']['updateBaseUrl']
+            : $base . '/api/servers/' . $srv['id'] . '/updates';
+        json_out([
+            'serverId' => $srv['id'],
+            'serverName' => $srv['config']['serverName'],
+            'shortCode' => $srv['shortCode'],
+            'clientVersion' => $srv['config']['clientVersion'],
+            'minLauncherVersion' => $srv['config']['minLauncherVersion'],
+            'maintenanceMode' => (bool)$srv['config']['maintenanceMode'],
+            'maintenanceMessage' => $srv['config']['maintenanceMessage'],
+            'connectServerHost' => $srv['config']['connectServerHost'],
+            'connectServerPort' => (int)$srv['config']['connectServerPort'],
+            'updateBaseUrl' => $updUrl,
+            'clientZipUrl' => $zipUrl,
+            'mainExe' => $srv['mainExe'],
+            'files' => $files,
+            'generatedAt' => gmdate('c'),
+        ]);
+        break;
+
+    case 'patchlist':
+        if (!$srv) { http_response_code(404); exit('Server not found'); }
+        header('Content-Type: text/plain; charset=utf-8');
+        $updUrl = !empty($srv['config']['updateBaseUrl'])
+            ? rtrim($srv['config']['updateBaseUrl'], '/')
+            : base_url() . '/api/servers/' . $srv['id'] . '/updates';
+        echo "BaseURL={$updUrl}\\r\\n";
+        foreach (($srv['patches'] ?? []) as $p) {
+            echo "{$p['relativePath']}|{$p['sizeBytes']}|{$p['crc32']}|" . (!empty($p['required']) ? '1' : '0') . "\\r\\n";
+        }
+        exit;
+
+    case 'update_file':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $rel = sanitize_rel_path((string)($_GET['file'] ?? ''));
+        $disk = UPDATES_DIR . '/' . $srv['id'] . '/' . $rel;
+        if ($rel && is_file($disk)) {
+            header('Content-Type: application/octet-stream');
+            header('Content-Length: ' . filesize($disk));
+            header('X-Mu-CRC32: ' . compute_crc32_hex($disk));
+            readfile($disk);
+            exit;
+        }
+        foreach (($srv['patches'] ?? []) as $p) {
+            if (strcasecmp(sanitize_rel_path($p['relativePath']), $rel) === 0) {
+                $content = $p['content'] ?? $p['relativePath'];
+                header('Content-Type: application/octet-stream');
+                header('X-Mu-CRC32: ' . $p['crc32']);
+                echo $content;
+                exit;
+            }
+        }
+        json_out(['error' => 'Patch file not found.'], 404);
+        break;
+
+    case 'client_zip':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $pkgName = $srv['fullClientZip']['packageName'] ?: ($srv['id'] . '-FullClient.zip');
+        $preBuilt = CLIENTS_DIR . '/' . basename($pkgName);
+        if (is_file($preBuilt)) {
+            header('Content-Type: application/zip');
+            header('Content-Length: ' . filesize($preBuilt));
+            header('Content-Disposition: attachment; filename="' . basename($pkgName) . '"');
+            readfile($preBuilt);
+            exit;
+        }
+        if (!class_exists('ZipArchive')) {
+            json_out(['error' => 'Enable extension=zip in XAMPP php.ini or place pre-built .zip in /clients/.'], 500);
+        }
+        $tmp = tempnam(sys_get_temp_dir(), 'muzip_');
+        $zip = new ZipArchive();
+        $zip->open($tmp, ZipArchive::OVERWRITE);
+        $srvDir = UPDATES_DIR . '/' . $srv['id'];
+        foreach (($srv['patches'] ?? []) as $p) {
+            $rel = sanitize_rel_path($p['relativePath']);
+            $disk = $srvDir . '/' . $rel;
+            if (is_file($disk)) $zip->addFile($disk, $rel);
+            else $zip->addFromString($rel, $p['content'] ?? $rel);
+        }
+        $zip->addFromString('config.ini', serialize_config_ini($srv['rootConfigIni'] ?? []));
+        $zip->close();
+        header('Content-Type: application/zip');
+        header('Content-Length: ' . filesize($tmp));
+        header('Content-Disposition: attachment; filename="' . basename($pkgName) . '"');
+        readfile($tmp);
+        @unlink($tmp);
+        exit;
+
+    case 'config_ini':
+        if (!$srv) { http_response_code(404); exit('Server not found'); }
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Content-Disposition: attachment; filename="config.ini"');
+        echo serialize_config_ini($srv['rootConfigIni'] ?? []);
+        exit;
+
+    case 'launcher_ini':
+        if (!$srv) { http_response_code(404); exit('Server not found'); }
+        $base = base_url();
+        $parsed = parse_url($base);
+        $host = $parsed['host'] ?? '127.0.0.1';
+        $proto = $parsed['scheme'] ?? 'http';
+        $port = $parsed['port'] ?? ($proto === 'https' ? 443 : 80);
+        $bp = rtrim($parsed['path'] ?? '', '/');
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Content-Disposition: attachment; filename="launcher.ini"');
+        echo "[WebServer]\\r\\nHost={$host}\\r\\nPort={$port}\\r\\nProtocol={$proto}\\r\\nBasePath={$bp}\\r\\nEngine=xampp\\r\\n";
+        echo "ManifestPath={$bp}/api/servers/{$srv['id']}/manifest\\r\\n";
+        echo "ChatPath={$bp}/api/servers/{$srv['id']}/chat\\r\\n";
+        echo "ClientZipPath={$bp}/api/servers/{$srv['id']}/client-package.zip\\r\\n\\r\\n";
+        echo "[Launcher]\\r\\nNetworkName={$state['networkName']}\\r\\nDefaultServerId={$srv['id']}\\r\\nAssetsDir=Data\\\\launcher\\r\\n\\r\\n";
+        echo "[Discord]\\r\\nEnabled=" . (!empty($srv['discord']['enabled']) ? '1' : '0') . "\\r\\n";
+        echo "InviteUrl=" . ($srv['discord']['inviteUrl'] ?? '') . "\\r\\n";
+        echo "Channel=" . ($srv['discord']['channelName'] ?? '#global-chat') . "\\r\\n";
+        exit;
+
+    case 'chat':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        if ($method === 'GET') {
+            $msgs = recent_chat($srv['chatMessages'] ?? []);
+            $disc = $srv['discord'] ?? [];
+            unset($disc['webhookUrl']);
+            json_out(['messages' => $msgs, 'discord' => $disc]);
+        }
+        if ($method === 'POST') {
+            $author = trim((string)($body['author'] ?? 'Adventurer'));
+            $text = trim((string)($body['text'] ?? ''));
+            $channel = (string)($body['channel'] ?? 'Global');
+            if (strlen($author) < 2 || strlen($text) === 0 || strlen($text) > 240) {
+                json_out(['error' => 'Author (2-24 chars) and message (1-240 chars) required.'], 400);
+            }
+            $msg = [
+                'id' => 'chat-' . bin2hex(random_bytes(4)),
+                'serverId' => $srv['id'],
+                'author' => $author,
+                'role' => 'player',
+                'channel' => $channel,
+                'characterClass' => 'Launcher',
+                'text' => $text,
+                'timestamp' => gmdate('c'),
+                'source' => 'launcher',
+            ];
+            $relayed = false;
+            foreach ($state['servers'] as &$item) {
+                if ($item['id'] === $srv['id']) {
+                    $item['chatMessages'] = recent_chat(array_merge($item['chatMessages'] ?? [], [$msg]));
+                    if (!empty($item['discord']['enabled']) && !empty($item['discord']['bridgeChatToDiscord']) && !empty($item['discord']['webhookUrl'])) {
+                        $res = post_discord_webhook($item['discord']['webhookUrl'], [
+                            'username' => $item['config']['serverName'] . ' Launcher',
+                            'content' => "**[{$channel}] {$author}**: {$text}",
+                        ]);
+                        $relayed = (bool)$res['ok'];
+                    }
+                    $updated = $item['chatMessages'];
+                    break;
+                }
+            }
+            save_state($state);
+            json_out(['messages' => $updated ?? [], 'discordRelayed' => $relayed]);
+        }
+        break;
+
+    case 'discord_inbound':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $author = trim((string)($body['author'] ?? 'DiscordUser'));
+        $text = trim((string)($body['text'] ?? ''));
+        if (!$text) json_out(['error' => 'Message text required.'], 400);
+        $msg = [
+            'id' => 'dc-' . bin2hex(random_bytes(4)),
+            'serverId' => $srv['id'],
+            'author' => $author,
+            'role' => 'discord',
+            'channel' => 'Discord',
+            'characterClass' => 'Discord',
+            'text' => substr($text, 0, 240),
+            'timestamp' => gmdate('c'),
+            'source' => 'discord',
+        ];
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                $item['chatMessages'] = recent_chat(array_merge($item['chatMessages'] ?? [], [$msg]));
+                $updated = $item['chatMessages'];
+                break;
+            }
+        }
+        save_state($state);
+        json_out(['messages' => $updated ?? []]);
+        break;
+
+    case 'discord_widget':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $guildId = trim((string)($srv['discord']['guildId'] ?? ''));
+        if (!$guildId) json_out(['enabled' => false, 'presenceCount' => 0]);
+        $raw = @file_get_contents("https://discord.com/api/guilds/{$guildId}/widget.json");
+        $widget = $raw ? json_decode($raw, true) : null;
+        json_out([
+            'enabled' => is_array($widget),
+            'name' => $widget['name'] ?? $srv['config']['serverName'],
+            'presenceCount' => (int)($widget['presence_count'] ?? 0),
+            'instantInvite' => $widget['instant_invite'] ?? ($srv['discord']['inviteUrl'] ?? ''),
+        ]);
+        break;
+
+    case 'handshake':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        if (!empty($srv['config']['maintenanceMode'])) {
+            json_out(['allowed' => false, 'reason' => $srv['config']['maintenanceMessage']], 403);
+        }
+        $token = 'MU-' . strtoupper(bin2hex(random_bytes(6)));
+        $args = str_replace(
+            ['{HOST}', '{PORT}', '{TOKEN}'],
+            [$srv['config']['connectServerHost'], (string)$srv['config']['connectServerPort'], $token],
+            $srv['mainExe']['cliTemplate'] ?? 'connect /u{HOST} /p{PORT} /t{TOKEN}'
+        );
+        json_out([
+            'allowed' => true,
+            'serverId' => $srv['id'],
+            'serverName' => $srv['config']['serverName'],
+            'launchToken' => $token,
+            'commandLine' => ($srv['mainExe']['executableName'] ?? 'main.exe') . ' ' . $args,
+            'issuedAt' => gmdate('c'),
+        ]);
+        break;
+
+    case 'admin_scan':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $srvDir = UPDATES_DIR . '/' . $srv['id'];
+        if (!is_dir($srvDir)) mkdir($srvDir, 0775, true);
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($srvDir, FilesystemIterator::SKIP_DOTS));
+        $scanned = [];
+        foreach ($it as $file) {
+            if (!$file->isFile()) continue;
+            $rel = ltrim(str_replace([$srvDir, '\\\\'], ['', '/'], $file->getPathname()), '/');
+            $scanned[] = [
+                'id' => 'scan-' . substr(md5($rel), 0, 8),
+                'relativePath' => $rel,
+                'category' => str_ends_with(strtolower($rel), '.exe') ? 'executable' : (str_ends_with(strtolower($rel), '.dll') ? 'library' : 'data'),
+                'version' => $srv['config']['clientVersion'],
+                'sizeBytes' => $file->getSize(),
+                'crc32' => compute_crc32_hex($file->getPathname()),
+                'sha256' => hash_file('sha256', $file->getPathname()),
+                'required' => true,
+                'updatedAt' => gmdate('c'),
+            ];
+        }
+        if (count($scanned) > 0) {
+            foreach ($state['servers'] as &$item) {
+                if ($item['id'] === $srv['id']) {
+                    $item['patches'] = $scanned;
+                    break;
+                }
+            }
+            save_state($state);
+        }
+        json_out(['scannedCount' => count($scanned), 'serverId' => $srv['id']]);
+        break;
+
+    case 'admin_discord_test':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $hook = (string)($srv['discord']['webhookUrl'] ?? '');
+        $res = post_discord_webhook($hook, [
+            'username' => $srv['config']['serverName'] . ' Launcher',
+            'content' => "XAMPP Discord Bridge test ping from **{$srv['config']['serverName']}** ({$srv['shortCode']})!",
+        ]);
+        json_out($res, $res['ok'] ? 200 : 400);
+        break;
+
+    default:
+        json_out(['service' => 'MuOnline XAMPP Launcher API', 'servers' => count($state['servers'])]);
+}
+`;
+}
+
+export function generateXamppAdminPhp(state: WebServerState): string {
+  return `<?php
+/**
+ * Standalone XAMPP Apache + PHP Admin Console for ${state.networkName}
+ * Open: http://localhost/<your-folder>/admin.php
+ */
+$stateFile = __DIR__ . '/data/webserver-state.json';
+$state = file_exists($stateFile) ? json_decode(file_get_contents($stateFile), true) : ['networkName' => '${state.networkName}', 'servers' => []];
+$message = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    $srvId = $_POST['serverId'] ?? '';
+    foreach ($state['servers'] as &$srv) {
+        if ($srv['id'] !== $srvId) continue;
+        if ($_POST['action'] === 'save_discord') {
+            $srv['discord']['enabled'] = isset($_POST['discord_enabled']);
+            $srv['discord']['inviteUrl'] = trim($_POST['discord_invite'] ?? '');
+            $srv['discord']['guildId'] = trim($_POST['discord_guild'] ?? '');
+            $srv['discord']['channelName'] = trim($_POST['discord_channel'] ?? '#global-chat');
+            if (trim($_POST['discord_webhook'] ?? '') !== '') {
+                $srv['discord']['webhookUrl'] = trim($_POST['discord_webhook']);
+            }
+            $srv['discord']['bridgeChatToDiscord'] = isset($_POST['discord_bridge']);
+            $srv['config']['discordUrl'] = $srv['discord']['inviteUrl'];
+            file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+            $message = "Saved Discord settings for {$srv['config']['serverName']}.";
+        }
+    }
+}
+?>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${state.networkName} — XAMPP WebServer Admin</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #010A13; color: #F0E6D2; margin: 0; padding: 24px; }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    .card { background: #091428; border: 1px solid #463714; padding: 18px; margin-bottom: 18px; border-radius: 4px; }
+    h1, h2 { color: #C8AA6E; margin-top: 0; }
+    input[type="text"], input[type="url"] { width: 100%; padding: 8px; background: #010A13; border: 1px solid #1E2837; color: #F0E6D2; margin: 6px 0 12px; box-sizing: border-box; }
+    button, .btn { background: #C8AA6E; color: #010A13; border: 0; padding: 8px 14px; font-weight: 700; cursor: pointer; text-decoration: none; display: inline-block; font-size: 13px; }
+    .btn-cyan { background: #0AC8B9; }
+    .muted { color: #A09B8C; font-size: 13px; }
+    .ok { background: #033A47; border: 1px solid #0AC8B9; padding: 10px; margin-bottom: 16px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>${state.networkName} — XAMPP Control Panel</h1>
+  <p class="muted">Running under Apache + PHP <?= PHP_VERSION ?> · mod_rewrite API + CRC32 AutoUpdate + Game Chat + Discord Bridge</p>
+  <?php if ($message): ?><div class="ok"><?= htmlspecialchars($message) ?></div><?php endif; ?>
+
+  <?php foreach ($state['servers'] as $srv): ?>
+  <div class="card">
+    <h2><?= htmlspecialchars($srv['config']['serverName']) ?> (<?= htmlspecialchars($srv['shortCode']) ?> · v<?= htmlspecialchars($srv['config']['clientVersion']) ?>)</h2>
+    <p class="muted">
+      Updates Folder: <code>updates/<?= htmlspecialchars($srv['id']) ?>/</code> ·
+      Client .zip: <code>clients/<?= htmlspecialchars($srv['fullClientZip']['packageName']) ?></code>
+    </p>
+    <p>
+      <a class="btn btn-cyan" href="api.php?route=manifest&serverId=<?= urlencode($srv['id']) ?>" target="_blank">View JSON Manifest</a>
+      <a class="btn" href="api.php?route=launcher_ini&serverId=<?= urlencode($srv['id']) ?>">Download launcher.ini</a>
+      <a class="btn" href="api.php?route=admin_scan&serverId=<?= urlencode($srv['id']) ?>" target="_blank">Rescan updates/ CRC32</a>
+    </p>
+    <form method="post">
+      <input type="hidden" name="action" value="save_discord" />
+      <input type="hidden" name="serverId" value="<?= htmlspecialchars($srv['id']) ?>" />
+      <label><input type="checkbox" name="discord_enabled" <?= !empty($srv['discord']['enabled']) ? 'checked' : '' ?> /> Enable Discord Integration</label><br />
+      <label><input type="checkbox" name="discord_bridge" <?= !empty($srv['discord']['bridgeChatToDiscord']) ? 'checked' : '' ?> /> Bridge Launcher Chat to Discord Webhook</label><br /><br />
+      <label>Discord Invite URL</label>
+      <input type="url" name="discord_invite" value="<?= htmlspecialchars($srv['discord']['inviteUrl'] ?? '') ?>" />
+      <label>Discord Guild ID (for live online widget)</label>
+      <input type="text" name="discord_guild" value="<?= htmlspecialchars($srv['discord']['guildId'] ?? '') ?>" />
+      <label>Channel Label</label>
+      <input type="text" name="discord_channel" value="<?= htmlspecialchars($srv['discord']['channelName'] ?? '#global-chat') ?>" />
+      <label>Discord Webhook URL (leave blank to keep current)</label>
+      <input type="url" name="discord_webhook" placeholder="https://discord.com/api/webhooks/..." />
+      <button type="submit">Save Discord Settings</button>
+    </form>
+  </div>
+  <?php endforeach; ?>
+</div>
+</body>
+</html>
+`;
+}
+
+export function generateXamppSetupMd(state: WebServerState, basePath?: string): string {
+  const folder = normalizeBasePath(basePath).replace(/^\//, '') || 'mu-launcher';
+  return `# ${state.networkName} — XAMPP (Apache + PHP) Deployment Guide
+
+Run the entire Multi-Server AutoUpdate, .zip Client Installer, 30-Message Game Chat, and Discord Bridge directly on **XAMPP for Windows/Linux** with zero Node.js required.
+
+## 1. Extract into XAMPP \`htdocs\`
+1. Extract this archive into \`C:\\xampp\\htdocs\\${folder}\\\`.
+2. Ensure \`C:\\xampp\\php\\php.ini\` has \`extension=zip\` and \`extension=curl\` uncommented (enabled by default in modern XAMPP).
+3. Start **Apache** in the XAMPP Control Panel (MySQL is optional — state persists in \`data/webserver-state.json\`).
+
+## 2. Place Real Game Files & Full Client \`.zip\`
+- Put your patch files per server inside \`C:\\xampp\\htdocs\\${folder}\\updates\\<serverId>\\\` (e.g. \`updates/srv-seasonx/main.exe\`).
+- Put your pre-packed full client \`.zip\` archives inside \`C:\\xampp\\htdocs\\${folder}\\clients\\\` (e.g. \`Aethelgard-SeasonX-FullClient.zip\`) or let \`api.php\` build them dynamically.
+- Open \`http://localhost/${folder}/admin.php\` and click **Rescan updates/ CRC32** whenever you drop new patch files.
+
+## 3. Configure Discord Integration
+1. In Discord Server Settings -> **Integrations -> Webhooks**, create a Webhook for your chat channel and paste it into \`admin.php\` (or Server Admin before exporting).
+2. Optional: Enable **Server Widget** in Discord Server Settings and copy your Guild ID so the launcher shows live Discord online member counts.
+3. Launcher Chat messages (last 30 kept) automatically relay to Discord, and external Discord bots can push messages back via \`POST /${folder}/api/servers/<id>/discord/inbound\`.
+
+## 4. Connect \`Launcher.exe\`
+1. Place \`Data\\launcher\\launcher.ini\` inside your Launcher folder with:
+   - \`Host=127.0.0.1\` (or your public domain/IP)
+   - \`Port=80\`
+   - \`Protocol=http\`
+   - \`BasePath=/${folder}\`
+   - \`Engine=xampp\`
+`;
+}

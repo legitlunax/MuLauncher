@@ -1,12 +1,13 @@
 import React from 'react';
-import { FileCog, RotateCcw, Settings } from 'lucide-react';
+import { FileCog, MessageCircle, RotateCcw, Settings } from 'lucide-react';
 import { MuWingedCrest } from './MuWingedCrest';
 
-export type LolClientTab = 'home' | 'news' | 'events' | 'install';
+export type LolClientTab = 'home' | 'news' | 'events' | 'chat';
 
 interface LauncherActionBarProps {
   lolTab: LolClientTab;
-  hasPendingWork: boolean;
+  discordEnabled: boolean;
+  discordInviteUrl: string;
   onSelectLolTab: (tab: LolClientTab) => void;
   onOpenOptions: () => void;
   onOpenIni: () => void;
@@ -17,12 +18,13 @@ const LOL_TABS: Array<{ id: LolClientTab; label: string }> = [
   { id: 'home', label: 'Home' },
   { id: 'news', label: 'News' },
   { id: 'events', label: 'Events' },
-  { id: 'install', label: 'Updates' },
+  { id: 'chat', label: 'Chat' },
 ];
 
 export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
   lolTab,
-  hasPendingWork,
+  discordEnabled,
+  discordInviteUrl,
   onSelectLolTab,
   onOpenOptions,
   onOpenIni,
@@ -73,15 +75,7 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
                     : 'text-[#A09B8C] hover:text-[#F0E6D2]'
                 }`}
               >
-                <span className="inline-flex items-center gap-1.5">
-                  {tab.label}
-                  {tab.id === 'install' && hasPendingWork && (
-                    <span
-                      aria-hidden="true"
-                      className="h-1.5 w-1.5 rounded-full bg-[#0AC8B9]"
-                    />
-                  )}
-                </span>
+                <span>{tab.label}</span>
                 {active && (
                   <span
                     aria-hidden="true"
@@ -95,10 +89,23 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {discordEnabled && discordInviteUrl && (
+          <a
+            href={discordInviteUrl}
+            target="_blank"
+            rel="noreferrer"
+            title="Join Discord Community"
+            aria-label="Join Discord Community"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-[#4E5D94]/60 bg-[#1B223B]/80 text-[#8EA1E1] transition-colors hover:border-[#8EA1E1] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          >
+            <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+        )}
+
         <button
           type="button"
           onClick={onOpenOptions}
-          title="Client Options & %root%\config.ini"
+          title="Client Options & config.ini"
           aria-label="Client Options and config.ini"
           className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-[#1E2837] bg-[#010A13]/80 text-[#A09B8C] transition-colors hover:border-[#C8AA6E] hover:text-[#F0E6D2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
         >
@@ -108,7 +115,7 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
         <button
           type="button"
           onClick={onOpenIni}
-          title="Edit Data/launcher/launcher.ini"
+          title="Configure launcher.ini"
           aria-label="Configure launcher.ini"
           className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-[#1E2837] bg-[#010A13]/80 text-[#A09B8C] transition-colors hover:border-[#C8AA6E] hover:text-[#F0E6D2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
         >

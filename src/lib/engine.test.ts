@@ -5,8 +5,24 @@ import {
   buildManifestUrlFromIni,
   generateLauncherIni,
   generateVersionDat,
+  normalizeBasePath,
   parseLauncherIni,
+  resolveWebServerOrigin,
 } from './launcherIni';
+import {
+  appendChatMessage,
+  buildDiscordWebhookPayload,
+  filterChatByChannel,
+  getRecentChatMessages,
+  MAX_CHAT_MESSAGES,
+  validateChatInput,
+} from './chatEngine';
+import {
+  generateXamppAdminPhp,
+  generateXamppApiPhp,
+  generateXamppHtaccess,
+  generateXamppSetupMd,
+} from './xamppGenerator';
 import {
   buildMainExeCliArgs,
   buildRegistryEntries,
@@ -29,7 +45,7 @@ import {
   serializeRootConfigIni,
 } from './rootConfigIni';
 import { createInitialWebServerState, getActiveServer } from './seedState';
-import type { LocalFileMap, WebServerState } from './types';
+import type { ChatMessage, LocalFileMap, WebServerState } from './types';
 
 function makeMockState(): WebServerState {
   const base = createInitialWebServerState();
@@ -265,4 +281,113 @@ test('%root%/config.ini serializer, parser, and preset applicator preserve all s
   const reparsed = parseRootConfigIni(iniText);
   assert.equal(reparsed.graphics.GraphicsPreset, 0);
   assert.equal(reparsed.presetUltra.MSAALevel, 8);
+});
+
+test('chatEngine enforces 30-message cap, validates inputs, filters channels, and formats Discord webhook payload', () => {
+  assert.equal(MAX_CHAT_MESSAGES, 30);
+
+  let feed: ChatMessage[] = [];
+  for (let i = 1; i <= 35; i++) {
+    feed = appendChatMessage(feed, {
+      id: `m-${i}`,
+      serverId: 'srv-seasonx',
+      author: `Hero${i}`,
+      role: i === 35 ? 'gm' : 'player',
+      channel: i % 2 === 0 ? 'Trade' : 'Global',
+      text: `Message number ${i}`,
+      timestamp: new Date(Date.UTC(2026, 10, 14, 10, i, 0)).toISOString(),
+      source: 'launcher',
+    });
+  }
+
+  const recent = getRecentChatMessages(feed);
+  assert.equal(recent.length, 30);
+  assert.equal(recent[0].id, 'm-6');
+  assert.equal(recent[29].id, 'm-35');
+
+  const tradeOnly = filterChatByChannel(recent, 'Trade');
+  assert.equal(tradeOnly.length, 15);
+  assert.ok(tradeOnly.every((m) => m.channel === 'Trade'));
+
+  assert.match(validateChatInput('A', 'hi') ?? '', /at least 2/i);
+  assert.match(validateChatInput('Hero', '   ') ?? '', /enter a message/i);
+  assert.equal(validateChatInput('DarkKnight', 'WTS +13 Wing of Storm'), null);
+
+  const payload = buildDiscordWebhookPayload('Aethelgard Season X', '#global-chat', recent[29]);
+  assert.equal(payload.username, 'Aethelgard Season X Launcher');
+  assert.match(payload.content, /\[Global\] Hero35/);
+  assert.equal(payload.embeds[0].color, 13150830);
+});
+
+test('XAMPP BasePath normalization, launcher.ini [Discord] + subfolder URLs, and Apache/PHP kit generation', () => {
+  assert.equal(normalizeBasePath('mu-launcher/'), '/mu-launcher');
+  assert.equal(normalizeBasePath('/'), '');
+
+  const state = makeMockState();
+  state.servers[0] = {
+    ...state.servers[0],
+    config: {
+      ...state.servers[0].config,
+      launcherWebHost: '127.0.0.1',
+      launcherWebPort: 80,
+      launcherWebProtocol: 'http',
+      launcherWebBasePath: '/mu-launcher',
+      webServerMode: 'xampp',
+    },
+    discord: {
+      ...state.servers[0].discord,
+      enabled: true,
+      inviteUrl: 'https://discord.gg/aethelgard-test',
+      guildId: '998877665544',
+      channelName: '#seasonx-chat',
+    },
+  };
+
+  const resolved = resolveWebServerOrigin(state.servers[0].config, 'http://localhost:3000');
+  assert.equal(resolved.basePath, '/mu-launcher');
+  assert.equal(resolved.baseUrl, 'http://127.0.0.1/mu-launcher');
+
+  const ini = generateLauncherIni(state, 'http://localhost:3000');
+  assert.match(ini, /BasePath=\/mu-launcher/);
+  assert.match(ini, /Engine=xampp/);
+  assert.match(ini, /\[Discord\]/);
+  assert.match(ini, /DiscordInvite=https:\/\/discord\.gg\/aethelgard-test/);
+  assert.match(ini, /ChatUrl=http:\/\/127\.0\.0\.1\/mu-launcher\/api\/servers\/srv-seasonx\/chat/);
+
+  const parsed = parseLauncherIni(ini);
+  assert.equal(
+    buildManifestUrlFromIni(parsed),
+    'http://127.0.0.1/mu-launcher/api/servers/srv-seasonx/manifest'
+  );
+
+  const htaccess = generateXamppHtaccess('/mu-launcher');
+  assert.match(htaccess, /RewriteBase \/mu-launcher\//);
+  assert.match(htaccess, /api\.php\?route=chat&serverId=\$1/);
+  assert.match(htaccess, /api\.php\?route=client_zip&serverId=\$1/);
+
+  const apiPhp = generateXamppApiPhp(state);
+  assert.match(apiPhp, /MAX_CHAT_MESSAGES', 30/);
+  assert.match(apiPhp, /ZipArchive/);
+  assert.match(apiPhp, /crc32b/);
+  assert.match(apiPhp, /post_discord_webhook/);
+
+  const adminPhp = generateXamppAdminPhp(state);
+  assert.match(adminPhp, /XAMPP Control Panel/);
+  assert.match(adminPhp, /Rescan updates\/ CRC32/);
+
+  const setupMd = generateXamppSetupMd(state, '/mu-launcher');
+  assert.match(setupMd, /C:\\xampp\\htdocs\\mu-launcher\\/);
+});
+
+test('Launcher.exe C# source replaces Update Log tab with 30-message Chat + Discord + XAMPP BasePath', () => {
+  const state = makeMockState();
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  assert.match(cs, /ChatUrl/);
+  assert.match(cs, /DiscordInvite/);
+  assert.match(cs, /BasePath/);
+  assert.match(cs, /CHAT \(Alt\+2\)/);
+  assert.match(cs, /DISCORD/);
+  assert.match(cs, /LoadChatMessagesAsync/);
+  assert.match(cs, /SendChatMessageAsync/);
+  assert.match(cs, /Game Chat Last 30 Messages/);
 });

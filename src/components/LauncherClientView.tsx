@@ -1,25 +1,26 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { AlertTriangle } from 'lucide-react';
-import { computeCrc32Bytes, diffClientManifest, formatBytes } from '../lib/crc32';
-import {
-  generateLauncherIni,
-  normalizeAssetsDir,
-  parseLauncherIni,
-} from '../lib/launcherIni';
+import { getRecentChatMessages, MAX_CHAT_MESSAGES } from '../lib/chatEngine';
+import { computeCrc32Bytes, diffClientManifest } from '../lib/crc32';
+import { generateLauncherIni } from '../lib/launcherIni';
 import { getNextEventCountdown } from '../lib/mainExeEngine';
 import { parseRootConfigIni, type RootConfigIni } from '../lib/rootConfigIni';
 import { getActiveServer } from '../lib/seedState';
 import type {
   AutoUpdateManifest,
+  ChatChannel,
+  ChatMessage,
   ClientInstallRecord,
   ClientOptions,
+  DiscordConfig,
   LaunchHandshakeResponse,
   LocalFileMap,
   WebServerState,
 } from '../lib/types';
 import { ClientIniModal } from './ClientIniModal';
-import { AutoUpdateModule, type AutoUpdatePhase } from './launcher/AutoUpdateModule';
+import type { AutoUpdatePhase } from './launcher/AutoUpdateModule';
+import { GameChatTabPanel } from './launcher/GameChatTabPanel';
 import { HomeShowcasePanel } from './launcher/HomeShowcasePanel';
 import { LauncherActionBar, type LolClientTab } from './launcher/LauncherActionBar';
 import { LauncherBootstrapScreen } from './launcher/LauncherBootstrapScreen';
@@ -28,7 +29,6 @@ import { LaunchHandshakePanel } from './launcher/LaunchHandshakePanel';
 import { PatchNotesTabPanel } from './launcher/PatchNotesTabPanel';
 import { RealmsEventsTabPanel } from './launcher/RealmsEventsTabPanel';
 import { ServerLibraryRail } from './launcher/ServerLibraryRail';
-import { ZipInstallerModule } from './launcher/ZipInstallerModule';
 
 interface LauncherClientViewProps {
   state: WebServerState;
@@ -127,8 +127,49 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     return generateLauncherIni(state, origin, srv.id);
   });
 
-  const parsedIni = useMemo(() => parseLauncherIni(clientIniText), [clientIniText]);
-  const assetsDirWin = normalizeAssetsDir(parsedIni.assetsDir).replace(/\//g, '\\');
+  // Game Chat State (Last 30 Messages)
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() =>
+    getRecentChatMessages(srv.chatMessages ?? [], MAX_CHAT_MESSAGES)
+  );
+  const [chatDiscord, setChatDiscord] = useState<Omit<DiscordConfig, 'webhookUrl'> | DiscordConfig>(
+    srv.discord
+  );
+  const [sendingChat, setSendingChat] = useState(false);
+  const [chatError, setChatError] = useState('');
+  const [discordNotice, setDiscordNotice] = useState('');
+
+  useEffect(() => {
+    setChatMessages(getRecentChatMessages(srv.chatMessages ?? [], MAX_CHAT_MESSAGES));
+    setChatDiscord(srv.discord);
+    setChatError('');
+    setDiscordNotice('');
+  }, [srv.id, srv.chatMessages, srv.discord]);
+
+  const fetchChat = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/servers/${srv.id}/chat`);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        messages: ChatMessage[];
+        discord: Omit<DiscordConfig, 'webhookUrl'>;
+      };
+      if (Array.isArray(data.messages)) {
+        setChatMessages(getRecentChatMessages(data.messages, MAX_CHAT_MESSAGES));
+      }
+      if (data.discord) {
+        setChatDiscord(data.discord);
+      }
+    } catch {
+      // Keep cached chat messages if offline
+    }
+  }, [srv.id]);
+
+  useEffect(() => {
+    fetchChat();
+    if (lolTab !== 'chat') return;
+    const timer = setInterval(fetchChat, 6000);
+    return () => clearInterval(timer);
+  }, [fetchChat, lolTab]);
 
   useEffect(() => {
     try {
@@ -175,18 +216,13 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
   };
   const currentLocalFiles = filesByServer[srv.id] ?? {};
 
-  const [zipDownloadPct, setZipDownloadPct] = useState(0);
   const [zipExtractPct, setZipExtractPct] = useState(0);
-  const [zipActiveEntry, setZipActiveEntry] = useState('');
-  const [zipBytesSummary, setZipBytesSummary] = useState('');
-
   const [phase, setPhase] = useState<AutoUpdatePhase>(() =>
     currentInstall.installed ? 'ready' : 'not_installed'
   );
-  const [statusMessage, setStatusMessage] = useState<string>('');
+  const phaseRef = useRef<AutoUpdatePhase>(phase);
+  phaseRef.current = phase;
   const [progressPct, setProgressPct] = useState<number>(100);
-  const [currentFile, setCurrentFile] = useState<string>('');
-  const [transferredText, setTransferredText] = useState<string>('');
   const [launchResult, setLaunchResult] = useState<LaunchHandshakeResponse | null>(null);
   const [launching, setLaunching] = useState(false);
 
@@ -197,55 +233,30 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
 
   useEffect(() => {
     setLaunchResult(null);
-    setCurrentFile('');
     if (!currentInstall.installed) {
       setPhase((prev) => (prev === 'installing_zip' ? prev : 'not_installed'));
-      setProgressPct(0);
-      setTransferredText('');
-      setStatusMessage(
-        `${srv.config.serverName} is not installed yet. Download & install ${srv.fullClientZip.packageName} first.`
-      );
+      if (phaseRef.current !== 'installing_zip') {
+        setProgressPct(0);
+      }
       return;
     }
 
     if (srv.config.maintenanceMode) {
       setPhase('maintenance');
-      setStatusMessage(srv.config.maintenanceMessage);
       setProgressPct(100);
       return;
     }
 
     if (!diff.isUpToDate) {
-      setPhase('outdated');
-      setProgressPct(0);
-      setTransferredText(
-        `${diff.pendingDownloads.length} file(s) · ${formatBytes(diff.totalDownloadBytes)} pending`
-      );
-      setStatusMessage(
-        `${diff.pendingDownloads.length} delta update(s) available for ${srv.shortCode} v${srv.config.clientVersion}.`
-      );
+      setPhase((prev) => (prev === 'downloading' ? prev : 'outdated'));
+      if (phaseRef.current !== 'downloading') {
+        setProgressPct(0);
+      }
     } else {
       setPhase('ready');
       setProgressPct(100);
-      setTransferredText('');
-      setStatusMessage(
-        `${srv.config.serverName} v${srv.config.clientVersion} verified (${srv.patches.length} files, IEEE CRC32 match).`
-      );
     }
-  }, [
-    srv.id,
-    srv.shortCode,
-    srv.config.serverName,
-    srv.config.maintenanceMode,
-    srv.config.maintenanceMessage,
-    srv.config.clientVersion,
-    srv.fullClientZip.packageName,
-    srv.patches.length,
-    currentInstall.installed,
-    diff.isUpToDate,
-    diff.pendingDownloads.length,
-    diff.totalDownloadBytes,
-  ]);
+  }, [srv.id, srv.config.maintenanceMode, currentInstall.installed, diff.isUpToDate]);
 
   const handleSaveIni = (nextIni: string) => {
     setClientIniText(nextIni);
@@ -283,17 +294,14 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     }
   };
 
+  // Silent Stage 1: Stream and extract full .zip client archive without showing verbose update logs
   const handleInstallFullZipClient = async () => {
     const targetSrvId = srv.id;
     const targetDir = currentInstall.installDir || srv.defaultInstallDir;
-    setLolTab('install');
     setPhase('installing_zip');
-    setZipDownloadPct(0);
     setZipExtractPct(0);
-    setZipActiveEntry(`Connecting to ${srv.fullClientZip.packageName}...`);
-    setZipBytesSummary('');
+    setProgressPct(5);
     setLaunchResult(null);
-    setStatusMessage(`Downloading ${srv.fullClientZip.packageName} (.zip archive)...`);
 
     try {
       const res = await fetch(`/api/servers/${targetSrvId}/client-package.zip`);
@@ -314,14 +322,8 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
             chunks.push(value);
             received += value.byteLength;
             const dlPct =
-              contentLength > 0 ? Math.min(100, Math.round((received / contentLength) * 100)) : 55;
-            setZipDownloadPct(dlPct);
-            setZipExtractPct(Math.min(40, Math.round(dlPct * 0.4)));
-            setZipBytesSummary(
-              contentLength > 0
-                ? `${formatBytes(received)} / ${formatBytes(contentLength)}`
-                : `${formatBytes(received)} streamed`
-            );
+              contentLength > 0 ? Math.min(50, Math.round((received / contentLength) * 50)) : 35;
+            setProgressPct(dlPct);
           }
         }
 
@@ -336,9 +338,6 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
         archiveBytes = new Uint8Array(await res.arrayBuffer());
       }
 
-      setZipDownloadPct(100);
-      setStatusMessage(`Unpacking ${srv.fullClientZip.packageName} into ${targetDir}...`);
-
       const zip = await JSZip.loadAsync(archiveBytes);
       const fileEntries = Object.values(zip.files).filter((f) => !f.dir);
       const nextLocalFiles: LocalFileMap = {};
@@ -346,7 +345,6 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
 
       for (let i = 0; i < fileEntries.length; i++) {
         const zf = fileEntries[i];
-        setZipActiveEntry(`Extracting ${zf.name} -> ${targetDir}\\${zf.name.replace(/\//g, '\\')}`);
         const contentBytes = await zf.async('uint8array');
         nextLocalFiles[zf.name] = {
           crc32: computeCrc32Bytes(contentBytes),
@@ -360,8 +358,8 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
 
         const extractPct = Math.round(((i + 1) / Math.max(1, fileEntries.length)) * 100);
         setZipExtractPct(extractPct);
-        setProgressPct(extractPct);
-        await new Promise((r) => setTimeout(r, 70));
+        setProgressPct(50 + Math.round(extractPct * 0.5));
+        await new Promise((r) => setTimeout(r, 60));
       }
 
       if (extractedRootCfg) {
@@ -379,81 +377,18 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
           extractedFilesCount: fileEntries.length,
         },
       }));
-      setZipActiveEntry('');
       setPhase('ready');
       setProgressPct(100);
-      setStatusMessage(
-        `Installed ${fileEntries.length} files from ${srv.fullClientZip.packageName}. AutoUpdate verified!`
-      );
-    } catch (err) {
+    } catch {
       setPhase('error');
-      setStatusMessage(
-        `Client .zip installation failed: ${err instanceof Error ? err.message : 'Unknown error'}`
-      );
     }
   };
 
-  const handleUninstallClient = () => {
-    setLaunchResult(null);
-    setFilesByServer((prev) => ({ ...prev, [srv.id]: {} }));
-    setInstalls((prev) => ({
-      ...prev,
-      [srv.id]: {
-        installed: false,
-        installDir: currentInstall.installDir || srv.defaultInstallDir,
-        archiveFileName: srv.fullClientZip.packageName,
-      },
-    }));
-  };
-
-  const checkManifest = useCallback(async () => {
-    if (!currentInstall.installed) return;
-    setPhase('checking');
-    setStatusMessage(`Checking AutoUpdate manifest for ${srv.shortCode}...`);
-    try {
-      const res = await fetch(`/api/servers/${srv.id}/manifest`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const manifest = (await res.json()) as AutoUpdateManifest;
-
-      if (manifest.maintenanceMode) {
-        setPhase('maintenance');
-        setStatusMessage(manifest.maintenanceMessage);
-        setProgressPct(100);
-        return;
-      }
-
-      const nextDiff = diffClientManifest(manifest.files, currentLocalFiles);
-      if (nextDiff.isUpToDate) {
-        setPhase('ready');
-        setProgressPct(100);
-        setTransferredText('');
-        setStatusMessage(
-          `${srv.config.serverName} v${manifest.clientVersion} verified (${manifest.files.length} files, IEEE CRC32 match).`
-        );
-      } else {
-        setPhase('outdated');
-        setProgressPct(0);
-        setTransferredText(
-          `${nextDiff.pendingDownloads.length} file(s) · ${formatBytes(nextDiff.totalDownloadBytes)} pending`
-        );
-        setStatusMessage(
-          `${nextDiff.pendingDownloads.length} delta file(s) outdated. Click Update to patch.`
-        );
-      }
-    } catch (err) {
-      setPhase('error');
-      setStatusMessage(
-        `Unable to reach AutoUpdate manifest: ${err instanceof Error ? err.message : 'Unknown error'}`
-      );
-    }
-  }, [currentInstall.installed, currentLocalFiles, srv.config.serverName, srv.id, srv.shortCode]);
-
-  const runDownloadUpdates = async () => {
-    if (!currentInstall.installed) return;
-    setLolTab('install');
+  // Silent Stage 2: Sync missing/outdated files behind the scenes without exposing update logs
+  const runSilentSyncAndReturnFiles = async (): Promise<LocalFileMap | null> => {
+    if (!currentInstall.installed) return null;
     setPhase('downloading');
-    setProgressPct(0);
-    setLaunchResult(null);
+    setProgressPct(10);
 
     try {
       const res = await fetch(`/api/servers/${srv.id}/manifest`);
@@ -462,8 +397,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
 
       if (manifest.maintenanceMode) {
         setPhase('maintenance');
-        setStatusMessage(manifest.maintenanceMessage);
-        return;
+        return null;
       }
 
       const currentDiff = diffClientManifest(manifest.files, currentLocalFiles);
@@ -471,81 +405,55 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
       if (queue.length === 0) {
         setPhase('ready');
         setProgressPct(100);
-        setStatusMessage(`${srv.config.serverName} v${manifest.clientVersion} is up to date.`);
-        return;
+        return currentLocalFiles;
       }
 
       const updatedLocal: LocalFileMap = { ...currentLocalFiles };
-      let downloadedBytes = 0;
-
       for (let i = 0; i < queue.length; i++) {
         const entry = queue[i];
-        setCurrentFile(entry.relativePath);
-        setStatusMessage(`Patching delta ${entry.relativePath} (${i + 1}/${queue.length})...`);
-
         const cleanPath = entry.relativePath.replace(/^\/+/, '');
         const fileRes = await fetch(`/api/servers/${srv.id}/updates/${cleanPath}`);
-        if (!fileRes.ok) {
-          throw new Error(`Failed downloading ${entry.relativePath} (HTTP ${fileRes.status})`);
-        }
+        if (!fileRes.ok) throw new Error(`HTTP ${fileRes.status}`);
         const buf = new Uint8Array(await fileRes.arrayBuffer());
         const verifiedCrc = computeCrc32Bytes(buf);
-
         if (verifiedCrc !== entry.crc32.toUpperCase()) {
-          throw new Error(
-            `CRC32 mismatch on ${entry.relativePath}: expected ${entry.crc32}, got ${verifiedCrc}`
-          );
+          throw new Error('Verification mismatch');
         }
-
         updatedLocal[entry.relativePath] = {
           crc32: verifiedCrc,
           sizeBytes: buf.byteLength,
         };
-        downloadedBytes += buf.byteLength;
-        const pct = Math.round(((i + 1) / queue.length) * 100);
-        setProgressPct(pct);
-        setTransferredText(
-          `${formatBytes(downloadedBytes)} / ${formatBytes(currentDiff.totalDownloadBytes)}`
-        );
-        await new Promise((r) => setTimeout(r, 150));
+        setProgressPct(Math.round(((i + 1) / queue.length) * 100));
+        await new Promise((r) => setTimeout(r, 90));
       }
 
       setFilesByServer((prev) => ({ ...prev, [srv.id]: updatedLocal }));
-      setCurrentFile('');
       setPhase('ready');
-      setStatusMessage(
-        `Patched ${queue.length} delta file(s) to v${manifest.clientVersion}. Ready to Play!`
-      );
-    } catch (err) {
+      setProgressPct(100);
+      return updatedLocal;
+    } catch {
       setPhase('error');
-      setStatusMessage(err instanceof Error ? err.message : 'AutoUpdate failed');
+      return null;
     }
-  };
-
-  const simulateOutdatedClient = () => {
-    if (!currentInstall.installed) return;
-    setLaunchResult(null);
-    const corrupted: LocalFileMap = { ...currentLocalFiles };
-    const firstKey = srv.patches[0]?.relativePath;
-    if (firstKey && corrupted[firstKey]) {
-      corrupted[firstKey] = { ...corrupted[firstKey], crc32: 'DEADBEEF' };
-    }
-    if (srv.patches[1]) {
-      delete corrupted[srv.patches[1].relativePath];
-    }
-    setFilesByServer((prev) => ({ ...prev, [srv.id]: corrupted }));
   };
 
   const handlePlayGame = async () => {
     setLaunching(true);
     try {
       await onRefreshState();
+      let effectiveFiles = currentLocalFiles;
+      if (!diff.isUpToDate && !srv.config.maintenanceMode) {
+        const synced = await runSilentSyncAndReturnFiles();
+        if (!synced) return;
+        effectiveFiles = synced;
+      }
+
       const res = await fetch(`/api/servers/${srv.id}/launch-handshake`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           launcherVersion: srv.config.minLauncherVersion,
-          localFiles: currentLocalFiles,
+          localFiles: effectiveFiles,
           clientOptions,
           rootConfigIni: activeRootConfig,
           clientDirectory: currentInstall.installDir || srv.defaultInstallDir,
@@ -553,12 +461,44 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
       });
       const data = (await res.json()) as LaunchHandshakeResponse;
       setLaunchResult(data);
-    } catch (err) {
-      setStatusMessage(
-        `Launch handshake failed: ${err instanceof Error ? err.message : 'Network error'}`
-      );
+    } catch {
+      setPhase('error');
     } finally {
       setLaunching(false);
+    }
+  };
+
+  const handleSendChatMessage = async (
+    author: string,
+    channel: ChatChannel,
+    text: string
+  ): Promise<boolean> => {
+    setChatError('');
+    setDiscordNotice('');
+    setSendingChat(true);
+    try {
+      const res = await fetch(`/api/servers/${srv.id}/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ author, channel, text }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setChatError(data.error || 'Unable to send message.');
+        return false;
+      }
+      if (Array.isArray(data.messages)) {
+        setChatMessages(getRecentChatMessages(data.messages, MAX_CHAT_MESSAGES));
+      }
+      if (data.discordRelayed) {
+        setDiscordNotice(`Sent to ${chatDiscord.channelName} on Discord.`);
+      }
+      return true;
+    } catch {
+      setChatError('Unable to reach Game Chat server.');
+      return false;
+    } finally {
+      setSendingChat(false);
     }
   };
 
@@ -571,7 +511,6 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
   const canPlay =
     currentInstall.installed &&
     !srv.config.maintenanceMode &&
-    diff.isUpToDate &&
     phase !== 'downloading' &&
     phase !== 'checking' &&
     phase !== 'installing_zip';
@@ -585,9 +524,9 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
       }
     : !diff.isUpToDate && !srv.config.maintenanceMode
       ? {
-          label: phase === 'downloading' ? 'Updating...' : 'Update',
-          onClick: runDownloadUpdates,
-          disabled: phase === 'downloading',
+          label: phase === 'downloading' ? 'Syncing...' : 'Sync & Play',
+          onClick: handlePlayGame,
+          disabled: phase === 'downloading' || launching,
           tone: 'amber' as const,
         }
       : {
@@ -599,11 +538,13 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
 
   const dockStatusLine = !currentInstall.installed
     ? phase === 'installing_zip'
-      ? `EXTRACTING ${zipExtractPct}%`
-      : `.ZIP READY / ${srv.fullClientZip.displayArchiveSize}`
-    : !diff.isUpToDate
-      ? `OUTDATED (${diff.pendingDownloads.length})`
-      : `PATCHING 100% / v${srv.config.clientVersion}`;
+      ? `INSTALLING ${zipExtractPct}%`
+      : `READY TO INSTALL / ${srv.fullClientZip.displayArchiveSize}`
+    : srv.config.maintenanceMode
+      ? 'MAINTENANCE'
+      : phase === 'downloading'
+        ? `SYNCING ${progressPct}%`
+        : `READY / v${srv.config.clientVersion}`;
 
   if (!launcherInstalled) {
     return (
@@ -629,7 +570,8 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <LauncherActionBar
             lolTab={lolTab}
-            hasPendingWork={!currentInstall.installed || !diff.isUpToDate}
+            discordEnabled={chatDiscord.enabled}
+            discordInviteUrl={chatDiscord.inviteUrl || srv.config.discordUrl}
             onSelectLolTab={setLolTab}
             onOpenOptions={onOpenOptions}
             onOpenIni={() => setIniOpen(true)}
@@ -646,20 +588,21 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
             </div>
           )}
 
-          {/* Scrollable / Responsive Center Stage */}
+          {/* Center Stage: Home, News, Events, or 30-Message Game Chat */}
           <div className="min-h-0 flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top,#0C1E38_0%,#040B16_75%)]">
             {lolTab === 'home' && (
               <HomeShowcasePanel
                 server={srv}
                 isInstalled={currentInstall.installed}
-                pendingCount={diff.pendingDownloads.length}
+                isInstallingZip={phase === 'installing_zip'}
                 castleSiegeTimer={castleSiegeTimer}
-                rootConfig={activeRootConfig}
+                latestChatMessage={chatMessages[chatMessages.length - 1]}
                 heroFailed={Boolean(imgFailedMap[srv.id])}
                 onHeroError={() => setImgFailedMap((p) => ({ ...p, [srv.id]: true }))}
                 onReadMore={() => setLolTab('news')}
                 onOpenEvents={() => setLolTab('events')}
-                onOpenUpdates={() => setLolTab('install')}
+                onOpenChat={() => setLolTab('chat')}
+                onInstallZip={handleInstallFullZipClient}
               />
             )}
 
@@ -674,52 +617,17 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
               />
             )}
 
-            {lolTab === 'install' && (
-              <div
-                id="launcher-panel-install"
-                role="tabpanel"
-                aria-labelledby="launcher-tab-install"
-                className="p-4"
-              >
-                {!currentInstall.installed ? (
-                  <ZipInstallerModule
-                    server={srv}
-                    installDir={currentInstall.installDir}
-                    onChangeInstallDir={(dir) =>
-                      setInstalls((prev) => ({
-                        ...prev,
-                        [srv.id]: { ...currentInstall, installDir: dir },
-                      }))
-                    }
-                    isInstallingZip={phase === 'installing_zip'}
-                    zipDownloadPct={zipDownloadPct}
-                    zipExtractPct={zipExtractPct}
-                    zipActiveEntry={zipActiveEntry}
-                    zipBytesSummary={zipBytesSummary}
-                    onStartInstallZip={handleInstallFullZipClient}
-                  />
-                ) : (
-                  <AutoUpdateModule
-                    server={srv}
-                    phase={phase}
-                    statusMessage={statusMessage}
-                    progressPct={progressPct}
-                    transferredText={transferredText}
-                    currentFile={currentFile}
-                    installDir={currentInstall.installDir}
-                    launcherDir={launcherDir}
-                    assetsDirWin={assetsDirWin}
-                    pendingCount={diff.pendingDownloads.length}
-                    isUpToDate={diff.isUpToDate}
-                    clientOptions={clientOptions}
-                    rootConfig={activeRootConfig}
-                    onVerifyUpdates={checkManifest}
-                    onSimulateOutdated={simulateOutdatedClient}
-                    onUninstallClient={handleUninstallClient}
-                    onRunDeltaUpdate={runDownloadUpdates}
-                  />
-                )}
-              </div>
+            {lolTab === 'chat' && (
+              <GameChatTabPanel
+                server={srv}
+                messages={chatMessages}
+                discord={chatDiscord}
+                defaultAuthor={clientOptions.rememberAccount}
+                sending={sendingChat}
+                chatError={chatError}
+                discordNotice={discordNotice}
+                onSendMessage={handleSendChatMessage}
+              />
             )}
           </div>
 
@@ -730,10 +638,9 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
             phase={phase}
             progressPct={progressPct}
             statusLine={dockStatusLine}
-            isInstalled={currentInstall.installed}
             onSelectServer={onSelectServer}
             onOpenPatchNotes={() => setLolTab('news')}
-            onOpenUpdatesPanel={() => setLolTab('install')}
+            onOpenChat={() => setLolTab('chat')}
           />
         </div>
 
@@ -742,12 +649,11 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
           servers={state.servers}
           activeServer={srv}
           installs={installs}
-          filesByServer={filesByServer}
           accountId={clientOptions.rememberAccount}
           rootConfig={activeRootConfig}
           realms={srv.realms}
           websiteUrl={srv.config.websiteUrl}
-          discordUrl={srv.config.discordUrl}
+          discordUrl={chatDiscord.inviteUrl || srv.config.discordUrl}
           onSelectServer={onSelectServer}
         />
       </div>

@@ -4,6 +4,13 @@ import path from 'node:path';
 import express from 'express';
 import JSZip from 'jszip';
 import { createServer as createViteServer } from 'vite';
+import {
+  appendChatMessage,
+  buildDiscordWebhookPayload,
+  getRecentChatMessages,
+  MAX_CHAT_MESSAGES,
+  validateChatInput,
+} from './src/lib/chatEngine';
 import { computeCrc32Bytes } from './src/lib/crc32';
 import {
   generateAppManifest,
@@ -17,6 +24,7 @@ import {
   generateVersionDat,
   normalizeAssetsDir,
   resolveClientZipUrl,
+  resolveWebServerOrigin,
 } from './src/lib/launcherIni';
 import {
   buildMainExeCliArgs,
@@ -33,9 +41,18 @@ import {
   serializeRootConfigIni,
 } from './src/lib/rootConfigIni';
 import { createInitialWebServerState, getActiveServer } from './src/lib/seedState';
+import {
+  generateXamppAdminPhp,
+  generateXamppApiPhp,
+  generateXamppHtaccess,
+  generateXamppSetupMd,
+} from './src/lib/xamppGenerator';
 import type {
   AutoUpdateManifest,
+  ChatChannel,
+  ChatMessage,
   ClientOptions,
+  DiscordConfig,
   FullClientZipPackage,
   LocalFileMap,
   MainExeRequirements,
@@ -139,6 +156,11 @@ function loadState(): WebServerState {
         fullClientZip: { ...seedSrv.fullClientZip, ...savedSrv.fullClientZip },
         config: { ...seedSrv.config, ...savedSrv.config },
         mainExe: { ...seedSrv.mainExe, ...savedSrv.mainExe },
+        discord: { ...seedSrv.discord, ...(savedSrv.discord ?? {}) },
+        chatMessages:
+          Array.isArray(savedSrv.chatMessages) && savedSrv.chatMessages.length > 0
+            ? getRecentChatMessages(savedSrv.chatMessages, MAX_CHAT_MESSAGES)
+            : seedSrv.chatMessages,
         patches,
         rootConfigIni: savedSrv.rootConfigIni
           ? {
@@ -199,9 +221,10 @@ function getRequestOrigin(req: express.Request): string {
 }
 
 function buildPublicManifest(server: ServerProfile, origin: string): AutoUpdateManifest {
+  const resolved = resolveWebServerOrigin(server.config, origin);
   const updateBaseUrl =
-    server.config.updateBaseUrl.trim() || `${origin}/api/servers/${server.id}/updates`;
-  const clientZipUrl = resolveClientZipUrl(server, origin);
+    server.config.updateBaseUrl.trim() || `${resolved.baseUrl}/api/servers/${server.id}/updates`;
+  const clientZipUrl = resolveClientZipUrl(server, resolved.baseUrl);
   return {
     serverId: server.id,
     serverName: server.config.serverName,
@@ -854,8 +877,229 @@ async function startServer() {
     handleLaunchHandshake(body.serverId, req, res);
   });
 
+  // Game Chat (Last 30 Messages) + Discord Integration Endpoints
+  app.get('/api/servers/:serverId/chat', (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const { webhookUrl: _secret, ...publicDiscord } = srv.discord;
+    res.json({
+      messages: getRecentChatMessages(srv.chatMessages ?? [], MAX_CHAT_MESSAGES),
+      discord: publicDiscord,
+    });
+  });
+
+  app.post('/api/servers/:serverId/chat', async (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const body = req.body as {
+      author?: string;
+      text?: string;
+      channel?: ChatChannel;
+    };
+    const author = (body.author ?? 'Adventurer').trim();
+    const text = (body.text ?? '').trim();
+    const errMsg = validateChatInput(author, text);
+    if (errMsg) {
+      res.status(400).json({ error: errMsg });
+      return;
+    }
+    const allowedChannels: ChatChannel[] = ['Global', 'Trade', 'Guild', 'Discord'];
+    const channel: ChatChannel = allowedChannels.includes(body.channel as ChatChannel)
+      ? (body.channel as ChatChannel)
+      : 'Global';
+
+    const newMessage: ChatMessage = {
+      id: `chat-${crypto.randomUUID().slice(0, 8)}`,
+      serverId: srv.id,
+      author,
+      role: 'player',
+      channel,
+      characterClass: 'Launcher',
+      text,
+      timestamp: new Date().toISOString(),
+      source: 'launcher',
+    };
+
+    const nextMessages = appendChatMessage(srv.chatMessages ?? [], newMessage, MAX_CHAT_MESSAGES);
+    state = updateServerInState(state, srv.id, (cur) => ({
+      ...cur,
+      chatMessages: nextMessages,
+    }));
+    saveState(state);
+
+    let discordRelayed = false;
+    if (
+      srv.discord.enabled &&
+      srv.discord.bridgeChatToDiscord &&
+      srv.discord.webhookUrl.trim().startsWith('http')
+    ) {
+      try {
+        const payload = buildDiscordWebhookPayload(
+          srv.config.serverName,
+          srv.discord.channelName,
+          newMessage
+        );
+        const hookRes = await fetch(srv.discord.webhookUrl.trim(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        discordRelayed = hookRes.ok;
+      } catch {
+        discordRelayed = false;
+      }
+    }
+
+    res.json({ messages: nextMessages, discordRelayed });
+  });
+
+  app.post('/api/servers/:serverId/discord/inbound', (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const body = req.body as { author?: string; text?: string };
+    const author = (body.author ?? 'DiscordMember').trim();
+    const text = (body.text ?? '').trim();
+    const errMsg = validateChatInput(author, text);
+    if (errMsg) {
+      res.status(400).json({ error: errMsg });
+      return;
+    }
+    const msg: ChatMessage = {
+      id: `dc-${crypto.randomUUID().slice(0, 8)}`,
+      serverId: srv.id,
+      author,
+      role: 'discord',
+      channel: 'Discord',
+      characterClass: 'Discord',
+      text,
+      timestamp: new Date().toISOString(),
+      source: 'discord',
+    };
+    const nextMessages = appendChatMessage(srv.chatMessages ?? [], msg, MAX_CHAT_MESSAGES);
+    state = updateServerInState(state, srv.id, (cur) => ({ ...cur, chatMessages: nextMessages }));
+    saveState(state);
+    res.json({ messages: nextMessages });
+  });
+
+  app.get('/api/servers/:serverId/discord/widget', async (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const guildId = (srv.discord.guildId ?? '').trim();
+    if (!srv.discord.enabled || !guildId) {
+      res.json({
+        enabled: false,
+        presenceCount: 0,
+        inviteUrl: srv.discord.inviteUrl || srv.config.discordUrl,
+      });
+      return;
+    }
+    try {
+      const resp = await fetch(`https://discord.com/api/guilds/${encodeURIComponent(guildId)}/widget.json`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = (await resp.json()) as {
+        name?: string;
+        presence_count?: number;
+        instant_invite?: string;
+      };
+      res.json({
+        enabled: true,
+        name: data.name || srv.config.serverName,
+        presenceCount: Number(data.presence_count) || 0,
+        inviteUrl: data.instant_invite || srv.discord.inviteUrl || srv.config.discordUrl,
+      });
+    } catch {
+      res.json({
+        enabled: true,
+        name: srv.config.serverName,
+        presenceCount: 0,
+        inviteUrl: srv.discord.inviteUrl || srv.config.discordUrl,
+      });
+    }
+  });
+
+  app.put('/api/admin/servers/:serverId/discord', (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const incoming = req.body as Partial<DiscordConfig>;
+    state = updateServerInState(state, srv.id, (cur) => ({
+      ...cur,
+      config: {
+        ...cur.config,
+        discordUrl: incoming.inviteUrl?.trim() || cur.config.discordUrl,
+      },
+      discord: {
+        ...cur.discord,
+        ...incoming,
+      },
+    }));
+    saveState(state);
+    res.json(state);
+  });
+
+  app.post('/api/admin/servers/:serverId/discord/test', async (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const hookUrl = srv.discord.webhookUrl.trim();
+    if (!hookUrl) {
+      res.status(400).json({ error: 'Enter and save a Discord Webhook URL before sending a live webhook ping.' });
+      return;
+    }
+    const testMsg: ChatMessage = {
+      id: `dc-test-${crypto.randomUUID().slice(0, 6)}`,
+      serverId: srv.id,
+      author: 'LauncherBridge',
+      role: 'discord',
+      channel: 'Discord',
+      characterClass: 'Discord',
+      text: `Live webhook verified for ${srv.config.serverName} (${srv.discord.channelName}).`,
+      timestamp: new Date().toISOString(),
+      source: 'discord',
+    };
+    try {
+      const payload = buildDiscordWebhookPayload(
+        srv.config.serverName,
+        srv.discord.channelName,
+        testMsg
+      );
+      const hookRes = await fetch(hookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!hookRes.ok) {
+        res.status(502).json({ error: `Discord returned HTTP ${hookRes.status}. Verify the webhook URL.` });
+        return;
+      }
+      const nextMessages = appendChatMessage(srv.chatMessages ?? [], testMsg, MAX_CHAT_MESSAGES);
+      state = updateServerInState(state, srv.id, (cur) => ({ ...cur, chatMessages: nextMessages }));
+      saveState(state);
+      res.json({ ok: true, state });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Unable to reach Discord webhook endpoint.',
+      });
+    }
+  });
+
   // Export Lightweight Launcher-First Windows Build Kit (.zip)
-  // Installs Launcher.exe + Data/launcher/* FIRST without heavy game clients; Launcher.exe downloads server .zip clients afterwards.
   app.get('/api/export-launcher-kit', async (req, res) => {
     const origin = getRequestOrigin(req);
     const primary = getActiveServer(state);
@@ -882,6 +1126,36 @@ async function startServer() {
     const safeName = state.networkName.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'MuOnline';
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${safeName}-Launcher-Bootstrapper.zip"`);
+    res.send(buffer);
+  });
+
+  // Export Complete XAMPP (Apache + PHP) Deployment Package (.zip) for C:\xampp\htdocs\
+  app.get('/api/export-xampp-package', async (_req, res) => {
+    const primary = getActiveServer(state);
+    const basePath = primary.config.launcherWebBasePath || '/mu-launcher';
+    const zip = new JSZip();
+
+    zip.file('.htaccess', generateXamppHtaccess(basePath));
+    zip.file('api.php', generateXamppApiPhp(state));
+    zip.file('admin.php', generateXamppAdminPhp(state));
+    zip.file('XAMPP-SETUP.md', generateXamppSetupMd(state, basePath));
+    zip.file('data/webserver-state.json', JSON.stringify(state, null, 2));
+    zip.file(
+      'clients/README.txt',
+      'Drop your pre-packaged full client .zip files here (e.g. Aethelgard-SeasonX-FullClient.zip), or let api.php generate them dynamically.\n'
+    );
+
+    for (const srv of state.servers) {
+      for (const patch of srv.patches) {
+        const cleanRel = patch.relativePath.replace(/^\/+/, '');
+        zip.file(`updates/${srv.id}/${cleanRel}`, getPatchBuffer(patch));
+      }
+    }
+
+    const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    const safeName = state.networkName.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'MuOnline';
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}-XAMPP-htdocs.zip"`);
     res.send(buffer);
   });
 

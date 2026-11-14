@@ -3,14 +3,18 @@ import {
   AlertTriangle,
   Archive,
   CheckCircle2,
+  Download,
   Megaphone,
+  MessageCircle,
   Plus,
   Save,
+  Send,
   Server,
   Trash2,
 } from 'lucide-react';
 import { getActiveServer } from '../lib/seedState';
 import type {
+  DiscordConfig,
   FullClientZipPackage,
   NewsItem,
   ServerConfig,
@@ -39,7 +43,14 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
     ...srv.fullClientZip,
     defaultInstallDir: srv.defaultInstallDir,
   });
+  const [discordDraft, setDiscordDraft] = useState<DiscordConfig>(srv.discord);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [savingDiscord, setSavingDiscord] = useState(false);
+  const [discordFeedback, setDiscordFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+  const [inboundAuthor, setInboundAuthor] = useState('DiscordMod');
+  const [inboundText, setInboundText] = useState('');
   const [configFeedback, setConfigFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
@@ -57,8 +68,10 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
   useEffect(() => {
     setConfigDraft(srv.config);
     setZipDraft({ ...srv.fullClientZip, defaultInstallDir: srv.defaultInstallDir });
+    setDiscordDraft(srv.discord);
     setConfigFeedback(null);
-  }, [srv.id, srv.config, srv.fullClientZip, srv.defaultInstallDir]);
+    setDiscordFeedback(null);
+  }, [srv.id, srv.config, srv.fullClientZip, srv.defaultInstallDir, srv.discord]);
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,6 +184,83 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
     const res = await fetch(`/api/admin/servers/${srv.id}/news/${id}`, { method: 'DELETE' });
     if (res.ok) {
       onStateChange((await res.json()) as WebServerState);
+    }
+  };
+
+  const handleApplyXamppPreset = () => {
+    setConfigDraft((p) => ({
+      ...p,
+      launcherWebHost: '127.0.0.1',
+      launcherWebPort: 80,
+      launcherWebProtocol: 'http',
+      launcherWebBasePath: p.launcherWebBasePath?.trim() || '/mu-launcher',
+      webServerMode: 'xampp',
+    }));
+  };
+
+  const handleSaveDiscord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDiscordFeedback(null);
+    setSavingDiscord(true);
+    try {
+      const res = await fetch(`/api/admin/servers/${srv.id}/discord`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(discordDraft),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setDiscordFeedback({ type: 'err', text: data.error || 'Failed to save Discord config.' });
+        return;
+      }
+      onStateChange(data as WebServerState);
+      setDiscordFeedback({
+        type: 'ok',
+        text: `Saved Discord integration for ${srv.shortCode}.`,
+      });
+    } catch (err) {
+      setDiscordFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Network error',
+      });
+    } finally {
+      setSavingDiscord(false);
+    }
+  };
+
+  const handleTestDiscordWebhook = async () => {
+    setDiscordFeedback(null);
+    const res = await fetch(`/api/admin/servers/${srv.id}/discord/test`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) {
+      setDiscordFeedback({ type: 'err', text: data.error || 'Webhook test failed.' });
+      return;
+    }
+    if (data.state) onStateChange(data.state as WebServerState);
+    setDiscordFeedback({ type: 'ok', text: 'Discord Webhook ping sent and logged to Game Chat.' });
+  };
+
+  const handleRelayDiscordInbound = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inboundText.trim()) return;
+    const res = await fetch(`/api/servers/${srv.id}/discord/inbound`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        author: inboundAuthor.trim() || 'DiscordUser',
+        text: inboundText.trim(),
+      }),
+    });
+    if (res.ok) {
+      const chatData = await res.json();
+      onStateChange({
+        ...state,
+        servers: state.servers.map((item) =>
+          item.id === srv.id ? { ...item, chatMessages: chatData.messages } : item
+        ),
+      });
+      setInboundText('');
+      setDiscordFeedback({ type: 'ok', text: 'Relayed Discord message into the 30-message Game Chat.' });
     }
   };
 
@@ -379,22 +469,39 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
             </div>
           </div>
 
-          {/* Client launcher.ini & Data/launcher Configuration */}
+          {/* Client launcher.ini, XAMPP & Data/launcher Configuration */}
           <div className="space-y-4 border-t border-[#1E2837] pt-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-[#F0E6D2]">
-                Client launcher.ini &amp; %root%\Data\launcher Defaults
+                Client launcher.ini &amp; XAMPP Apache/PHP Settings
               </h3>
-              <a
-                href={`/api/launcher.ini?serverId=${encodeURIComponent(srv.id)}`}
-                download="launcher.ini"
-                className="text-xs font-medium text-[#C8AA6E] hover:underline"
-              >
-                Download launcher.ini
-              </a>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleApplyXamppPreset}
+                  className="text-xs font-medium text-[#0AC8B9] hover:underline"
+                >
+                  Apply XAMPP Localhost Preset
+                </button>
+                <a
+                  href="/api/export-xampp-package"
+                  download
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#0AC8B9] hover:underline"
+                >
+                  <Download className="h-3 w-3" aria-hidden="true" />
+                  XAMPP htdocs (.zip)
+                </a>
+                <a
+                  href={`/api/launcher.ini?serverId=${encodeURIComponent(srv.id)}`}
+                  download="launcher.ini"
+                  className="text-xs font-medium text-[#C8AA6E] hover:underline"
+                >
+                  launcher.ini
+                </a>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
               <div className="sm:col-span-2">
                 <label htmlFor="adm-ini-host" className="mb-1.5 block text-xs font-medium text-[#F0E6D2]">
                   WebServer IP / Domain
@@ -402,7 +509,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                 <input
                   id="adm-ini-host"
                   type="text"
-                  placeholder="Auto (current server host)"
+                  placeholder="Auto or 127.0.0.1"
                   value={configDraft.launcherWebHost}
                   onChange={(e) =>
                     setConfigDraft((p) => ({ ...p, launcherWebHost: e.target.value }))
@@ -422,7 +529,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                   onChange={(e) =>
                     setConfigDraft((p) => ({
                       ...p,
-                      launcherWebPort: Number(e.target.value) || 443,
+                      launcherWebPort: Number(e.target.value) || 80,
                     }))
                   }
                   className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-xs tabular-nums text-[#F0E6D2]"
@@ -446,6 +553,42 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                 >
                   <option value="https">https</option>
                   <option value="http">http</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="adm-ini-basepath" className="mb-1.5 block text-xs font-medium text-[#F0E6D2]">
+                  XAMPP Subfolder
+                </label>
+                <input
+                  id="adm-ini-basepath"
+                  type="text"
+                  placeholder="/mu-launcher"
+                  value={configDraft.launcherWebBasePath ?? ''}
+                  onChange={(e) =>
+                    setConfigDraft((p) => ({ ...p, launcherWebBasePath: e.target.value }))
+                  }
+                  className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-xs text-[#F0E6D2] placeholder:text-[#6B7280]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="adm-ini-engine" className="mb-1.5 block text-xs font-medium text-[#F0E6D2]">
+                  Engine
+                </label>
+                <select
+                  id="adm-ini-engine"
+                  value={configDraft.webServerMode ?? 'node'}
+                  onChange={(e) =>
+                    setConfigDraft((p) => ({
+                      ...p,
+                      webServerMode: e.target.value as 'node' | 'xampp',
+                    }))
+                  }
+                  className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-xs text-[#F0E6D2]"
+                >
+                  <option value="node">Node.js</option>
+                  <option value="xampp">XAMPP PHP</option>
                 </select>
               </div>
             </div>
@@ -533,6 +676,176 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Register Server &amp; Generate .zip Client Slot
+              </button>
+            </form>
+          </section>
+
+          {/* Discord Integration & Game Chat Bridge */}
+          <section className="rounded-sm border border-[#1E2837] bg-[#091428] p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MessageCircle className="h-4 w-4 text-[#8EA1E1]" aria-hidden="true" />
+                <h2 className="font-display text-base font-semibold text-[#F0E6D2]">
+                  Discord Integration ({srv.shortCode})
+                </h2>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs text-[#F0E6D2] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={discordDraft.enabled}
+                  onChange={(e) =>
+                    setDiscordDraft((p) => ({ ...p, enabled: e.target.checked }))
+                  }
+                  className="h-4 w-4 accent-[#8EA1E1]"
+                />
+                Enabled
+              </label>
+            </div>
+
+            {discordFeedback && (
+              <div
+                role={discordFeedback.type === 'err' ? 'alert' : 'status'}
+                className={`rounded-sm border px-3 py-2 text-xs ${
+                  discordFeedback.type === 'ok'
+                    ? 'border-[#0AC8B9]/40 bg-[#0AC8B9]/10 text-[#F0E6D2]'
+                    : 'border-red-900/50 bg-red-950/35 text-red-200'
+                }`}
+              >
+                {discordFeedback.text}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveDiscord} className="space-y-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="adm-dc-invite" className="mb-1 block text-[11px] font-medium text-[#F0E6D2]">
+                    Invite URL
+                  </label>
+                  <input
+                    id="adm-dc-invite"
+                    type="url"
+                    value={discordDraft.inviteUrl}
+                    onChange={(e) =>
+                      setDiscordDraft((p) => ({ ...p, inviteUrl: e.target.value }))
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2.5 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="adm-dc-channel" className="mb-1 block text-[11px] font-medium text-[#F0E6D2]">
+                    Channel Label
+                  </label>
+                  <input
+                    id="adm-dc-channel"
+                    type="text"
+                    value={discordDraft.channelName}
+                    onChange={(e) =>
+                      setDiscordDraft((p) => ({ ...p, channelName: e.target.value }))
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2.5 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="adm-dc-guild" className="mb-1 block text-[11px] font-medium text-[#F0E6D2]">
+                    Discord Guild ID
+                  </label>
+                  <input
+                    id="adm-dc-guild"
+                    type="text"
+                    value={discordDraft.guildId}
+                    onChange={(e) =>
+                      setDiscordDraft((p) => ({ ...p, guildId: e.target.value }))
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2.5 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="adm-dc-hook" className="mb-1 block text-[11px] font-medium text-[#F0E6D2]">
+                    Webhook URL (Server-Side)
+                  </label>
+                  <input
+                    id="adm-dc-hook"
+                    type="url"
+                    placeholder="https://discord.com/api/webhooks/..."
+                    value={discordDraft.webhookUrl}
+                    onChange={(e) =>
+                      setDiscordDraft((p) => ({ ...p, webhookUrl: e.target.value }))
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2.5 py-1.5 font-mono text-xs text-[#F0E6D2] placeholder:text-[#6B7280]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-4 text-xs text-[#F0E6D2]">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={discordDraft.bridgeChatToDiscord}
+                    onChange={(e) =>
+                      setDiscordDraft((p) => ({ ...p, bridgeChatToDiscord: e.target.checked }))
+                    }
+                    className="h-4 w-4 accent-[#8EA1E1]"
+                  />
+                  Bridge 30-Message Chat to Discord
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={discordDraft.richPresenceEnabled}
+                    onChange={(e) =>
+                      setDiscordDraft((p) => ({ ...p, richPresenceEnabled: e.target.checked }))
+                    }
+                    className="h-4 w-4 accent-[#8EA1E1]"
+                  />
+                  Discord Rich Presence
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={savingDiscord}
+                  className="inline-flex items-center gap-1.5 rounded-sm bg-[#5865F2] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#4752C4] disabled:opacity-60"
+                >
+                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                  {savingDiscord ? 'Saving...' : 'Save Discord Settings'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTestDiscordWebhook}
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-[#4E5D94] bg-[#1B223B] px-3 py-2 text-xs font-medium text-[#C7D2FE] hover:border-[#8EA1E1]"
+                >
+                  Test Webhook
+                </button>
+              </div>
+            </form>
+
+            <form
+              onSubmit={handleRelayDiscordInbound}
+              className="flex items-center gap-2 border-t border-[#1E2837] pt-3"
+            >
+              <input
+                type="text"
+                value={inboundAuthor}
+                onChange={(e) => setInboundAuthor(e.target.value)}
+                placeholder="Discord User"
+                aria-label="Discord Inbound Author"
+                className="w-28 rounded-sm border border-[#1E2837] bg-[#010A13] px-2.5 py-1.5 text-xs text-[#F0E6D2]"
+              />
+              <input
+                type="text"
+                value={inboundText}
+                onChange={(e) => setInboundText(e.target.value)}
+                placeholder="Relay Discord message into Game Chat..."
+                aria-label="Discord Inbound Message"
+                className="min-w-0 flex-1 rounded-sm border border-[#1E2837] bg-[#010A13] px-2.5 py-1.5 text-xs text-[#F0E6D2]"
+              />
+              <button
+                type="submit"
+                className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-[#4E5D94] px-2.5 py-1.5 text-xs font-medium text-[#8EA1E1] hover:bg-[#1B223B]"
+              >
+                <Send className="h-3 w-3" aria-hidden="true" />
+                Relay
               </button>
             </form>
           </section>

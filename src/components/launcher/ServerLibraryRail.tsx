@@ -1,11 +1,9 @@
 import React from 'react';
 import { ExternalLink, Layers } from 'lucide-react';
 import classEmblemImg from '../../assets/images/mu_class_emblem_1794593915292.jpg';
-import { diffClientManifest } from '../../lib/crc32';
 import { GRAPHICS_PRESET_LABELS, type RootConfigIni } from '../../lib/rootConfigIni';
 import type {
   ClientInstallRecord,
-  LocalFileMap,
   ServerProfile,
   ServerRealm,
 } from '../../lib/types';
@@ -14,7 +12,6 @@ interface ServerLibraryRailProps {
   servers: ServerProfile[];
   activeServer: ServerProfile;
   installs: Record<string, ClientInstallRecord>;
-  filesByServer: Record<string, LocalFileMap>;
   accountId: string;
   rootConfig: RootConfigIni;
   realms: ServerRealm[];
@@ -27,7 +24,6 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
   servers,
   activeServer,
   installs,
-  filesByServer,
   accountId,
   rootConfig,
   realms,
@@ -73,8 +69,6 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
             const selected = serverItem.id === activeServer.id;
             const rec = installs[serverItem.id];
             const isInstalled = rec?.installed ?? serverItem.installedByDefault;
-            const srvLocal = filesByServer[serverItem.id] ?? {};
-            const srvDiff = diffClientManifest(serverItem.patches, srvLocal);
 
             return (
               <button
@@ -110,18 +104,18 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
                     </span>
                     <span
                       className={`font-mono text-[10px] whitespace-nowrap ${
-                        !isInstalled
-                          ? 'text-[#0AC8B9]'
-                          : !srvDiff.isUpToDate
-                            ? 'text-amber-400'
+                        serverItem.config.maintenanceMode
+                          ? 'text-red-400'
+                          : !isInstalled
+                            ? 'text-[#0AC8B9]'
                             : 'text-emerald-400'
                       }`}
                     >
-                      {!isInstalled
-                        ? serverItem.fullClientZip.displayArchiveSize
-                        : !srvDiff.isUpToDate
-                          ? `Upd ${srvDiff.pendingDownloads.length}`
-                          : `v${serverItem.config.clientVersion}`}
+                      {serverItem.config.maintenanceMode
+                        ? 'Maint'
+                        : !isInstalled
+                          ? serverItem.fullClientZip.displayArchiveSize
+                          : 'Ready'}
                     </span>
                   </div>
                   <div className="truncate text-[10px] text-[#A09B8C]">
@@ -175,7 +169,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
           href={discordUrl}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 text-[#A09B8C] hover:text-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="inline-flex items-center gap-1 text-[#8EA1E1] hover:text-[#C7D2FE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
         >
           Discord <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
         </a>

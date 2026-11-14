@@ -1,34 +1,35 @@
 import React from 'react';
-import { Archive, ChevronRight, Shield, Swords } from 'lucide-react';
+import { Archive, ChevronRight, MessageSquare, Shield, Swords } from 'lucide-react';
 import classEmblemImg from '../../assets/images/mu_class_emblem_1794593915292.jpg';
 import siegeBannerImg from '../../assets/images/mu_siege_banner_1794593915627.jpg';
-import { GRAPHICS_PRESET_LABELS, type RootConfigIni } from '../../lib/rootConfigIni';
-import type { ServerProfile } from '../../lib/types';
+import type { ChatMessage, ServerProfile } from '../../lib/types';
 
 interface HomeShowcasePanelProps {
   server: ServerProfile;
   isInstalled: boolean;
-  pendingCount: number;
+  isInstallingZip: boolean;
   castleSiegeTimer: string;
-  rootConfig: RootConfigIni;
+  latestChatMessage?: ChatMessage;
   heroFailed: boolean;
   onHeroError: () => void;
   onReadMore: () => void;
   onOpenEvents: () => void;
-  onOpenUpdates: () => void;
+  onOpenChat: () => void;
+  onInstallZip: () => void;
 }
 
 export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
   server,
   isInstalled,
-  pendingCount,
+  isInstallingZip,
   castleSiegeTimer,
-  rootConfig,
+  latestChatMessage,
   heroFailed,
   onHeroError,
   onReadMore,
   onOpenEvents,
-  onOpenUpdates,
+  onOpenChat,
+  onInstallZip,
 }) => {
   const headlineParts = server.config.serverName.toUpperCase();
   const topNews = server.news[0];
@@ -69,7 +70,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
 
         <div className="relative z-10 flex flex-col items-start gap-2.5 p-4">
           <div className="text-[10px] font-semibold tracking-[0.18em] uppercase text-[#C8AA6E]">
-            {server.config.seasonLabel} · v{server.config.clientVersion}
+            {server.config.seasonLabel}
           </div>
           <h1 className="font-display text-xl leading-tight font-bold tracking-wide text-[#F0E6D2] drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] sm:text-2xl">
             {headlineParts}
@@ -91,11 +92,14 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
             {!isInstalled && (
               <button
                 type="button"
-                onClick={onOpenUpdates}
-                className="inline-flex items-center gap-1 border border-[#0AC8B9] bg-[#033A47]/85 px-3 py-1.5 font-display text-[11px] font-bold tracking-wider uppercase text-[#0AC8B9] transition-colors hover:bg-[#0AC8B9] hover:text-[#010A13] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F0E6D2]"
+                disabled={isInstallingZip}
+                onClick={onInstallZip}
+                className="inline-flex items-center gap-1 border border-[#0AC8B9] bg-[#033A47]/85 px-3 py-1.5 font-display text-[11px] font-bold tracking-wider uppercase text-[#0AC8B9] transition-colors hover:bg-[#0AC8B9] hover:text-[#010A13] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F0E6D2]"
               >
                 <Archive className="h-3 w-3" aria-hidden="true" />
-                Install .zip ({server.fullClientZip.displayArchiveSize})
+                {isInstallingZip
+                  ? 'Installing...'
+                  : `Install .zip (${server.fullClientZip.displayArchiveSize})`}
               </button>
             )}
           </div>
@@ -159,11 +163,11 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
           </div>
         </button>
 
-        {/* Card 3: Client Package / config.ini */}
+        {/* Card 3: Game Chat & Discord Live Channel */}
         <button
           type="button"
-          onClick={onOpenUpdates}
-          className="group relative flex flex-col justify-end overflow-hidden rounded-sm border border-[#785A28]/80 bg-[#091428] p-3 text-left transition-colors hover:border-[#0AC8B9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          onClick={onOpenChat}
+          className="group relative flex flex-col justify-end overflow-hidden rounded-sm border border-[#785A28]/80 bg-[#091428] p-3 text-left transition-colors hover:border-[#8EA1E1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
         >
           <img
             src={server.heroImageUrl}
@@ -176,15 +180,16 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
             className="absolute inset-0 bg-gradient-to-r from-[#010A13]/95 via-[#010A13]/75 to-transparent"
           />
           <div className="relative z-10">
-            <div className="truncate font-mono text-[10px] font-bold text-[#0AC8B9]">
-              {!isInstalled
-                ? `Zip Ready · ${server.fullClientZip.packageName}`
-                : pendingCount > 0
-                  ? `${pendingCount} Delta Update(s) Ready`
-                  : `${GRAPHICS_PRESET_LABELS[rootConfig.graphics.GraphicsPreset].split(' ')[0]} · ${rootConfig.graphics.NewEngine === 1 ? 'NewEngine' : 'Legacy'}`}
+            <div className="inline-flex items-center gap-1 font-mono text-[10px] font-bold text-[#8EA1E1]">
+              <MessageSquare className="h-3 w-3" aria-hidden="true" />
+              <span className="truncate max-w-[180px]">
+                {latestChatMessage
+                  ? `${latestChatMessage.author}: ${latestChatMessage.text}`
+                  : `${server.discord.channelName} · Live Chat`}
+              </span>
             </div>
             <div className="mt-0.5 font-display text-xs font-bold tracking-wide uppercase text-[#F0E6D2]">
-              {!isInstalled ? 'Download .zip Client' : 'Client Files & AutoUpdate'}
+              Game Chat &amp; Discord
             </div>
           </div>
         </button>

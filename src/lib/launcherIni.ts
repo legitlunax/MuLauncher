@@ -4,17 +4,23 @@ export interface ParsedLauncherIni {
   webServerHost: string;
   webServerPort: number;
   protocol: 'http' | 'https';
+  basePath: string;
+  webServerMode: 'node' | 'xampp';
   manifestPath: string;
   patchListPath: string;
   handshakePath: string;
   updatePath: string;
   clientZipPath: string;
+  chatPath: string;
   assetsDir: string;
   versionFile: string;
   cacheDir: string;
   clientVersion: string;
   minLauncherVersion: string;
   serverCount: number;
+  discordInviteUrl: string;
+  discordChannel: string;
+  discordRichPresence: boolean;
 }
 
 export function normalizeAssetsDir(dir: string): string {
@@ -22,23 +28,42 @@ export function normalizeAssetsDir(dir: string): string {
   return cleaned || 'Data/launcher';
 }
 
+export function normalizeBasePath(basePath?: string): string {
+  const cleaned = (basePath ?? '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  return cleaned ? `/${cleaned}` : '';
+}
+
 export function resolveWebServerOrigin(
-  config: Pick<ServerConfig, 'launcherWebHost' | 'launcherWebPort' | 'launcherWebProtocol'>,
+  config: Pick<
+    ServerConfig,
+    'launcherWebHost' | 'launcherWebPort' | 'launcherWebProtocol' | 'launcherWebBasePath'
+  >,
   fallbackOrigin: string
-): { protocol: 'http' | 'https'; host: string; port: number; origin: string } {
+): { protocol: 'http' | 'https'; host: string; port: number; basePath: string; origin: string; baseUrl: string } {
+  const basePath = normalizeBasePath(config.launcherWebBasePath);
   const hostInput = (config.launcherWebHost ?? '').trim();
+
   if (!hostInput) {
     try {
       const url = new URL(fallbackOrigin);
       const protocol = url.protocol === 'https:' ? 'https' : 'http';
       const port = url.port ? parseInt(url.port, 10) : protocol === 'https' ? 443 : 80;
-      return { protocol, host: url.hostname, port, origin: url.origin };
+      return {
+        protocol,
+        host: url.hostname,
+        port,
+        basePath,
+        origin: url.origin,
+        baseUrl: `${url.origin}${basePath}`,
+      };
     } catch {
       return {
         protocol: 'http',
         host: '127.0.0.1',
         port: 3000,
+        basePath,
         origin: 'http://127.0.0.1:3000',
+        baseUrl: `http://127.0.0.1:3000${basePath}`,
       };
     }
   }
@@ -48,13 +73,20 @@ export function resolveWebServerOrigin(
   const omitPort =
     (protocol === 'https' && port === 443) || (protocol === 'http' && port === 80);
   const origin = `${protocol}://${hostInput}${omitPort ? '' : `:${port}`}`;
-  return { protocol, host: hostInput, port, origin };
+  return {
+    protocol,
+    host: hostInput,
+    port,
+    basePath,
+    origin,
+    baseUrl: `${origin}${basePath}`,
+  };
 }
 
-export function resolveClientZipUrl(server: ServerProfile, origin: string): string {
+export function resolveClientZipUrl(server: ServerProfile, originOrBaseUrl: string): string {
   const custom = server.fullClientZip.archiveUrl.trim();
   if (custom) return custom;
-  return `${origin.replace(/\/+$/, '')}/api/servers/${server.id}/client-package.zip`;
+  return `${originOrBaseUrl.replace(/\/+$/, '')}/api/servers/${server.id}/client-package.zip`;
 }
 
 export function generateLauncherIni(
@@ -71,14 +103,16 @@ export function generateLauncherIni(
 
   const resolved = resolveWebServerOrigin(primary.config, fallbackOrigin);
   const assetsDirWin = normalizeAssetsDir(primary.config.launcherAssetsDir).replace(/\//g, '\\');
+  const bp = resolved.basePath;
+  const wsMode = primary.config.webServerMode === 'xampp' ? 'xampp' : 'node';
 
   const serverKeys = servers.map((srv, idx) => `Server${idx}=${srv.id}`).join('\n');
   const serverSections = servers
     .map((srv) => {
       const srvResolved = resolveWebServerOrigin(srv.config, fallbackOrigin);
       const updateUrl =
-        srv.config.updateBaseUrl.trim() || `${srvResolved.origin}/api/servers/${srv.id}/updates`;
-      const zipUrl = resolveClientZipUrl(srv, srvResolved.origin);
+        srv.config.updateBaseUrl.trim() || `${srvResolved.baseUrl}/api/servers/${srv.id}/updates`;
+      const zipUrl = resolveClientZipUrl(srv, srvResolved.baseUrl);
       return `[Server.${srv.id}]
 Name=${srv.config.serverName}
 ShortCode=${srv.shortCode}
@@ -86,34 +120,40 @@ Season=${srv.config.seasonLabel}
 InstallDir=${srv.defaultInstallDir}
 ClientZipUrl=${zipUrl}
 ClientZipName=${srv.fullClientZip.packageName}
-ManifestUrl=${srvResolved.origin}/api/servers/${srv.id}/manifest
-PatchListUrl=${srvResolved.origin}/api/servers/${srv.id}/patchlist.txt
-HandshakeUrl=${srvResolved.origin}/api/servers/${srv.id}/launch-handshake
+ManifestUrl=${srvResolved.baseUrl}/api/servers/${srv.id}/manifest
+PatchListUrl=${srvResolved.baseUrl}/api/servers/${srv.id}/patchlist.txt
+HandshakeUrl=${srvResolved.baseUrl}/api/servers/${srv.id}/launch-handshake
+ChatUrl=${srvResolved.baseUrl}/api/servers/${srv.id}/chat
 UpdateBaseUrl=${updateUrl}
 Executable=${srv.mainExe.executableName}
 ConnectServerHost=${srv.config.connectServerHost}
 ConnectServerPort=${srv.config.connectServerPort}
 CliTemplate=${srv.mainExe.cliTemplate}
 MutexName=${srv.mainExe.mutexName}
-ClientVersion=${srv.config.clientVersion}`;
+ClientVersion=${srv.config.clientVersion}
+DiscordInvite=${srv.discord?.inviteUrl || srv.config.discordUrl}`;
     })
     .join('\n\n');
 
   return `; ============================================================================
 ; ${networkName} — Multi-Server Client Launcher Configuration
 ; Location: %root%\\${assetsDirWin}\\launcher.ini
+; Supports both Node.js Express and XAMPP Apache/PHP (htdocs subfolder)
 ; ============================================================================
 
 [WebServer]
-; IP address or domain hosting the AutoUpdate & .zip Client WebServer
+; IP address or domain hosting the AutoUpdate, Chat & .zip Client WebServer
 Host=${resolved.host}
 Port=${resolved.port}
 Protocol=${resolved.protocol}
-ManifestPath=/api/servers/${primary.id}/manifest
-PatchListPath=/api/servers/${primary.id}/patchlist.txt
-HandshakePath=/api/servers/${primary.id}/launch-handshake
-UpdateBasePath=/api/servers/${primary.id}/updates
-ClientZipPath=/api/servers/${primary.id}/client-package.zip
+BasePath=${bp}
+Engine=${wsMode}
+ManifestPath=${bp}/api/servers/${primary.id}/manifest
+PatchListPath=${bp}/api/servers/${primary.id}/patchlist.txt
+HandshakePath=${bp}/api/servers/${primary.id}/launch-handshake
+UpdateBasePath=${bp}/api/servers/${primary.id}/updates
+ClientZipPath=${bp}/api/servers/${primary.id}/client-package.zip
+ChatPath=${bp}/api/servers/${primary.id}/chat
 
 [Launcher]
 ; All client-side launcher assets, ini, cache, and version state live inside %root%\\${assetsDirWin}
@@ -127,6 +167,13 @@ HeroImage=${assetsDirWin}\\assets\\${primary.heroAssetName}
 CrestImage=${assetsDirWin}\\assets\\crest.jpg
 SiegeImage=${assetsDirWin}\\assets\\siege.jpg
 MinLauncherVersion=${primary.config.minLauncherVersion}
+
+[Discord]
+Enabled=${primary.discord?.enabled ? 1 : 0}
+InviteUrl=${primary.discord?.inviteUrl || primary.config.discordUrl}
+GuildId=${primary.discord?.guildId || ''}
+Channel=${primary.discord?.channelName || '#global-chat'}
+RichPresence=${primary.discord?.richPresenceEnabled ? 1 : 0}
 
 [AutoUpdate]
 ClientVersion=${primary.config.clientVersion}
@@ -181,6 +228,7 @@ export function parseLauncherIni(iniText: string): ParsedLauncherIni {
 
   const ws = map.WebServer ?? {};
   const launcher = map.Launcher ?? {};
+  const discord = map.Discord ?? {};
   const auto = map.AutoUpdate ?? {};
   const serverList = map.ServerList ?? {};
 
@@ -191,17 +239,23 @@ export function parseLauncherIni(iniText: string): ParsedLauncherIni {
     webServerHost: ws.Host ?? '',
     webServerPort: port,
     protocol,
+    basePath: normalizeBasePath(ws.BasePath),
+    webServerMode: ws.Engine?.toLowerCase() === 'xampp' ? 'xampp' : 'node',
     manifestPath: ws.ManifestPath || '/api/manifest',
     patchListPath: ws.PatchListPath || '/api/patchlist.txt',
     handshakePath: ws.HandshakePath || '/api/launch-handshake',
     updatePath: ws.UpdateBasePath || '/api/updates',
     clientZipPath: ws.ClientZipPath || '/api/servers/srv-seasonx/client-package.zip',
+    chatPath: ws.ChatPath || '/api/servers/srv-seasonx/chat',
     assetsDir: normalizeAssetsDir(launcher.AssetsDir || 'Data/launcher'),
     versionFile: (launcher.VersionFile || 'Data/launcher/version.dat').replace(/\\/g, '/'),
     cacheDir: (launcher.CacheDir || 'Data/launcher/cache').replace(/\\/g, '/'),
     clientVersion: auto.ClientVersion || '1.04.22',
     minLauncherVersion: launcher.MinLauncherVersion || '2.4.0',
     serverCount: parseInt(serverList.Count ?? '1', 10) || 1,
+    discordInviteUrl: discord.InviteUrl || 'https://discord.gg/aethelgardmu',
+    discordChannel: discord.Channel || '#global-chat',
+    discordRichPresence: discord.RichPresence !== '0',
   };
 }
 
