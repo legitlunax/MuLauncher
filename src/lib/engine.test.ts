@@ -18,9 +18,14 @@ import {
   validateChatInput,
 } from './chatEngine';
 import {
+  mapApiPathToPhpQuery,
+  resolveApiUrl,
+} from './apiBase';
+import {
   generateXamppAdminPhp,
   generateXamppApiPhp,
   generateXamppHtaccess,
+  generateXamppIndexPhp,
   generateXamppSetupMd,
 } from './xamppGenerator';
 import {
@@ -361,7 +366,7 @@ test('XAMPP BasePath normalization, launcher.ini [Discord] + subfolder URLs, and
   );
 
   const htaccess = generateXamppHtaccess('/mu-launcher');
-  assert.match(htaccess, /RewriteBase \/mu-launcher\//);
+  assert.match(htaccess, /DirectoryIndex index\.html index\.php/);
   assert.match(htaccess, /api\.php\?route=chat&serverId=\$1/);
   assert.match(htaccess, /api\.php\?route=client_zip&serverId=\$1/);
 
@@ -370,6 +375,11 @@ test('XAMPP BasePath normalization, launcher.ini [Discord] + subfolder URLs, and
   assert.match(apiPhp, /ZipArchive/);
   assert.match(apiPhp, /crc32b/);
   assert.match(apiPhp, /post_discord_webhook/);
+  assert.equal(apiPhp.includes('str_ends_with'), false);
+
+  const indexPhp = generateXamppIndexPhp(state);
+  assert.match(indexPhp, /dist\/index\.html/);
+  assert.match(indexPhp, /admin\.php/);
 
   const adminPhp = generateXamppAdminPhp(state);
   assert.match(adminPhp, /XAMPP Control Panel/);
@@ -377,6 +387,18 @@ test('XAMPP BasePath normalization, launcher.ini [Discord] + subfolder URLs, and
 
   const setupMd = generateXamppSetupMd(state, '/mu-launcher');
   assert.match(setupMd, /C:\\xampp\\htdocs\\mu-launcher\\/);
+
+  // Relative API URL resolution + mod_rewrite bypass PHP mapping
+  assert.equal(resolveApiUrl('/api/state'), 'api/state');
+  assert.equal(mapApiPathToPhpQuery('/api/state'), 'api.php?route=state');
+  assert.equal(
+    mapApiPathToPhpQuery('/api/servers/srv-99b/chat'),
+    'api.php?route=chat&serverId=srv-99b'
+  );
+  assert.equal(
+    mapApiPathToPhpQuery('/api/servers/srv-seasonx/updates/Data/Local/Item.bmd'),
+    'api.php?route=update_file&serverId=srv-seasonx&file=Data%2FLocal%2FItem.bmd'
+  );
 });
 
 test('Launcher.exe C# source replaces Update Log tab with 30-message Chat + Discord + XAMPP BasePath', () => {

@@ -2,6 +2,7 @@ import React from 'react';
 import { Archive, ChevronRight, MessageSquare, Shield, Swords } from 'lucide-react';
 import classEmblemImg from '../../assets/images/mu_class_emblem_1794593915292.jpg';
 import siegeBannerImg from '../../assets/images/mu_siege_banner_1794593915627.jpg';
+import { resolveServerHeroImage } from '../../lib/bundledAssets';
 import type { ChatMessage, ServerProfile } from '../../lib/types';
 
 interface HomeShowcasePanelProps {
@@ -33,6 +34,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
 }) => {
   const headlineParts = server.config.serverName.toUpperCase();
   const topNews = server.news[0];
+  const heroSrc = resolveServerHeroImage(server);
 
   return (
     <div
@@ -45,7 +47,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
       <div className="relative flex min-h-[240px] flex-col justify-end overflow-hidden rounded-sm border border-[#785A28] bg-[#040B16] shadow-inner sm:col-span-7 md:min-h-0">
         {!heroFailed ? (
           <img
-            src={server.heroImageUrl}
+            src={heroSrc}
             alt={`${server.config.serverName} Key Artwork`}
             referrerPolicy="no-referrer"
             onError={onHeroError}
@@ -170,7 +172,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
           className="group relative flex flex-col justify-end overflow-hidden rounded-sm border border-[#785A28]/80 bg-[#091428] p-3 text-left transition-colors hover:border-[#8EA1E1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
         >
           <img
-            src={server.heroImageUrl}
+            src={heroSrc}
             alt=""
             aria-hidden="true"
             className="absolute inset-0 h-full w-full object-cover opacity-40 transition-transform duration-300 group-hover:scale-105"

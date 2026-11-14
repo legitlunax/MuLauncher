@@ -1,6 +1,7 @@
 import React from 'react';
 import { ExternalLink, Layers } from 'lucide-react';
 import classEmblemImg from '../../assets/images/mu_class_emblem_1794593915292.jpg';
+import { resolveServerHeroImage } from '../../lib/bundledAssets';
 import { GRAPHICS_PRESET_LABELS, type RootConfigIni } from '../../lib/rootConfigIni';
 import type {
   ClientInstallRecord,
@@ -91,7 +92,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
                 )}
                 <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-[#785A28]">
                   <img
-                    src={serverItem.heroImageUrl}
+                    src={resolveServerHeroImage(serverItem)}
                     alt=""
                     aria-hidden="true"
                     className="h-full w-full object-cover"

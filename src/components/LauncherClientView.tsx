@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { AlertTriangle } from 'lucide-react';
+import { apiFetch } from '../lib/apiBase';
 import { getRecentChatMessages, MAX_CHAT_MESSAGES } from '../lib/chatEngine';
 import { computeCrc32Bytes, diffClientManifest } from '../lib/crc32';
 import { generateLauncherIni } from '../lib/launcherIni';
@@ -147,7 +148,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
 
   const fetchChat = useCallback(async () => {
     try {
-      const res = await fetch(`/api/servers/${srv.id}/chat`);
+      const res = await apiFetch(`/api/servers/${srv.id}/chat`);
       if (!res.ok) return;
       const data = (await res.json()) as {
         messages: ChatMessage[];
@@ -304,7 +305,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     setLaunchResult(null);
 
     try {
-      const res = await fetch(`/api/servers/${targetSrvId}/client-package.zip`);
+      const res = await apiFetch(`/api/servers/${targetSrvId}/client-package.zip`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
       const contentLength = Number(res.headers.get('Content-Length') || '0');
@@ -391,7 +392,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     setProgressPct(10);
 
     try {
-      const res = await fetch(`/api/servers/${srv.id}/manifest`);
+      const res = await apiFetch(`/api/servers/${srv.id}/manifest`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const manifest = (await res.json()) as AutoUpdateManifest;
 
@@ -412,7 +413,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
       for (let i = 0; i < queue.length; i++) {
         const entry = queue[i];
         const cleanPath = entry.relativePath.replace(/^\/+/, '');
-        const fileRes = await fetch(`/api/servers/${srv.id}/updates/${cleanPath}`);
+        const fileRes = await apiFetch(`/api/servers/${srv.id}/updates/${cleanPath}`);
         if (!fileRes.ok) throw new Error(`HTTP ${fileRes.status}`);
         const buf = new Uint8Array(await fileRes.arrayBuffer());
         const verifiedCrc = computeCrc32Bytes(buf);
@@ -448,7 +449,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
         effectiveFiles = synced;
       }
 
-      const res = await fetch(`/api/servers/${srv.id}/launch-handshake`, {
+      const res = await apiFetch(`/api/servers/${srv.id}/launch-handshake`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -477,7 +478,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     setDiscordNotice('');
     setSendingChat(true);
     try {
-      const res = await fetch(`/api/servers/${srv.id}/chat`, {
+      const res = await apiFetch(`/api/servers/${srv.id}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ author, channel, text }),

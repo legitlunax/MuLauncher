@@ -12,6 +12,7 @@ import {
   Server,
   Trash2,
 } from 'lucide-react';
+import { apiDownloadHref, apiFetch } from '../lib/apiBase';
 import { getActiveServer } from '../lib/seedState';
 import type {
   DiscordConfig,
@@ -78,7 +79,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
     setConfigFeedback(null);
     setSavingConfig(true);
     try {
-      const res1 = await fetch(`/api/admin/servers/${srv.id}/config`, {
+      const res1 = await apiFetch(`/api/admin/servers/${srv.id}/config`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(configDraft),
@@ -89,7 +90,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
         return;
       }
 
-      const res2 = await fetch(`/api/admin/servers/${srv.id}/full-client-zip`, {
+      const res2 = await apiFetch(`/api/admin/servers/${srv.id}/full-client-zip`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(zipDraft),
@@ -113,7 +114,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
   const handleAddServer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSrvName.trim()) return;
-    const res = await fetch('/api/admin/servers', {
+    const res = await apiFetch('/api/admin/servers', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -135,7 +136,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
   };
 
   const handleDeleteServer = async (id: string) => {
-    const res = await fetch(`/api/admin/servers/${id}`, { method: 'DELETE' });
+    const res = await apiFetch(`/api/admin/servers/${id}`, { method: 'DELETE' });
     if (res.ok) {
       const next = (await res.json()) as WebServerState;
       onStateChange(next);
@@ -144,7 +145,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
   };
 
   const handleToggleRealm = async (realm: ServerRealm) => {
-    const res = await fetch(`/api/admin/servers/${srv.id}/realms/${realm.id}`, {
+    const res = await apiFetch(`/api/admin/servers/${srv.id}/realms/${realm.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ online: !realm.online }),
@@ -161,7 +162,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
       setNewsError('Both announcement title and summary are required.');
       return;
     }
-    const res = await fetch(`/api/admin/servers/${srv.id}/news`, {
+    const res = await apiFetch(`/api/admin/servers/${srv.id}/news`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -181,7 +182,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
   };
 
   const handleDeleteNews = async (id: string) => {
-    const res = await fetch(`/api/admin/servers/${srv.id}/news/${id}`, { method: 'DELETE' });
+    const res = await apiFetch(`/api/admin/servers/${srv.id}/news/${id}`, { method: 'DELETE' });
     if (res.ok) {
       onStateChange((await res.json()) as WebServerState);
     }
@@ -203,7 +204,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
     setDiscordFeedback(null);
     setSavingDiscord(true);
     try {
-      const res = await fetch(`/api/admin/servers/${srv.id}/discord`, {
+      const res = await apiFetch(`/api/admin/servers/${srv.id}/discord`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(discordDraft),
@@ -230,7 +231,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
 
   const handleTestDiscordWebhook = async () => {
     setDiscordFeedback(null);
-    const res = await fetch(`/api/admin/servers/${srv.id}/discord/test`, { method: 'POST' });
+    const res = await apiFetch(`/api/admin/servers/${srv.id}/discord/test`, { method: 'POST' });
     const data = await res.json();
     if (!res.ok) {
       setDiscordFeedback({ type: 'err', text: data.error || 'Webhook test failed.' });
@@ -243,7 +244,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
   const handleRelayDiscordInbound = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inboundText.trim()) return;
-    const res = await fetch(`/api/servers/${srv.id}/discord/inbound`, {
+    const res = await apiFetch(`/api/servers/${srv.id}/discord/inbound`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -418,7 +419,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                 </h3>
               </div>
               <a
-                href={`/api/servers/${srv.id}/client-package.zip`}
+                href={apiDownloadHref(`/api/servers/${srv.id}/client-package.zip`)}
                 download={zipDraft.packageName}
                 className="text-xs font-medium text-[#0AC8B9] hover:underline"
               >
@@ -484,7 +485,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                   Apply XAMPP Localhost Preset
                 </button>
                 <a
-                  href="/api/export-xampp-package"
+                  href={apiDownloadHref('/api/export-xampp-package')}
                   download
                   className="inline-flex items-center gap-1 text-xs font-medium text-[#0AC8B9] hover:underline"
                 >
@@ -492,7 +493,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                   XAMPP htdocs (.zip)
                 </a>
                 <a
-                  href={`/api/launcher.ini?serverId=${encodeURIComponent(srv.id)}`}
+                  href={apiDownloadHref(`/api/launcher.ini?serverId=${encodeURIComponent(srv.id)}`)}
                   download="launcher.ini"
                   className="text-xs font-medium text-[#C8AA6E] hover:underline"
                 >

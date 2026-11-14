@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Lock, Save, ShieldCheck, Terminal } from 'lucide-react';
+import { apiFetch } from '../lib/apiBase';
 import { buildMainExeCliArgs, validateMainExeConfig } from '../lib/mainExeEngine';
 import { getActiveServer } from '../lib/seedState';
 import type { MainExeRequirements, WebServerState } from '../lib/types';
@@ -55,7 +56,7 @@ export const MainExeConfigView: React.FC<MainExeConfigViewProps> = ({
 
     setSaving(true);
     try {
-      const res = await fetch(`/api/admin/servers/${srv.id}/main-exe`, {
+      const res = await apiFetch(`/api/admin/servers/${srv.id}/main-exe`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(draft),

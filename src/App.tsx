@@ -6,6 +6,7 @@ import { MainExeConfigView } from './components/MainExeConfigView';
 import { PatchManifestAdmin } from './components/PatchManifestAdmin';
 import { ServerAdminView } from './components/ServerAdminView';
 import { type ActiveTab, TopBar } from './components/TopBar';
+import { apiFetch } from './lib/apiBase';
 import { DEFAULT_CLIENT_OPTIONS } from './lib/mainExeEngine';
 import type { RootConfigIni } from './lib/rootConfigIni';
 import { getActiveServer } from './lib/seedState';
@@ -45,7 +46,7 @@ export default function App() {
 
   const fetchState = useCallback(async () => {
     try {
-      const res = await fetch('/api/state');
+      const res = await apiFetch('/api/state');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as WebServerState;
       setState(data);

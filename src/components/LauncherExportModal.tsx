@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Download, FileCode2, Server, X } from 'lucide-react';
+import { apiDownloadHref } from '../lib/apiBase';
 import {
   generateAppManifest,
   generateBuildBat,
@@ -175,7 +176,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <a
-              href={`/api/launcher.ini?serverId=${encodeURIComponent(activeSrv.id)}`}
+              href={apiDownloadHref(`/api/launcher.ini?serverId=${encodeURIComponent(activeSrv.id)}`)}
               download="launcher.ini"
               className="inline-flex items-center gap-1.5 rounded-sm border border-[#1E2837] px-3 py-2 text-xs font-medium text-[#F0E6D2] hover:bg-[#1E2837] transition-colors"
             >
@@ -183,7 +184,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
               launcher.ini
             </a>
             <a
-              href="/api/export-xampp-package"
+              href={apiDownloadHref('/api/export-xampp-package')}
               download
               className="inline-flex items-center gap-1.5 rounded-sm border border-[#0AC8B9] bg-[#033A47] px-4 py-2 text-xs font-semibold text-[#0AC8B9] hover:bg-[#0AC8B9] hover:text-[#010A13] transition-colors"
             >
@@ -191,7 +192,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
               Download XAMPP htdocs (.zip)
             </a>
             <a
-              href="/api/export-launcher-kit"
+              href={apiDownloadHref('/api/export-launcher-kit')}
               download
               className="inline-flex items-center gap-1.5 rounded-sm bg-[#C8AA6E] px-4 py-2 text-xs font-semibold text-[#010A13] hover:bg-[#D9BC82] transition-colors"
             >

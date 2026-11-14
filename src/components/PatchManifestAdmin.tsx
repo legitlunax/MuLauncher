@@ -9,6 +9,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { apiDownloadHref, apiFetch } from '../lib/apiBase';
 import { formatBytes } from '../lib/crc32';
 import { formatPatchListTxt } from '../lib/mainExeEngine';
 import { getActiveServer } from '../lib/seedState';
@@ -85,7 +86,7 @@ export const PatchManifestAdmin: React.FC<PatchManifestAdminProps> = ({
     }
     setSubmitting(true);
     try {
-      const res = await fetch(`/api/admin/servers/${srv.id}/patches`, {
+      const res = await apiFetch(`/api/admin/servers/${srv.id}/patches`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -113,7 +114,7 @@ export const PatchManifestAdmin: React.FC<PatchManifestAdminProps> = ({
   };
 
   const handleDeletePatch = async (patch: PatchEntry) => {
-    const res = await fetch(`/api/admin/servers/${srv.id}/patches/${patch.id}`, {
+    const res = await apiFetch(`/api/admin/servers/${srv.id}/patches/${patch.id}`, {
       method: 'DELETE',
     });
     if (res.ok) {
@@ -123,7 +124,7 @@ export const PatchManifestAdmin: React.FC<PatchManifestAdminProps> = ({
   };
 
   const handleBumpVersion = async () => {
-    const res = await fetch(`/api/admin/servers/${srv.id}/bump-version`, { method: 'POST' });
+    const res = await apiFetch(`/api/admin/servers/${srv.id}/bump-version`, { method: 'POST' });
     if (res.ok) {
       const next = (await res.json()) as WebServerState;
       onStateChange(next);
@@ -227,7 +228,7 @@ export const PatchManifestAdmin: React.FC<PatchManifestAdminProps> = ({
               GET /api/servers/{srv.id}/patchlist.txt
             </span>
             <a
-              href={`/api/servers/${srv.id}/patchlist.txt`}
+              href={apiDownloadHref(`/api/servers/${srv.id}/patchlist.txt`)}
               download="PatchList.txt"
               className="inline-flex items-center gap-1.5 text-xs text-[#F0E6D2] hover:underline"
             >
@@ -343,7 +344,7 @@ export const PatchManifestAdmin: React.FC<PatchManifestAdminProps> = ({
                   <td className="px-4 py-2.5 text-right">
                     <div className="inline-flex items-center gap-1.5">
                       <a
-                        href={`/api/servers/${srv.id}/updates/${patch.relativePath.replace(/^\/+/, '')}`}
+                        href={apiDownloadHref(`/api/servers/${srv.id}/updates/${patch.relativePath.replace(/^\/+/, '')}`)}
                         download
                         aria-label={`Download ${patch.relativePath}`}
                         className="rounded p-1.5 text-[#A09B8C] hover:bg-[#1E2837] hover:text-white transition-colors"

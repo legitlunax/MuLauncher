@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import JSZip from 'jszip';
-import { createServer as createViteServer } from 'vite';
+import { build as viteBuild, createServer as createViteServer } from 'vite';
 import {
   appendChatMessage,
   buildDiscordWebhookPayload,
@@ -45,6 +45,7 @@ import {
   generateXamppAdminPhp,
   generateXamppApiPhp,
   generateXamppHtaccess,
+  generateXamppIndexPhp,
   generateXamppSetupMd,
 } from './src/lib/xamppGenerator';
 import type {
@@ -1135,6 +1136,31 @@ async function startServer() {
     const basePath = primary.config.launcherWebBasePath || '/mu-launcher';
     const zip = new JSZip();
 
+    // Ensure compiled SPA (base: './') is ready to embed so http://localhost/<folder>/ loads immediately
+    const distDir = path.resolve(process.cwd(), 'dist');
+    const distIndex = path.join(distDir, 'index.html');
+    if (!fs.existsSync(distIndex)) {
+      await viteBuild({ logLevel: 'silent' });
+    }
+
+    if (fs.existsSync(distDir)) {
+      const addDistRecursive = (dir: string, relBase: string) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
+          if (entry.isDirectory()) {
+            // Skip uploaded preview reference attachments under assets/aistudio if copied from public/
+            if (rel === 'assets/aistudio') continue;
+            addDistRecursive(full, rel);
+          } else {
+            zip.file(rel, fs.readFileSync(full));
+          }
+        }
+      };
+      addDistRecursive(distDir, '');
+    }
+
+    zip.file('index.php', generateXamppIndexPhp(state));
     zip.file('.htaccess', generateXamppHtaccess(basePath));
     zip.file('api.php', generateXamppApiPhp(state));
     zip.file('admin.php', generateXamppAdminPhp(state));

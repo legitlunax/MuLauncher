@@ -4,17 +4,18 @@ import type { ServerProfile, WebServerState } from './types';
 
 export function generateXamppHtaccess(basePath?: string): string {
   const bp = normalizeBasePath(basePath);
-  const rewriteBase = bp ? `${bp}/` : '/';
+  const exampleSubdir = bp ? bp.replace(/\//g, '\\\\') : '\\mu-launcher';
 
   return `# ============================================================================
 # MuOnline Hextech Launcher — XAMPP Apache (.htaccess)
-# Place inside C:\\xampp\\htdocs${bp ? bp.replace(/\//g, '\\\\') : '\\mu-launcher'}\\
-# Requires Apache mod_rewrite & mod_headers (enabled by default in XAMPP)
+# Place inside C:\\xampp\\htdocs${exampleSubdir}\\
+# Works in ANY subfolder automatically (no hardcoded RewriteBase needed)
 # ============================================================================
 
 Options -Indexes
+DirectoryIndex index.html index.php
 RewriteEngine On
-RewriteBase ${rewriteBase}
+# RewriteBase ${bp ? `${bp}/` : '/'}
 
 # CORS headers for web preview + launcher clients
 <IfModule mod_headers.c>
@@ -32,13 +33,14 @@ AddType application/octet-stream .bmd .dll .exe .att .ogg
 RewriteCond %{REQUEST_METHOD} OPTIONS
 RewriteRule ^(.*)$ api.php [QSA,L]
 
-# Map REST /api/* routes seamlessly to api.php
+# Map REST api/* routes seamlessly to api.php (relative to current folder)
 RewriteRule ^api/state$ api.php?route=state [QSA,L]
 RewriteRule ^api/launcher\\.ini$ api.php?route=launcher_ini [QSA,L]
 RewriteRule ^api/config\\.ini$ api.php?route=config_ini [QSA,L]
 RewriteRule ^api/manifest$ api.php?route=manifest [QSA,L]
 RewriteRule ^api/patchlist\\.txt$ api.php?route=patchlist [QSA,L]
 RewriteRule ^api/launch-handshake$ api.php?route=handshake [QSA,L]
+RewriteRule ^api/export-xampp-package$ api.php?route=export_xampp_package [QSA,L]
 
 RewriteRule ^api/servers/([^/]+)/manifest$ api.php?route=manifest&serverId=$1 [QSA,L]
 RewriteRule ^api/servers/([^/]+)/patchlist\\.txt$ api.php?route=patchlist&serverId=$1 [QSA,L]
@@ -51,9 +53,20 @@ RewriteRule ^api/servers/([^/]+)/discord/widget$ api.php?route=discord_widget&se
 RewriteRule ^api/servers/([^/]+)/updates/(.*)$ api.php?route=update_file&serverId=$1&file=$2 [QSA,L]
 
 # Admin routes
+RewriteRule ^api/admin/active-server$ api.php?route=admin_active_server [QSA,L]
+RewriteRule ^api/admin/servers$ api.php?route=admin_servers [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)$ api.php?route=admin_delete_server&serverId=$1 [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)/config$ api.php?route=admin_config&serverId=$1 [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)/full-client-zip$ api.php?route=admin_full_client_zip&serverId=$1 [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)/main-exe$ api.php?route=admin_main_exe&serverId=$1 [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)/patches$ api.php?route=admin_patches&serverId=$1 [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)/patches/([^/]+)$ api.php?route=admin_patch_item&serverId=$1&itemId=$2 [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)/bump-version$ api.php?route=admin_bump_version&serverId=$1 [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)/realms/([^/]+)$ api.php?route=admin_realm_item&serverId=$1&itemId=$2 [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)/news$ api.php?route=admin_news&serverId=$1 [QSA,L]
+RewriteRule ^api/admin/servers/([^/]+)/news/([^/]+)$ api.php?route=admin_news_item&serverId=$1&itemId=$2 [QSA,L]
 RewriteRule ^api/admin/servers/([^/]+)/discord/test$ api.php?route=admin_discord_test&serverId=$1 [QSA,L]
 RewriteRule ^api/admin/servers/([^/]+)/discord$ api.php?route=admin_discord&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/config$ api.php?route=admin_config&serverId=$1 [QSA,L]
 RewriteRule ^api/admin/servers/([^/]+)/scan-updates$ api.php?route=admin_scan&serverId=$1 [QSA,L]
 `;
 }
@@ -164,8 +177,16 @@ function post_discord_webhook(string $webhookUrl, array $payload): array {
     return ['ok' => $res !== false, 'error' => $res === false ? 'HTTP stream request failed.' : ''];
 }
 
+function ends_with_ci(string $haystack, string $needle): bool {
+    $len = strlen($needle);
+    if ($len === 0) return true;
+    return strtolower(substr($haystack, -$len)) === strtolower($needle);
+}
+
 function recent_chat(array $messages): array {
-    usort($messages, fn($a, $b) => strtotime($a['timestamp'] ?? '0') <=> strtotime($b['timestamp'] ?? '0'));
+    usort($messages, function ($a, $b) {
+        return strtotime($a['timestamp'] ?? '0') <=> strtotime($b['timestamp'] ?? '0');
+    });
     return array_slice($messages, -MAX_CHAT_MESSAGES);
 }
 
@@ -448,23 +469,221 @@ switch ($route) {
 
     case 'handshake':
         if (!$srv) json_out(['error' => 'Server not found.'], 404);
-        if (!empty($srv['config']['maintenanceMode'])) {
-            json_out(['allowed' => false, 'reason' => $srv['config']['maintenanceMessage']], 403);
-        }
-        $token = 'MU-' . strtoupper(bin2hex(random_bytes(6)));
+        $maint = !empty($srv['config']['maintenanceMode']);
+        $token = $maint ? '' : ('MU-' . strtoupper(bin2hex(random_bytes(6))));
         $args = str_replace(
             ['{HOST}', '{PORT}', '{TOKEN}'],
             [$srv['config']['connectServerHost'], (string)$srv['config']['connectServerPort'], $token],
             $srv['mainExe']['cliTemplate'] ?? 'connect /u{HOST} /p{PORT} /t{TOKEN}'
         );
+        $clientDir = (string)($body['clientDirectory'] ?? $srv['defaultInstallDir'] ?? 'C:\\\\Games\\\\AethelgardMU');
+        $exeName = (string)($srv['mainExe']['executableName'] ?? 'main.exe');
+        $rootCfg = $body['rootConfigIni'] ?? $srv['rootConfigIni'] ?? [];
+        $g = $rootCfg['graphics'] ?? [];
+        $presetMap = [0 => 'Low', 1 => 'Medium', 2 => 'High', 3 => 'Ultra'];
+        $presetIdx = (int)($g['GraphicsPreset'] ?? 2);
         json_out([
-            'allowed' => true,
+            'allowed' => !$maint,
             'serverId' => $srv['id'],
             'serverName' => $srv['config']['serverName'],
+            'reason' => $maint ? ($srv['config']['maintenanceMessage'] ?? 'Server maintenance active.') : null,
             'launchToken' => $token,
-            'commandLine' => ($srv['mainExe']['executableName'] ?? 'main.exe') . ' ' . $args,
+            'commandLine' => $exeName . ' ' . $args,
+            'executablePath' => rtrim($clientDir, '\\\\/') . '\\\\' . $exeName,
+            'workingDirectory' => $clientDir,
+            'mutexName' => (string)($srv['mainExe']['mutexName'] ?? 'WZ_MU_CLIENT'),
+            'uacElevation' => !empty($srv['mainExe']['requireAdmin']) ? 'requireAdministrator' : 'asInvoker',
+            'registryWrites' => [],
+            'rootConfigSummary' => [
+                'path' => rtrim($clientDir, '\\\\/') . '\\\\config.ini',
+                'presetLabel' => $presetMap[$presetIdx] ?? 'High',
+                'fpsTarget' => (int)($g['FpsTarget'] ?? 60),
+                'newEngine' => ((int)($g['NewEngine'] ?? 1)) === 1,
+                'borderless' => ((int)($g['Borderless'] ?? 0)) === 1,
+                'languageCode' => (string)($rootCfg['languageCode'] ?? 'Eng'),
+            ],
+            'checks' => [
+                [
+                    'id' => 'maintenance',
+                    'label' => 'Server Availability Gate',
+                    'passed' => !$maint,
+                    'detail' => $maint ? ($srv['config']['maintenanceMessage'] ?? 'Maintenance') : 'Online and accepting connections.',
+                ],
+                [
+                    'id' => 'xampp-api',
+                    'label' => 'XAMPP Apache/PHP Token Authority',
+                    'passed' => true,
+                    'detail' => $maint ? 'Blocked' : "Session token {$token} issued via PHP.",
+                ],
+            ],
             'issuedAt' => gmdate('c'),
-        ]);
+        ], $maint ? 403 : 200);
+        break;
+
+    case 'admin_config':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                $item['config'] = array_merge($item['config'], $body);
+                break;
+            }
+        }
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_full_client_zip':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                if (isset($body['defaultInstallDir'])) {
+                    $item['defaultInstallDir'] = (string)$body['defaultInstallDir'];
+                    unset($body['defaultInstallDir']);
+                }
+                $item['fullClientZip'] = array_merge($item['fullClientZip'], $body);
+                break;
+            }
+        }
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_main_exe':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                $item['mainExe'] = array_merge($item['mainExe'], $body);
+                break;
+            }
+        }
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_discord':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                $item['discord'] = array_merge($item['discord'] ?? [], $body);
+                if (!empty($body['inviteUrl'])) {
+                    $item['config']['discordUrl'] = trim((string)$body['inviteUrl']);
+                }
+                break;
+            }
+        }
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_news':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $title = trim((string)($body['title'] ?? ''));
+        $summary = trim((string)($body['summary'] ?? ''));
+        if (!$title || !$summary) json_out(['error' => 'Title and summary required.'], 400);
+        $newsItem = [
+            'id' => 'news-' . bin2hex(random_bytes(4)),
+            'title' => $title,
+            'category' => (string)($body['category'] ?? 'Notice'),
+            'summary' => $summary,
+            'publishedAt' => gmdate('Y-m-d'),
+        ];
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                array_unshift($item['news'], $newsItem);
+                break;
+            }
+        }
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_news_item':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $itemId = (string)($_GET['itemId'] ?? '');
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                $item['news'] = array_values(array_filter($item['news'], function ($n) use ($itemId) {
+                    return $n['id'] !== $itemId;
+                }));
+                break;
+            }
+        }
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_realm_item':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $itemId = (string)($_GET['itemId'] ?? '');
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                foreach ($item['realms'] as &$realm) {
+                    if ($realm['id'] === $itemId && isset($body['online'])) {
+                        $realm['online'] = (bool)$body['online'];
+                    }
+                }
+                break;
+            }
+        }
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_bump_version':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                $parts = explode('.', (string)$item['config']['clientVersion']);
+                $last = (int)array_pop($parts);
+                $parts[] = str_pad((string)($last + 1), 2, '0', STR_PAD_LEFT);
+                $item['config']['clientVersion'] = implode('.', $parts);
+                break;
+            }
+        }
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_patches':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $rel = sanitize_rel_path((string)($body['relativePath'] ?? ''));
+        if (!$rel) json_out(['error' => 'relativePath required.'], 400);
+        $content = (string)($body['content'] ?? $rel);
+        $patchEntry = [
+            'id' => 'p-' . bin2hex(random_bytes(4)),
+            'relativePath' => $rel,
+            'category' => (string)($body['category'] ?? 'data'),
+            'version' => (string)($body['version'] ?? $srv['config']['clientVersion']),
+            'sizeBytes' => strlen($content),
+            'crc32' => strtoupper(hash('crc32b', $content)),
+            'sha256' => hash('sha256', $content),
+            'required' => isset($body['required']) ? (bool)$body['required'] : true,
+            'updatedAt' => gmdate('c'),
+            'content' => $content,
+        ];
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                $item['patches'][] = $patchEntry;
+                break;
+            }
+        }
+        save_state($state);
+        json_out(['state' => $state, 'patch' => $patchEntry]);
+        break;
+
+    case 'admin_patch_item':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $itemId = (string)($_GET['itemId'] ?? '');
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                $item['patches'] = array_values(array_filter($item['patches'], function ($p) use ($itemId) {
+                    return $p['id'] !== $itemId;
+                }));
+                break;
+            }
+        }
+        save_state($state);
+        json_out($state);
         break;
 
     case 'admin_scan':
@@ -476,10 +695,11 @@ switch ($route) {
         foreach ($it as $file) {
             if (!$file->isFile()) continue;
             $rel = ltrim(str_replace([$srvDir, '\\\\'], ['', '/'], $file->getPathname()), '/');
+            $cat = ends_with_ci($rel, '.exe') ? 'executable' : (ends_with_ci($rel, '.dll') ? 'library' : 'data');
             $scanned[] = [
                 'id' => 'scan-' . substr(md5($rel), 0, 8),
                 'relativePath' => $rel,
-                'category' => str_ends_with(strtolower($rel), '.exe') ? 'executable' : (str_ends_with(strtolower($rel), '.dll') ? 'library' : 'data'),
+                'category' => $cat,
                 'version' => $srv['config']['clientVersion'],
                 'sizeBytes' => $file->getSize(),
                 'crc32' => compute_crc32_hex($file->getPathname()),
@@ -513,6 +733,94 @@ switch ($route) {
     default:
         json_out(['service' => 'MuOnline XAMPP Launcher API', 'servers' => count($state['servers'])]);
 }
+`;
+}
+
+export function generateXamppIndexPhp(state: WebServerState): string {
+  return `<?php
+/**
+ * ============================================================================
+ * ${state.networkName} — XAMPP Web Entrypoint (index.php)
+ * Prevents white/blank pages in Apache:
+ *   1) Serves the compiled SPA (index.html or dist/index.html) when present.
+ *   2) Otherwise renders a ready-to-use PHP WebServer & Launcher status portal.
+ * ============================================================================
+ */
+$builtLocal = __DIR__ . '/index.html';
+$builtDist = __DIR__ . '/dist/index.html';
+
+if (is_file($builtLocal)) {
+    $html = file_get_contents($builtLocal);
+    if ($html !== false && strpos($html, '/src/main.tsx') === false) {
+        header('Content-Type: text/html; charset=utf-8');
+        echo $html;
+        exit;
+    }
+}
+
+if (is_file($builtDist)) {
+    $html = file_get_contents($builtDist);
+    if ($html !== false) {
+        $html = str_replace(['href="./assets/', 'src="./assets/', 'href="/assets/', 'src="/assets/'], ['href="./dist/assets/', 'src="./dist/assets/', 'href="./dist/assets/', 'src="./dist/assets/'], $html);
+        header('Content-Type: text/html; charset=utf-8');
+        echo $html;
+        exit;
+    }
+}
+
+$stateFile = __DIR__ . '/data/webserver-state.json';
+$state = is_file($stateFile) ? json_decode(file_get_contents($stateFile), true) : null;
+$servers = is_array($state['servers'] ?? null) ? $state['servers'] : [];
+?>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${state.networkName} — XAMPP WebServer Portal</title>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #010A13; color: #F0E6D2; padding: 32px 20px; }
+    .wrap { max-width: 820px; margin: 0 auto; }
+    .panel { background: #091428; border: 1px solid #785A28; padding: 24px; border-radius: 4px; margin-bottom: 20px; }
+    h1 { margin: 0 0 8px; color: #C8AA6E; font-size: 22px; letter-spacing: 0.04em; text-transform: uppercase; }
+    p { color: #A09B8C; font-size: 14px; line-height: 1.5; }
+    code { background: #010A13; border: 1px solid #1E2837; padding: 2px 6px; color: #0AC8B9; font-size: 13px; }
+    .btn { display: inline-block; background: #C8AA6E; color: #010A13; font-weight: 700; text-decoration: none; padding: 10px 16px; border-radius: 3px; font-size: 13px; margin-right: 10px; margin-top: 10px; }
+    .btn-cyan { background: #0AC8B9; }
+    .srv { border-top: 1px solid #1E2837; padding-top: 12px; margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="panel">
+      <h1>${state.networkName} — XAMPP WebServer Ready</h1>
+      <p>
+        Apache + PHP <?= PHP_VERSION ?> is active. To load the full interactive Hextech web UI directly in XAMPP, run
+        <code>npm run build</code> (or extract the <strong>XAMPP htdocs (.zip)</strong> download into this folder so the compiled <code>index.html</code> + <code>assets/</code> are present).
+      </p>
+      <a class="btn btn-cyan" href="admin.php">Open PHP Control Panel (admin.php)</a>
+      <a class="btn" href="api.php?route=state">Inspect JSON API (api.php?route=state)</a>
+    </div>
+    <?php if (!empty($servers)): ?>
+    <div class="panel">
+      <h2 style="margin-top:0; font-size:15px; color:#C8AA6E;">Configured Game Servers (<?= count($servers) ?>)</h2>
+      <?php foreach ($servers as $srv): ?>
+      <div class="srv">
+        <div>
+          <strong><?= htmlspecialchars($srv['config']['serverName']) ?></strong>
+          <span style="color:#A09B8C; font-size:13px;">(<?= htmlspecialchars($srv['shortCode']) ?> · v<?= htmlspecialchars($srv['config']['clientVersion']) ?>)</span>
+        </div>
+        <div>
+          <a class="btn" style="margin-top:0; padding:6px 10px; font-size:12px;" href="api.php?route=launcher_ini&serverId=<?= urlencode($srv['id']) ?>">launcher.ini</a>
+          <a class="btn btn-cyan" style="margin-top:0; padding:6px 10px; font-size:12px;" href="api.php?route=client_zip&serverId=<?= urlencode($srv['id']) ?>">Download .zip</a>
+        </div>
+      </div>
+      <?php endforeach; ?>
+    </div>
+    <?php endif; ?>
+  </div>
+</body>
+</html>
 `;
 }
 
