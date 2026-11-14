@@ -71,8 +71,18 @@ RewriteRule ^api/admin/servers/([^/]+)/scan-updates$ api.php?route=admin_scan&se
 `;
 }
 
+function encodeBase64Utf8(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
 export function generateXamppApiPhp(state: WebServerState): string {
   const primary = getActiveServer(state);
+  const seedB64 = encodeBase64Utf8(JSON.stringify(state));
   return `<?php
 /**
  * ============================================================================
@@ -92,6 +102,7 @@ define('DATA_FILE', __DIR__ . '/data/webserver-state.json');
 define('UPDATES_DIR', __DIR__ . '/updates');
 define('CLIENTS_DIR', __DIR__ . '/clients');
 define('MAX_CHAT_MESSAGES', 30);
+define('DEFAULT_STATE_B64', '${seedB64}');
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
@@ -110,15 +121,19 @@ function json_out($payload, int $status = 200): void {
 }
 
 function load_state(): array {
-    if (!file_exists(DATA_FILE)) {
-        json_out(['error' => 'data/webserver-state.json missing in XAMPP folder.'], 500);
+    if (file_exists(DATA_FILE)) {
+        $raw = file_get_contents(DATA_FILE);
+        $decoded = json_decode($raw ?: '{}', true);
+        if (is_array($decoded) && !empty($decoded['servers'])) {
+            return $decoded;
+        }
     }
-    $raw = file_get_contents(DATA_FILE);
-    $decoded = json_decode($raw ?: '{}', true);
-    if (!is_array($decoded) || empty($decoded['servers'])) {
-        json_out(['error' => 'Invalid webserver-state.json structure.'], 500);
+    $fallback = json_decode(base64_decode(DEFAULT_STATE_B64) ?: '{}', true);
+    if (is_array($fallback) && !empty($fallback['servers'])) {
+        @save_state($fallback);
+        return $fallback;
     }
-    return $decoded;
+    json_out(['error' => 'Unable to initialize webserver-state.json.'], 500);
 }
 
 function save_state(array $state): void {
@@ -242,6 +257,7 @@ switch ($route) {
                 $s['discord']['webhookUrl'] = '***CONFIGURED***';
             }
         }
+        unset($s);
         json_out($safe);
         break;
 

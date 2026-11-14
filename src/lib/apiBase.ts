@@ -2,10 +2,11 @@
  * Resolves API URLs cleanly across:
  * 1) Node/Express dev & prod servers at root (`/api/...`)
  * 2) XAMPP Apache + PHP subfolder installs (`http://localhost/mu-launcher/api/...`)
- * 3) XAMPP installs where mod_rewrite / AllowOverride is disabled (`api.php?route=...`)
+ * 3) XAMPP installs with mod_rewrite disabled (`api.php?route=...`), missing trailing slash, or `/dist/` subpath
  */
 
 let phpRewriteBypassed = false;
+let phpEndpointPrefix = '';
 
 export function isPhpFallbackActive(): boolean {
   return phpRewriteBypassed;
@@ -16,7 +17,7 @@ export function resolveApiUrl(apiPath: string): string {
   return clean;
 }
 
-export function mapApiPathToPhpQuery(apiPath: string): string {
+export function mapApiPathToPhpQuery(apiPath: string, prefix: string = ''): string {
   const normalized = apiPath.startsWith('/') ? apiPath : `/${apiPath}`;
   const [pathname, rawQuery = ''] = normalized.split('?');
   const params = new URLSearchParams(rawQuery);
@@ -125,41 +126,56 @@ export function mapApiPathToPhpQuery(apiPath: string): string {
   params.forEach((v, k) => {
     out.set(k, v);
   });
-  return `api.php?${out.toString()}`;
+  return `${prefix}api.php?${out.toString()}`;
+}
+
+export function getCandidatePhpPrefixes(pathname: string): string[] {
+  const candidates: string[] = [''];
+  if (pathname && !pathname.endsWith('/') && !/\.(html|php|htm)$/i.test(pathname)) {
+    candidates.push(`${pathname}/`);
+  }
+  if (/\/dist(\/|$)/i.test(pathname)) {
+    candidates.push('../');
+  }
+  return Array.from(new Set(candidates));
 }
 
 export function apiDownloadHref(apiPath: string): string {
-  return phpRewriteBypassed ? mapApiPathToPhpQuery(apiPath) : resolveApiUrl(apiPath);
+  return phpRewriteBypassed
+    ? mapApiPathToPhpQuery(apiPath, phpEndpointPrefix)
+    : resolveApiUrl(apiPath);
 }
 
 export async function apiFetch(apiPath: string, init?: RequestInit): Promise<Response> {
   if (phpRewriteBypassed) {
-    return fetch(mapApiPathToPhpQuery(apiPath), init);
+    return fetch(mapApiPathToPhpQuery(apiPath, phpEndpointPrefix), init);
   }
 
   const primaryUrl = resolveApiUrl(apiPath);
   const res = await fetch(primaryUrl, init);
   const contentType = res.headers.get('content-type') || '';
 
-  // Detect XAMPP when mod_rewrite / .htaccess is disabled (404 HTML or index.html returned for /api/*)
+  // Detect XAMPP when mod_rewrite / .htaccess is missing/disabled OR missing trailing slash
   const isUnexpectedHtml =
     contentType.includes('text/html') && !apiPath.endsWith('.html');
 
   if (res.status === 404 || isUnexpectedHtml) {
-    const phpUrl = mapApiPathToPhpQuery(apiPath);
-    try {
-      const phpRes = await fetch(phpUrl, init);
-      const phpCt = phpRes.headers.get('content-type') || '';
-      if (phpRes.ok && !phpCt.includes('text/html')) {
-        phpRewriteBypassed = true;
-        return phpRes;
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+    const prefixes = getCandidatePhpPrefixes(pathname);
+
+    for (const prefix of prefixes) {
+      const phpUrl = mapApiPathToPhpQuery(apiPath, prefix);
+      try {
+        const phpRes = await fetch(phpUrl, init);
+        const phpCt = phpRes.headers.get('content-type') || '';
+        if (phpRes.status !== 404 && !phpCt.includes('text/html')) {
+          phpRewriteBypassed = true;
+          phpEndpointPrefix = prefix;
+          return phpRes;
+        }
+      } catch {
+        // Try next candidate prefix
       }
-      if (phpRes.status !== 404 && !phpCt.includes('text/html')) {
-        phpRewriteBypassed = true;
-        return phpRes;
-      }
-    } catch {
-      // Return original response if php endpoint doesn't exist (e.g. Node server)
     }
   }
 

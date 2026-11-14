@@ -18,6 +18,7 @@ import {
   validateChatInput,
 } from './chatEngine';
 import {
+  getCandidatePhpPrefixes,
   mapApiPathToPhpQuery,
   resolveApiUrl,
 } from './apiBase';
@@ -372,6 +373,7 @@ test('XAMPP BasePath normalization, launcher.ini [Discord] + subfolder URLs, and
 
   const apiPhp = generateXamppApiPhp(state);
   assert.match(apiPhp, /MAX_CHAT_MESSAGES', 30/);
+  assert.match(apiPhp, /DEFAULT_STATE_B64/);
   assert.match(apiPhp, /ZipArchive/);
   assert.match(apiPhp, /crc32b/);
   assert.match(apiPhp, /post_discord_webhook/);
@@ -399,6 +401,8 @@ test('XAMPP BasePath normalization, launcher.ini [Discord] + subfolder URLs, and
     mapApiPathToPhpQuery('/api/servers/srv-seasonx/updates/Data/Local/Item.bmd'),
     'api.php?route=update_file&serverId=srv-seasonx&file=Data%2FLocal%2FItem.bmd'
   );
+  assert.deepEqual(getCandidatePhpPrefixes('/mu-launcher'), ['', '/mu-launcher/']);
+  assert.deepEqual(getCandidatePhpPrefixes('/mu-launcher/dist/'), ['', '../']);
 });
 
 test('Launcher.exe C# source replaces Update Log tab with 30-message Chat + Discord + XAMPP BasePath', () => {
