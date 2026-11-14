@@ -36,10 +36,10 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
   const isOnline = !activeServer.config.maintenanceMode;
 
   return (
-    <div className="shrink-0 border-t border-[#463714] bg-gradient-to-t from-[#030A14] via-[#071324] to-[#0A182D] px-3.5 py-2.5 md:h-[92px]">
-      <div className="flex flex-col gap-2.5 md:grid md:grid-cols-12 md:items-center md:gap-3">
+    <div className="flex shrink-0 items-center border-t border-[#463714] bg-gradient-to-t from-[#030A14] via-[#071324] to-[#0A182D] px-3.5 py-2 md:h-[92px]">
+      <div className="flex w-full flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-2.5">
         {/* Left: Server Dropdown Picker */}
-        <div className="md:col-span-4">
+        <div className="md:w-[152px] md:shrink-0">
           <label htmlFor="dock-server-select" className="sr-only">
             Active Game Server
           </label>
@@ -47,7 +47,7 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
             id="dock-server-select"
             value={activeServer.id}
             onChange={(e) => onSelectServer(e.target.value)}
-            className="w-full truncate rounded-sm border border-[#785A28] bg-[#040B16] px-2 py-2 font-display text-[11px] font-bold tracking-wide text-[#F0E6D2] focus:border-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+            className="w-full truncate rounded-xl border border-[#785A28] bg-[#040B16] px-2.5 py-2 font-display text-[11px] font-bold tracking-wide text-[#F0E6D2] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors hover:border-[#C8AA6E] focus:border-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
           >
             {servers.map((s) => (
               <option key={s.id} value={s.id}>
@@ -57,10 +57,10 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
           </select>
         </div>
 
-        {/* Center: Forged Gold Beveled PLAY / INSTALL CLIENT Centerpiece + Progress Bar */}
-        <div className="flex flex-col items-center gap-1.5 md:col-span-5">
+        {/* Center: Smooth Sculpted Beveled PLAY / INSTALL CLIENT Centerpiece + Progress Bar */}
+        <div className="flex flex-col items-center gap-1 md:w-[206px] md:shrink-0">
           <div
-            className={`lol-play-bevel w-full max-w-[206px] p-[1.5px] ${
+            className={`lol-play-bevel w-full p-[1.5px] ${
               primaryCta.tone === 'cyan'
                 ? 'bg-gradient-to-b from-[#6EF5EA] via-[#0AC8B9] to-[#044C5E]'
                 : 'bg-gradient-to-b from-[#FFF1C9] via-[#C8AA6E] to-[#6B4A14]'
@@ -71,7 +71,7 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
               onClick={primaryCta.onClick}
               disabled={primaryCta.disabled}
               data-testid="hextech-primary-cta"
-              className={`lol-play-bevel inline-flex h-[40px] w-full items-center justify-center gap-2 px-5 font-display text-sm font-bold tracking-[0.14em] uppercase text-[#F0E6D2] transition-all disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
+              className={`inline-flex h-[38px] w-full items-center justify-center gap-2 rounded-[12.5px] px-4 font-display text-sm font-bold tracking-[0.14em] uppercase text-[#F0E6D2] transition-all disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
                 primaryCta.tone === 'cyan' ? 'lol-play-cyan' : 'lol-play-fire'
               }`}
             >
@@ -89,8 +89,8 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
             </button>
           </div>
 
-          <div className="w-full max-w-[214px] space-y-1">
-            <div className="flex items-center justify-between font-mono text-[10px] text-[#A09B8C]">
+          <div className="w-full space-y-0.5 px-0.5">
+            <div className="flex items-center justify-between font-mono text-[10px] leading-tight text-[#A09B8C]">
               <span className="truncate" data-testid="dock-launcher-status">
                 {statusLine}
               </span>
@@ -102,15 +102,15 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={progressPct}
-              className="h-1.5 w-full overflow-hidden rounded-sm border border-[#1E2837] bg-[#010A13]"
+              className="h-2 w-full overflow-hidden rounded-full border border-[#1E2837] bg-[#010A13]"
             >
               <div
-                className={`h-full transition-all duration-200 ${
+                className={`h-full rounded-full transition-all duration-200 ${
                   phase === 'maintenance' || phase === 'error'
                     ? 'bg-red-500'
                     : phase === 'outdated'
                       ? 'bg-amber-400'
-                      : 'bg-[#0AC8B9]'
+                      : 'bg-gradient-to-r from-[#089B90] to-[#2CF2E1]'
                 }`}
                 style={{ width: `${progressPct}%` }}
               />
@@ -119,11 +119,11 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
         </div>
 
         {/* Right: Patch Notes + Game Chat + Server Online */}
-        <div className="flex items-center justify-between gap-2 md:col-span-3 md:justify-end">
+        <div className="flex items-center justify-between gap-1.5 md:shrink-0 md:justify-end">
           <button
             type="button"
             onClick={onOpenPatchNotes}
-            className="inline-flex flex-col items-center gap-0.5 rounded-sm px-2 py-1 text-[10px] font-medium uppercase text-[#A09B8C] transition-colors hover:text-[#F0E6D2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+            className="gaming-btn-secondary inline-flex flex-col items-center gap-0.5 rounded-xl px-2 py-1 text-[9.5px] font-semibold uppercase text-[#A09B8C] hover:text-[#F0E6D2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
           >
             <FileText className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
             <span>Notes</span>
@@ -132,13 +132,13 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
           <button
             type="button"
             onClick={onOpenChat}
-            className="inline-flex flex-col items-center gap-0.5 rounded-sm px-2 py-1 text-[10px] font-medium uppercase text-[#A09B8C] transition-colors hover:text-[#F0E6D2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+            className="gaming-btn-secondary inline-flex flex-col items-center gap-0.5 rounded-xl px-2 py-1 text-[9.5px] font-semibold uppercase text-[#A09B8C] hover:text-[#F0E6D2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
           >
             <MessageSquare className="h-3.5 w-3.5 text-[#8EA1E1]" aria-hidden="true" />
             <span>Chat</span>
           </button>
 
-          <div className="pl-1 text-right font-mono text-[10px] font-semibold uppercase">
+          <div className="min-w-[42px] pl-0.5 text-right font-mono text-[10px] font-semibold uppercase">
             <span className={isOnline ? 'text-emerald-400' : 'text-red-400'}>
               {isOnline ? 'Online' : 'Maint'}
             </span>

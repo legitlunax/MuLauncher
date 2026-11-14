@@ -28,7 +28,7 @@ export const RealmsEventsTabPanel: React.FC<RealmsEventsTabPanelProps> = ({
           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
           In-Game Event Schedule
         </h2>
-        <div className="divide-y divide-[#1E2837] rounded-sm border border-[#1E2837] bg-[#091428] px-3">
+        <div className="divide-y divide-[#1E2837] rounded-xl border border-[#1E2837] bg-[#091428] px-3.5 shadow-[0_6px_18px_rgba(0,0,0,0.35)]">
           {events.map((ev) => {
             const cd = getNextEventCountdown(ev.intervalMinutes, ev.offsetMinutes, nowMs);
             return (
@@ -51,7 +51,7 @@ export const RealmsEventsTabPanel: React.FC<RealmsEventsTabPanelProps> = ({
           <Server className="h-3.5 w-3.5" aria-hidden="true" />
           Sub-Server Realms
         </h2>
-        <div className="space-y-2.5 rounded-sm border border-[#1E2837] bg-[#091428] p-3">
+        <div className="space-y-2.5 rounded-xl border border-[#1E2837] bg-[#091428] p-3.5 shadow-[0_6px_18px_rgba(0,0,0,0.35)]">
           {realms.map((realm) => {
             const pct = Math.min(
               100,
@@ -79,10 +79,10 @@ export const RealmsEventsTabPanel: React.FC<RealmsEventsTabPanelProps> = ({
                   aria-valuemin={0}
                   aria-valuemax={realm.maxPlayers}
                   aria-valuenow={isOnline ? realm.playersOnline : 0}
-                  className="h-1.5 w-full overflow-hidden rounded-sm bg-[#010A13]"
+                  className="h-2 w-full overflow-hidden rounded-full bg-[#010A13]"
                 >
                   <div
-                    className={`h-full ${isOnline ? 'bg-[#0AC8B9]' : 'bg-red-700'}`}
+                    className={`h-full rounded-full ${isOnline ? 'bg-gradient-to-r from-[#089B90] to-[#2CF2E1]' : 'bg-red-700'}`}
                     style={{ width: `${isOnline ? pct : 0}%` }}
                   />
                 </div>

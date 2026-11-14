@@ -454,19 +454,128 @@ test('Hextech GDI+ WinForms Launcher.cs is strictly C# 5 compatible and supports
 
   const cs = generateLauncherCs(state, 'http://localhost/mu-folder');
   assert.match(cs, /public sealed class HextechButton/);
+  assert.match(cs, /public sealed class HextechPlayBevelButton/);
+  assert.match(cs, /public sealed class HextechIconButton/);
+  assert.match(cs, /public sealed class HextechPromoCard/);
   assert.match(cs, /public sealed class HextechProgressBar/);
+  assert.match(cs, /IN-GAME EVENT SCHEDULE/);
+  assert.match(cs, /SUB-SERVER REALMS/);
+  assert.match(cs, /CreateCircularBitmap/);
+  assert.match(cs, /RefreshLiveServerStateAsync/);
+  assert.match(cs, /BuildMaintenanceBanner/);
+  assert.match(cs, /AttachDarkComboRenderer/);
   assert.match(cs, /DrawMode\.OwnerDrawFixed/);
   assert.match(cs, /GetPhpRouteUrl/);
   assert.match(cs, /GetStringWithPhpFallbackAsync/);
   assert.match(cs, /GetBytesWithPhpFallbackAsync/);
   assert.match(cs, /ResolveLauncherRoot/);
+  assert.match(cs, /MakeRoundedRectPath/);
+  assert.match(cs, /ApplySmoothWindowRegion/);
+  assert.match(cs, /GAME & ENGINE CONFIGURATION/);
+  assert.match(cs, /HARDWARE RENDER PROFILE/);
+  assert.match(cs, /SyncGamingConfigButtons/);
+  assert.match(cs, /FpsTarget=/);
+  assert.match(cs, /GlowEnabled=/);
+  assert.match(cs, /ChromeEnabled=/);
+  assert.match(cs, /Borderless=/);
   assert.match(cs, /hero_seasonx\.jpg/);
   assert.match(cs, /crest\.jpg/);
+  assert.match(cs, /siege\.jpg/);
+
+  // Verify C# curly brace & parenthesis balance
+  let braces = 0;
+  let parens = 0;
+  let inStr = false;
+  let inVerbatim = false;
+  let inChar = false;
+  let esc = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  for (let i = 0; i < cs.length; i++) {
+    const c = cs[i];
+    const n = cs[i + 1];
+    if (inLineComment) {
+      if (c === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (c === '*' && n === '/') {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+    if (inVerbatim) {
+      if (c === '"' && n === '"') {
+        i++;
+        continue;
+      }
+      if (c === '"') inVerbatim = false;
+      continue;
+    }
+    if (inStr) {
+      if (esc) {
+        esc = false;
+        continue;
+      }
+      if (c === '\\') {
+        esc = true;
+        continue;
+      }
+      if (c === '"') inStr = false;
+      continue;
+    }
+    if (inChar) {
+      if (esc) {
+        esc = false;
+        continue;
+      }
+      if (c === '\\') {
+        esc = true;
+        continue;
+      }
+      if (c === "'") inChar = false;
+      continue;
+    }
+    if (c === '/' && n === '/') {
+      inLineComment = true;
+      i++;
+      continue;
+    }
+    if (c === '/' && n === '*') {
+      inBlockComment = true;
+      i++;
+      continue;
+    }
+    if (c === '@' && n === '"') {
+      inVerbatim = true;
+      i++;
+      continue;
+    }
+    if (c === '"') {
+      inStr = true;
+      continue;
+    }
+    if (c === "'") {
+      inChar = true;
+      continue;
+    }
+    if (c === '{') braces++;
+    if (c === '}') braces--;
+    if (c === '(') parens++;
+    if (c === ')') parens--;
+  }
+  assert.equal(braces, 0, 'Launcher.cs curly braces must be balanced');
+  assert.equal(parens, 0, 'Launcher.cs parentheses must be balanced');
+  assert.equal(inStr, false);
+  assert.equal(inVerbatim, false);
+  assert.equal(inChar, false);
 
   // Must NOT contain C# 6+ only features so built-in Windows .NET v4.0.30319 csc.exe succeeds
   assert.equal(cs.includes('$"'), false, 'C# 6 string interpolation must not be used');
   assert.equal(cs.includes('?.'), false, 'C# 6 null-conditional operator must not be used');
   assert.equal(cs.includes('nameof('), false, 'C# 6 nameof() must not be used');
+  assert.equal(/\bout\s+var\b/.test(cs), false, 'C# 7 out var declarations must not be used');
   assert.equal(/\n[ \t]*[A-Za-z0-9_]+\s*=\s*"[^"\r\n]*\r?\n/.test(cs), false, 'No unescaped multiline C# string literals');
 
   // Guard against CS0192: no readonly fields passed via out or ref

@@ -44,7 +44,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
       className="grid h-full grid-cols-1 gap-3 p-3.5 sm:grid-cols-12"
     >
       {/* Left Major Featured Hero Banner */}
-      <div className="relative flex min-h-[240px] flex-col justify-end overflow-hidden rounded-sm border border-[#785A28] bg-[#040B16] shadow-inner sm:col-span-7 md:min-h-0">
+      <div className="relative flex min-h-[240px] flex-col justify-end overflow-hidden rounded-xl border border-[#785A28] bg-[#040B16] shadow-[0_12px_28px_rgba(0,0,0,0.55)] sm:col-span-7 md:min-h-0">
         {!heroFailed ? (
           <img
             src={heroSrc}
@@ -67,7 +67,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
         {/* Subtle Inner Corner Gold Trim */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-1.5 border border-[#C8AA6E]/25"
+          className="pointer-events-none absolute inset-1.5 rounded-lg border border-[#C8AA6E]/25"
         />
 
         <div className="relative z-10 flex flex-col items-start gap-2.5 p-4">
@@ -86,7 +86,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
             <button
               type="button"
               onClick={onReadMore}
-              className="inline-flex items-center gap-1 border border-[#C8AA6E] bg-[#010A13]/85 px-3.5 py-1.5 font-display text-[11px] font-bold tracking-wider uppercase text-[#F0E6D2] transition-colors hover:bg-[#C8AA6E] hover:text-[#010A13] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+              className="gaming-btn-secondary inline-flex items-center gap-1 rounded-xl border-[#C8AA6E]/80 px-3.5 py-1.5 font-display text-[11px] font-bold tracking-wider uppercase text-[#F0E6D2] hover:text-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
             >
               Read More
               <ChevronRight className="h-3 w-3" aria-hidden="true" />
@@ -96,7 +96,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
                 type="button"
                 disabled={isInstallingZip}
                 onClick={onInstallZip}
-                className="inline-flex items-center gap-1 border border-[#0AC8B9] bg-[#033A47]/85 px-3 py-1.5 font-display text-[11px] font-bold tracking-wider uppercase text-[#0AC8B9] transition-colors hover:bg-[#0AC8B9] hover:text-[#010A13] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F0E6D2]"
+                className="gaming-btn-cyan inline-flex items-center gap-1 rounded-xl px-3 py-1.5 font-display text-[11px] font-bold tracking-wider uppercase text-[#0AC8B9] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F0E6D2]"
               >
                 <Archive className="h-3 w-3" aria-hidden="true" />
                 {isInstallingZip
@@ -114,7 +114,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
         <button
           type="button"
           onClick={onOpenEvents}
-          className="group relative flex flex-col justify-end overflow-hidden rounded-sm border border-[#785A28]/80 bg-[#091428] p-3 text-left transition-colors hover:border-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="group relative flex flex-col justify-end overflow-hidden rounded-xl border border-[#785A28]/80 bg-[#091428] p-3 text-left shadow-[0_6px_18px_rgba(0,0,0,0.4)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
         >
           <img
             src={classEmblemImg}
@@ -140,7 +140,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
         <button
           type="button"
           onClick={onOpenEvents}
-          className="group relative flex flex-col justify-end overflow-hidden rounded-sm border border-[#785A28]/80 bg-[#091428] p-3 text-left transition-colors hover:border-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="group relative flex flex-col justify-end overflow-hidden rounded-xl border border-[#785A28]/80 bg-[#091428] p-3 text-left shadow-[0_6px_18px_rgba(0,0,0,0.4)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
         >
           <img
             src={siegeBannerImg}
@@ -169,7 +169,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
         <button
           type="button"
           onClick={onOpenChat}
-          className="group relative flex flex-col justify-end overflow-hidden rounded-sm border border-[#785A28]/80 bg-[#091428] p-3 text-left transition-colors hover:border-[#8EA1E1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="group relative flex flex-col justify-end overflow-hidden rounded-xl border border-[#785A28]/80 bg-[#091428] p-3 text-left shadow-[0_6px_18px_rgba(0,0,0,0.4)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#8EA1E1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
         >
           <img
             src={heroSrc}

@@ -33,30 +33,99 @@
   font-variant-numeric: tabular-nums;
 }
 
-.hextech-chamfer {
-  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+/* Smooth sculpted gaming buttons & beveled Hextech triggers */
+.gaming-btn-gold {
+  background: linear-gradient(180deg, #E2BE78 0%, #C8AA6E 48%, #987332 100%);
+  border: 1px solid #F5E2AC;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 232, 0.65),
+    inset 0 -2px 0 rgba(48, 30, 6, 0.45),
+    0 4px 14px rgba(200, 170, 110, 0.22);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), filter 150ms ease, box-shadow 150ms ease;
+}
+
+.gaming-btn-gold:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 232, 0.8),
+    inset 0 -2px 0 rgba(48, 30, 6, 0.45),
+    0 6px 18px rgba(200, 170, 110, 0.34);
+}
+
+.gaming-btn-gold:active:not(:disabled) {
+  transform: translateY(0.5px);
+  filter: brightness(0.96);
+}
+
+.gaming-btn-secondary {
+  background: linear-gradient(180deg, #10213D 0%, #091428 100%);
+  border: 1px solid #2C3E58;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 8px rgba(0, 0, 0, 0.35);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms ease, background 150ms ease;
+}
+
+.gaming-btn-secondary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #C8AA6E;
+  background: linear-gradient(180deg, #162D52 0%, #0C1A33 100%);
+}
+
+.gaming-btn-secondary:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.gaming-btn-cyan {
+  background: linear-gradient(180deg, #0D4B5D 0%, #053342 100%);
+  border: 1px solid #0AC8B9;
+  box-shadow: inset 0 1px 0 rgba(190, 255, 250, 0.32), 0 4px 12px rgba(10, 200, 185, 0.16);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background 150ms ease, color 150ms ease;
+}
+
+.gaming-btn-cyan:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: linear-gradient(180deg, #0AC8B9 0%, #089B90 100%);
+  color: #010A13;
 }
 
 .lol-play-bevel {
-  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+  border-radius: 14px;
 }
 
 .lol-play-fire {
-  background: linear-gradient(180deg, #9A5B13 0%, #C8821E 36%, #7C3809 78%, #3F1904 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 224, 150, 0.55), inset 0 -2px 0 rgba(0, 0, 0, 0.65);
+  background: linear-gradient(180deg, #B56F1C 0%, #D9952B 38%, #8B430C 82%, #4B2005 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 175, 0.65),
+    inset 0 -3px 0 rgba(20, 8, 0, 0.65),
+    0 6px 18px rgba(200, 140, 40, 0.25);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), filter 150ms ease;
 }
 
 .lol-play-fire:hover:not(:disabled) {
-  background: linear-gradient(180deg, #B8731E 0%, #E09C34 38%, #95470E 78%, #502207 100%);
+  transform: translateY(-1px);
+  background: linear-gradient(180deg, #CA8226 0%, #EDAA3B 38%, #A24F10 82%, #592607 100%);
+}
+
+.lol-play-fire:active:not(:disabled) {
+  transform: translateY(0.5px);
 }
 
 .lol-play-cyan {
-  background: linear-gradient(180deg, #065F73 0%, #0AC8B9 45%, #05495C 100%);
-  box-shadow: inset 0 1px 0 rgba(190, 255, 250, 0.55), inset 0 -2px 0 rgba(0, 0, 0, 0.65);
+  background: linear-gradient(180deg, #09728A 0%, #0AC8B9 45%, #055064 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(190, 255, 250, 0.65),
+    inset 0 -3px 0 rgba(1, 20, 28, 0.65),
+    0 6px 18px rgba(10, 200, 185, 0.24);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), filter 150ms ease;
 }
 
 .lol-play-cyan:hover:not(:disabled) {
-  background: linear-gradient(180deg, #087890 0%, #19E0D0 45%, #075F75 100%);
+  transform: translateY(-1px);
+  background: linear-gradient(180deg, #0B8CA9 0%, #1DE4D4 45%, #07667F 100%);
+}
+
+.lol-play-cyan:active:not(:disabled) {
+  transform: translateY(0.5px);
 }
 
 /* Custom sleek Hextech dark scrollbar */
@@ -71,7 +140,7 @@
 
 ::-webkit-scrollbar-thumb {
   background: #1E2837;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 ::-webkit-scrollbar-thumb:hover {

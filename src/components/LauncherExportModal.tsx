@@ -117,7 +117,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
       aria-labelledby="export-kit-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
     >
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-sm border border-[#463714] bg-[#091428] shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#785A28] bg-[#091428] shadow-[0_28px_72px_rgba(0,0,0,0.88)]">
         <div className="flex items-center justify-between border-b border-[#1E2837] px-6 py-4">
           <div>
             <h2
@@ -134,22 +134,22 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close Export Modal"
-            className="rounded-sm p-2 text-[#A09B8C] hover:bg-[#1E2837] hover:text-white transition-colors"
+            className="gaming-btn-secondary rounded-xl p-2 text-[#A09B8C] hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-[#1E2837] bg-[#010A13] px-6 py-2.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[#1E2837] bg-[#010A13] px-6 py-2.5">
           {(Object.keys(files) as KitFileId[]).map((fileId) => (
             <button
               key={fileId}
               type="button"
               onClick={() => setSelectedFile(fileId)}
-              className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1.5 font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-mono text-[11px] transition-all duration-150 whitespace-nowrap shrink-0 ${
                 selectedFile === fileId
-                  ? 'bg-[#091428] text-[#C8AA6E] border border-[#463714]'
-                  : 'text-[#A09B8C] hover:text-white border border-transparent'
+                  ? 'bg-gradient-to-b from-[#152B4E] to-[#0C1930] text-[#F0E6D2] border border-[#C8AA6E]/70 shadow-[inset_0_1px_0_rgba(240,230,210,0.16)]'
+                  : 'text-[#A09B8C] hover:bg-[#0D1C34] hover:text-white border border-transparent'
               }`}
             >
               <FileCode2 className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -161,7 +161,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
         <div className="flex items-start gap-2.5 border-b border-[#1E2837] bg-[#04101E] px-6 py-2.5 text-[11px] text-[#A09B8C]">
           <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0AC8B9]" aria-hidden="true" />
           <span>
-            <strong className="text-[#F0E6D2]">How to compile Launcher.exe on Windows:</strong> Download &amp; extract the <span className="font-mono text-[#C8AA6E]">Launcher.exe Build Kit (.zip)</span>, then double-click <span className="font-mono text-[#0AC8B9]">build-launcher.bat</span> — Windows compiles <span className="font-mono text-[#F0E6D2]">dist\Launcher.exe</span> natively via built-in <span className="font-mono">.NET csc.exe</span> (no SDK install needed).
+            <strong className="text-[#F0E6D2]">How to compile Launcher.exe on Windows:</strong> Download &amp; extract the <span className="font-mono text-[#C8AA6E]">Launcher.exe Build Kit (.zip)</span>, then double-click <span className="font-mono text-[#0AC8B9]">build-launcher.bat</span> — builds a 1:1 <span className="font-mono text-[#F0E6D2]">800×600 Hextech</span> executable (Home showcase cards, News, live Siege countdowns, Active Realms, Discord Chat, Options &amp; <span className="font-mono">launcher.ini</span>) via built-in <span className="font-mono">.NET csc.exe</span>.
           </span>
         </div>
 
@@ -169,7 +169,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
           <button
             type="button"
             onClick={handleCopy}
-            className="sticky top-0 float-right inline-flex items-center gap-1.5 rounded-sm border border-[#463714] bg-[#091428] px-3 py-1.5 text-xs font-medium text-[#F0E6D2] hover:border-[#C8AA6E] hover:text-white transition-colors"
+            className="gaming-btn-secondary sticky top-0 float-right inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-[#F0E6D2]"
           >
             {copied ? (
               <>
@@ -196,7 +196,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
             <button
               type="button"
               onClick={() => downloadTextBlob('launcher.ini', files['Data/launcher/launcher.ini'])}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-[#1E2837] px-3 py-2 text-xs font-medium text-[#F0E6D2] hover:bg-[#1E2837] transition-colors"
+              className="gaming-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-[#F0E6D2]"
             >
               <Download className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
               launcher.ini
@@ -204,7 +204,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
             <a
               href={apiDownloadHref('/api/export-xampp-package')}
               download
-              className="inline-flex items-center gap-1.5 rounded-sm border border-[#0AC8B9] bg-[#033A47] px-4 py-2 text-xs font-semibold text-[#0AC8B9] hover:bg-[#0AC8B9] hover:text-[#010A13] transition-colors"
+              className="gaming-btn-cyan inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-[#0AC8B9]"
             >
               <Server className="h-3.5 w-3.5" aria-hidden="true" />
               Download XAMPP htdocs (.zip)
@@ -213,7 +213,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
               type="button"
               onClick={handleDownloadKit}
               disabled={downloadingKit}
-              className="inline-flex items-center gap-1.5 rounded-sm bg-[#C8AA6E] px-4 py-2 text-xs font-semibold text-[#010A13] hover:bg-[#D9BC82] disabled:opacity-60 transition-colors"
+              className="gaming-btn-gold inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-[#010A13] disabled:opacity-60"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               {downloadingKit ? 'Packing .zip...' : 'Download Launcher.exe Kit (.zip)'}

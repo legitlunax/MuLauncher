@@ -22,6 +22,7 @@ import type {
 import { ClientIniModal } from './ClientIniModal';
 import type { AutoUpdatePhase } from './launcher/AutoUpdateModule';
 import { GameChatTabPanel } from './launcher/GameChatTabPanel';
+import { GamingConfigPanel } from './launcher/GamingConfigPanel';
 import { HomeShowcasePanel } from './launcher/HomeShowcasePanel';
 import { LauncherActionBar, type LolClientTab } from './launcher/LauncherActionBar';
 import { LauncherBootstrapScreen } from './launcher/LauncherBootstrapScreen';
@@ -38,6 +39,7 @@ interface LauncherClientViewProps {
   clientOptions: ClientOptions;
   rootConfigByServer: Record<string, RootConfigIni>;
   onSaveServerRootConfig: (serverId: string, cfg: RootConfigIni) => void;
+  onSaveOptions: (nextOpts: ClientOptions, nextRootConfig: RootConfigIni) => void;
   onOpenOptions: () => void;
   onRefreshState: () => Promise<void>;
 }
@@ -54,6 +56,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
   clientOptions,
   rootConfigByServer,
   onSaveServerRootConfig,
+  onSaveOptions,
   onOpenOptions,
   onRefreshState,
 }) => {
@@ -562,10 +565,10 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
 
   return (
     <div className="mx-auto flex w-full max-w-[848px] flex-col items-center px-3 py-5 sm:px-6">
-      {/* 800x600 Gaming League-Style Hextech Client Window */}
+      {/* 800x600 Gaming League-Style Hextech Client Window with Smooth Rounded Corners */}
       <div
         data-testid="launcher-shell"
-        className="flex w-full max-w-[800px] flex-col overflow-hidden rounded-sm border-2 border-[#785A28] bg-[#040B16] shadow-[0_24px_60px_rgba(0,0,0,0.85)] md:h-[600px] md:w-[800px] md:flex-row"
+        className="flex w-full max-w-[800px] flex-col overflow-hidden rounded-2xl border-2 border-[#785A28] bg-[#040B16] shadow-[0_28px_72px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(240,230,210,0.12)] md:h-[600px] md:w-[800px] md:flex-row"
       >
         {/* Left/Center Gaming Main Column (~584px on 800px shell) */}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -574,7 +577,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
             discordEnabled={chatDiscord.enabled}
             discordInviteUrl={chatDiscord.inviteUrl || srv.config.discordUrl}
             onSelectLolTab={setLolTab}
-            onOpenOptions={onOpenOptions}
+            onOpenOptions={() => setLolTab((prev) => (prev === 'config' ? 'home' : 'config'))}
             onOpenIni={() => setIniOpen(true)}
             onReplaySetup={handleReplayLauncherSetup}
           />
@@ -589,7 +592,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
             </div>
           )}
 
-          {/* Center Stage: Home, News, Events, or 30-Message Game Chat */}
+          {/* Center Stage: Home, News, Events, Game Chat, or Gaming Configuration */}
           <div className="min-h-0 flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top,#0C1E38_0%,#040B16_75%)]">
             {lolTab === 'home' && (
               <HomeShowcasePanel
@@ -628,6 +631,19 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
                 chatError={chatError}
                 discordNotice={discordNotice}
                 onSendMessage={handleSendChatMessage}
+              />
+            )}
+
+            {lolTab === 'config' && (
+              <GamingConfigPanel
+                server={srv}
+                installDir={currentInstall.installDir || srv.defaultInstallDir}
+                options={clientOptions}
+                rootConfig={activeRootConfig}
+                mainExe={srv.mainExe}
+                onSave={onSaveOptions}
+                onOpenAdvancedModal={onOpenOptions}
+                onBackHome={() => setLolTab('home')}
               />
             )}
           </div>

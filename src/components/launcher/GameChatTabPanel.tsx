@@ -81,10 +81,10 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
                 type="button"
                 onClick={() => setChannelFilter(ch)}
                 aria-pressed={active}
-                className={`rounded-sm px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
+                className={`rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
                   active
-                    ? 'bg-[#0E223F] text-[#C8AA6E] border border-[#463714]'
-                    : 'text-[#A09B8C] hover:text-[#F0E6D2] border border-transparent'
+                    ? 'bg-gradient-to-b from-[#152B4E] to-[#0C1930] text-[#F0E6D2] border border-[#C8AA6E]/70 shadow-[inset_0_1px_0_rgba(240,230,210,0.16)]'
+                    : 'text-[#A09B8C] hover:bg-[#0D1C34] hover:text-[#F0E6D2] border border-transparent'
                 }`}
               >
                 {ch}
@@ -116,7 +116,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
         aria-live="polite"
         aria-label="Game Chat Message History"
         data-testid="game-chat-feed"
-        className="my-2.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto rounded-sm border border-[#1E2837] bg-[#020812] p-3"
+        className="my-2.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto rounded-xl border border-[#1E2837] bg-[#020812] p-3 shadow-inner"
       >
         {visibleMessages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center py-8 text-center text-xs text-[#A09B8C]">
@@ -182,7 +182,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
           id="chat-channel-select"
           value={composerChannel}
           onChange={(e) => setComposerChannel(e.target.value as ChatChannel)}
-          className="rounded-sm border border-[#1E2837] bg-[#091428] px-2 py-2 text-[11px] font-medium text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
+          className="rounded-xl border border-[#1E2837] bg-[#091428] px-2.5 py-2 text-[11px] font-medium text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
         >
           {COMPOSER_CHANNELS.map((ch) => (
             <option key={ch} value={ch}>
@@ -201,7 +201,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
           value={author}
           onChange={(e) => setAuthor(e.target.value)}
           placeholder="Character"
-          className="w-28 shrink-0 rounded-sm border border-[#1E2837] bg-[#091428] px-2.5 py-2 text-[11px] text-[#F0E6D2] placeholder:text-[#6B7280] focus:border-[#C8AA6E] focus:outline-none"
+          className="w-28 shrink-0 rounded-xl border border-[#1E2837] bg-[#091428] px-3 py-2 text-[11px] text-[#F0E6D2] placeholder:text-[#6B7280] focus:border-[#C8AA6E] focus:outline-none"
         />
 
         <label htmlFor="chat-message-input" className="sr-only">
@@ -214,13 +214,13 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={`Message ${server.shortCode}${discord.enabled && discord.bridgeChatToDiscord ? ` (synced to ${discord.channelName})` : ''}...`}
-          className="min-w-0 flex-1 rounded-sm border border-[#1E2837] bg-[#091428] px-3 py-2 text-xs text-[#F0E6D2] placeholder:text-[#6B7280] focus:border-[#C8AA6E] focus:outline-none"
+          className="min-w-0 flex-1 rounded-xl border border-[#1E2837] bg-[#091428] px-3 py-2 text-xs text-[#F0E6D2] placeholder:text-[#6B7280] focus:border-[#C8AA6E] focus:outline-none"
         />
 
         <button
           type="submit"
           disabled={sending || !text.trim()}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-sm bg-[#C8AA6E] px-3.5 py-2 text-xs font-bold text-[#010A13] transition-colors hover:bg-[#D9BC82] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="gaming-btn-gold inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-[#010A13] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
         >
           <Send className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{sending ? 'Sending' : 'Send'}</span>

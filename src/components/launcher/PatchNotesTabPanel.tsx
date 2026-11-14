@@ -11,12 +11,15 @@ export const PatchNotesTabPanel: React.FC<PatchNotesTabPanelProps> = ({ news }) 
       id="launcher-panel-news"
       role="tabpanel"
       aria-labelledby="launcher-tab-news"
-      className="divide-y divide-[#1E2837] p-4"
+      className="space-y-2.5 p-3.5"
     >
       {news.map((item) => (
-        <article key={item.id} className="py-3 first:pt-0 last:pb-0">
+        <article
+          key={item.id}
+          className="rounded-xl border border-[#1E2837] bg-[#091428] p-3.5 shadow-[0_6px_16px_rgba(0,0,0,0.3)] transition-colors hover:border-[#463714]"
+        >
           <div className="flex items-center gap-2 text-[11px] text-[#A09B8C]">
-            <span className="font-medium text-[#C8AA6E]">{item.category}</span>
+            <span className="font-semibold text-[#C8AA6E]">{item.category}</span>
             <span aria-hidden="true">·</span>
             <time className="font-mono tabular-nums">{item.publishedAt}</time>
           </div>

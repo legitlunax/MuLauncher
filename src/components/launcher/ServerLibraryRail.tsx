@@ -65,7 +65,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
           <Layers className="h-3 w-3 text-[#A09B8C]" aria-hidden="true" />
         </div>
 
-        <div className="flex overflow-x-auto md:block md:divide-y md:divide-[#1E2837]/70">
+        <div className="flex gap-1.5 overflow-x-auto p-1.5 md:block md:space-y-1.5">
           {servers.map((serverItem) => {
             const selected = serverItem.id === activeServer.id;
             const rec = installs[serverItem.id];
@@ -78,18 +78,12 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
                 aria-pressed={selected}
                 onClick={() => onSelectServer(serverItem.id)}
                 data-testid={`server-select-${serverItem.id}`}
-                className={`relative flex min-w-[170px] shrink-0 items-center gap-2.5 px-3 py-2.5 text-left transition-colors md:w-full md:min-w-0 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#0AC8B9] ${
+                className={`relative flex min-w-[170px] shrink-0 items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-all duration-150 md:w-full md:min-w-0 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#0AC8B9] ${
                   selected
-                    ? 'bg-[#0E223F] text-[#F0E6D2]'
-                    : 'text-[#A09B8C] hover:bg-[#0B192E] hover:text-[#F0E6D2]'
+                    ? 'border-[#C8AA6E]/75 bg-gradient-to-r from-[#13294B] to-[#0B1931] text-[#F0E6D2] shadow-[inset_0_1px_0_rgba(240,230,210,0.16)]'
+                    : 'border-transparent text-[#A09B8C] hover:border-[#2C3E58] hover:bg-[#0B192E] hover:text-[#F0E6D2]'
                 }`}
               >
-                {selected && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-y-0 left-0 w-[3px] bg-[#C8AA6E]"
-                  />
-                )}
                 <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-[#785A28]">
                   <img
                     src={resolveServerHeroImage(serverItem)}
@@ -128,16 +122,19 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
           })}
         </div>
 
-        {/* Active Realms Section (LoL Friends List Style) */}
+        {/* Active Realms Section */}
         <div className="hidden border-t border-[#1E2837] md:block">
           <div className="border-b border-[#1E2837] bg-[#050D1A] px-3 py-1.5 text-[10px] font-bold tracking-[0.14em] uppercase text-[#C8AA6E]">
             Active Realms ({realms.length})
           </div>
-          <div className="divide-y divide-[#1E2837]/60">
+          <div className="space-y-1 p-1.5">
             {realms.map((r) => {
               const online = r.online && !activeServer.config.maintenanceMode;
               return (
-                <div key={r.id} className="flex items-center justify-between px-3 py-2 text-[11px]">
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between rounded-lg bg-[#050E1C]/65 px-2.5 py-1.5 text-[11px]"
+                >
                   <div className="min-w-0">
                     <div className="truncate font-medium text-[#F0E6D2]">{r.name}</div>
                     <div className="truncate text-[10px] text-[#A09B8C]">{r.type}</div>
@@ -157,12 +154,12 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
       </div>
 
       {/* Footer Links */}
-      <div className="hidden shrink-0 items-center justify-between border-t border-[#1E2837] bg-[#050D1A] px-3 py-2 text-[10px] md:flex">
+      <div className="hidden shrink-0 items-center justify-between border-t border-[#1E2837] bg-[#050D1A] px-2.5 py-2 text-[10px] md:flex">
         <a
           href={websiteUrl}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 text-[#A09B8C] hover:text-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[#A09B8C] transition-colors hover:bg-[#0D1C34] hover:text-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
         >
           Portal <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
         </a>
@@ -170,7 +167,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
           href={discordUrl}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 text-[#8EA1E1] hover:text-[#C7D2FE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[#8EA1E1] transition-colors hover:bg-[#192344] hover:text-[#C7D2FE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
         >
           Discord <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
         </a>

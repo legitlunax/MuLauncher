@@ -132,7 +132,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
       aria-labelledby="client-options-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
     >
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-sm border border-[#463714] bg-[#091428] shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#785A28] bg-[#091428] shadow-[0_28px_72px_rgba(0,0,0,0.88)]">
         <div className="flex items-center justify-between border-b border-[#1E2837] px-6 py-4">
           <div>
             <h2
@@ -150,7 +150,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close Client Options"
-            className="rounded-sm p-2 text-[#A09B8C] hover:bg-[#1E2837] hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+            className="gaming-btn-secondary rounded-xl p-2 text-[#A09B8C] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -159,17 +159,17 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
         <div
           role="tablist"
           aria-label="Client Options Sections"
-          className="flex items-center gap-2 border-b border-[#1E2837] bg-[#010A13] px-6 py-2"
+          className="flex items-center gap-2 border-b border-[#1E2837] bg-[#010A13] px-6 py-2.5"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'registry'}
             onClick={() => setActiveTab('registry')}
-            className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
               activeTab === 'registry'
-                ? 'bg-[#091428] text-[#C8AA6E] border border-[#463714]'
-                : 'text-[#A09B8C] hover:text-white border border-transparent'
+                ? 'bg-gradient-to-b from-[#152B4E] to-[#0C1930] text-[#F0E6D2] border border-[#C8AA6E]/70 shadow-[inset_0_1px_0_rgba(240,230,210,0.16)]'
+                : 'text-[#A09B8C] hover:bg-[#0D1C34] hover:text-white border border-transparent'
             }`}
           >
             <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
@@ -180,10 +180,10 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
             role="tab"
             aria-selected={activeTab === 'configini'}
             onClick={() => setActiveTab('configini')}
-            className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
               activeTab === 'configini'
-                ? 'bg-[#091428] text-[#C8AA6E] border border-[#463714]'
-                : 'text-[#A09B8C] hover:text-white border border-transparent'
+                ? 'bg-gradient-to-b from-[#152B4E] to-[#0C1930] text-[#F0E6D2] border border-[#C8AA6E]/70 shadow-[inset_0_1px_0_rgba(240,230,210,0.16)]'
+                : 'text-[#A09B8C] hover:bg-[#0D1C34] hover:text-white border border-transparent'
             }`}
           >
             <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
@@ -213,7 +213,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                           resolution: e.target.value as ResolutionPreset,
                         }))
                       }
-                      className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-3 py-2 text-sm text-[#E6E8EC] focus:border-[#C89B3C] focus:outline-none"
+                      className="w-full rounded-xl border border-[#2C3242] bg-[#0A0B0E] px-3 py-2 text-sm text-[#E6E8EC] focus:border-[#C89B3C] focus:outline-none"
                     >
                       {Object.entries(RESOLUTION_PRESETS).map(([key, info]) => (
                         <option key={key} value={key}>
@@ -239,7 +239,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                           language: e.target.value as ClientLanguage,
                         }))
                       }
-                      className="w-full rounded-md border border-[#2C3242] bg-[#0A0B0E] px-3 py-2 text-sm text-[#E6E8EC] focus:border-[#C89B3C] focus:outline-none"
+                      className="w-full rounded-xl border border-[#2C3242] bg-[#0A0B0E] px-3 py-2 text-sm text-[#E6E8EC] focus:border-[#C89B3C] focus:outline-none"
                     >
                       {LANGUAGES.map((l) => (
                         <option key={l.value} value={l.value}>
@@ -259,10 +259,10 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                           key={depth}
                           type="button"
                           onClick={() => setDraft((prev) => ({ ...prev, colorDepth: depth }))}
-                          className={`rounded-md border px-3 py-2 text-xs font-medium transition-colors ${
+                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-all duration-150 ${
                             draft.colorDepth === depth
-                              ? 'border-[#C89B3C] bg-[#C89B3C]/15 text-[#F5E6C4]'
-                              : 'border-[#2C3242] bg-[#0A0B0E] text-[#9CA3AF] hover:text-white'
+                              ? 'border-[#C89B3C] bg-gradient-to-b from-[#172B4D] to-[#0B1830] text-[#F5E6C4] shadow-[inset_0_1px_0_rgba(240,230,210,0.2)]'
+                              : 'border-[#2C3242] bg-[#0A0B0E] text-[#9CA3AF] hover:border-[#463714] hover:text-white'
                           }`}
                         >
                           {depth}-bit Color
@@ -400,10 +400,10 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                         key={presetId}
                         type="button"
                         onClick={() => setRootDraft((prev) => applyGraphicsPreset(prev, presetId))}
-                        className={`rounded-md border px-3 py-2 text-xs font-medium transition-colors ${
+                        className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-all duration-150 ${
                           rootDraft.graphics.GraphicsPreset === presetId
-                            ? 'border-[#C89B3C] bg-[#C89B3C]/15 text-[#F5E6C4]'
-                            : 'border-[#2C3242] bg-[#0A0B0E] text-[#9CA3AF] hover:text-white'
+                            ? 'border-[#C89B3C] bg-gradient-to-b from-[#172B4D] to-[#0B1830] text-[#F5E6C4] shadow-[inset_0_1px_0_rgba(240,230,210,0.2)]'
+                            : 'border-[#2C3242] bg-[#0A0B0E] text-[#9CA3AF] hover:border-[#463714] hover:text-white'
                         }`}
                       >
                         {GRAPHICS_PRESET_LABELS[presetId]}
@@ -413,7 +413,7 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                 </div>
 
                 {showRawIni && (
-                  <pre className="max-h-56 overflow-auto rounded-md border border-[#242936] bg-[#0A0B0E] p-3 font-mono text-[11px] leading-relaxed text-[#D1D5DB]">
+                  <pre className="max-h-56 overflow-auto rounded-xl border border-[#242936] bg-[#0A0B0E] p-3 font-mono text-[11px] leading-relaxed text-[#D1D5DB]">
                     {rawIniPreview}
                   </pre>
                 )}
@@ -761,13 +761,13 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-sm border border-[#1E2837] px-4 py-2 text-xs font-medium text-[#A09B8C] hover:bg-[#1E2837] hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+              className="gaming-btn-secondary rounded-xl px-4 py-2 text-xs font-semibold text-[#A09B8C] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded-sm bg-[#C8AA6E] px-5 py-2 text-xs font-semibold text-[#010A13] hover:bg-[#D9BC82] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+              className="gaming-btn-gold rounded-xl px-5 py-2 text-xs font-bold text-[#010A13] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
             >
               Save Settings
             </button>

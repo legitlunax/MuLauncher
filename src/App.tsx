@@ -141,6 +141,7 @@ export default function App() {
             clientOptions={clientOptions}
             rootConfigByServer={rootConfigByServer}
             onSaveServerRootConfig={handleSaveServerRootConfig}
+            onSaveOptions={handleSaveClientOptions}
             onOpenOptions={() => setOptionsOpen(true)}
             onRefreshState={fetchState}
           />

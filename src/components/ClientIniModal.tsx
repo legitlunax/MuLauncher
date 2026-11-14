@@ -65,7 +65,7 @@ export const ClientIniModal: React.FC<ClientIniModalProps> = ({
       aria-labelledby="client-ini-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-2xl rounded-sm border border-[#463714] bg-[#091428] shadow-2xl">
+      <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#785A28] bg-[#091428] shadow-[0_28px_72px_rgba(0,0,0,0.88)]">
         <div className="flex items-center justify-between border-b border-[#1E2837] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <FileCog className="h-5 w-5 text-[#C8AA6E]" aria-hidden="true" />
@@ -85,14 +85,14 @@ export const ClientIniModal: React.FC<ClientIniModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close launcher.ini Modal"
-            className="rounded-sm p-2 text-[#A09B8C] hover:bg-[#1E2837] hover:text-white transition-colors"
+            className="gaming-btn-secondary rounded-xl p-2 text-[#A09B8C] hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
         <form onSubmit={handleSave} className="p-6 space-y-4">
-          <div className="grid grid-cols-1 gap-3 rounded-sm border border-[#1E2837] bg-[#010A13] p-3.5 text-xs sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#1E2837] bg-[#010A13] p-3.5 text-xs sm:grid-cols-2">
             <div>
               <span className="text-[#A09B8C]">Primary Manifest URL: </span>
               <span className="font-mono text-[#C8AA6E] break-all">{resolvedManifestUrl}</span>
@@ -134,7 +134,7 @@ export const ClientIniModal: React.FC<ClientIniModalProps> = ({
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               spellCheck={false}
-              className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] p-3 font-mono text-xs leading-relaxed text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
+              className="w-full rounded-xl border border-[#1E2837] bg-[#010A13] p-3 font-mono text-xs leading-relaxed text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
             />
           </div>
 
@@ -142,7 +142,7 @@ export const ClientIniModal: React.FC<ClientIniModalProps> = ({
             <button
               type="button"
               onClick={() => downloadTextBlob('launcher.ini', draft)}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-[#463714] px-3.5 py-2 text-xs font-medium text-[#F0E6D2] hover:bg-[#1E2837]"
+              className="gaming-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-[#F0E6D2]"
             >
               <Download className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
               Download launcher.ini
@@ -152,13 +152,13 @@ export const ClientIniModal: React.FC<ClientIniModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-sm border border-[#1E2837] px-4 py-2 text-xs font-medium text-[#A09B8C] hover:bg-[#1E2837] hover:text-white"
+                className="gaming-btn-secondary rounded-xl px-4 py-2 text-xs font-semibold text-[#A09B8C] hover:text-white"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="rounded-sm bg-[#C8AA6E] px-5 py-2 text-xs font-semibold text-[#010A13] hover:bg-[#D9BC82]"
+                className="gaming-btn-gold rounded-xl px-5 py-2 text-xs font-bold text-[#010A13]"
               >
                 Save launcher.ini
               </button>
