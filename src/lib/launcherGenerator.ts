@@ -1175,8 +1175,8 @@ ${seedServersCode}
             _heroInstallButton.Click += async delegate { await InstallZipClientAsync(ActiveServer); };
             _heroBanner.Controls.Add(_heroInstallButton);
 
-            Panel card1 = BuildInfoCard(14, 312, 174, 128, "SERVER RATES", out _ratesCardTitle, out _ratesCardSub);
-            Panel card2 = BuildInfoCard(198, 312, 174, 128, "REALM ENDPOINT", out _siegeCardTitle, out _siegeCardSub);
+            Panel card1 = BuildInfoCard(14, 312, 174, 128, "SERVER RATES", _ratesCardTitle, _ratesCardSub);
+            Panel card2 = BuildInfoCard(198, 312, 174, 128, "REALM ENDPOINT", _siegeCardTitle, _siegeCardSub);
 
             _quickChatCardButton.Text = "OPEN GAME CHAT\\r\\n(LAST 30 MSGS)";
             _quickChatCardButton.AccessibleName = "Open Game Chat Tab";
@@ -1187,7 +1187,7 @@ ${seedServersCode}
             _homeModule.Controls.AddRange(new Control[] { _heroBanner, card1, card2, _quickChatCardButton });
         }
 
-        private Panel BuildInfoCard(int x, int y, int w, int h, string kicker, out Label titleLbl, out Label subLbl)
+        private Panel BuildInfoCard(int x, int y, int w, int h, string kicker, Label titleLbl, Label subLbl)
         {
             Panel p = new Panel();
             p.SetBounds(x, y, w, h);
@@ -1204,12 +1204,10 @@ ${seedServersCode}
             k.ForeColor = HextechColors.CyanAccent;
             k.SetBounds(12, 12, w - 24, 16);
 
-            titleLbl = new Label();
             titleLbl.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
             titleLbl.ForeColor = HextechColors.GoldBright;
             titleLbl.SetBounds(12, 34, w - 24, 38);
 
-            subLbl = new Label();
             subLbl.Font = new Font("Segoe UI", 8f);
             subLbl.ForeColor = HextechColors.TextMuted;
             subLbl.SetBounds(12, 76, w - 24, 40);

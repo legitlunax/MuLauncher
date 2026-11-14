@@ -469,6 +469,18 @@ test('Hextech GDI+ WinForms Launcher.cs is strictly C# 5 compatible and supports
   assert.equal(cs.includes('nameof('), false, 'C# 6 nameof() must not be used');
   assert.equal(/\n[ \t]*[A-Za-z0-9_]+\s*=\s*"[^"\r\n]*\r?\n/.test(cs), false, 'No unescaped multiline C# string literals');
 
+  // Guard against CS0192: no readonly fields passed via out or ref
+  const readonlyFields = [...cs.matchAll(/private\s+(?:static\s+)?readonly\s+\S+\s+(_?[A-Za-z0-9_]+)/g)].map(
+    (m) => m[1]
+  );
+  for (const field of readonlyFields) {
+    assert.equal(
+      new RegExp(`\\b(out|ref)\\s+${field}\\b`).test(cs),
+      false,
+      `CS0192 guard: readonly field ${field} must not be passed as out/ref`
+    );
+  }
+
   const bat = generateBuildBat(state);
   assert.match(bat, /xcopy \/E \/I \/Y \/Q Data dist\\Data/);
 });
