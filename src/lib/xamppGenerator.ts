@@ -12,10 +12,8 @@ export function generateXamppHtaccess(basePath?: string): string {
 # Works in ANY subfolder automatically (no hardcoded RewriteBase needed)
 # ============================================================================
 
-Options -Indexes
-DirectoryIndex index.html index.php
-RewriteEngine On
-# RewriteBase ${bp ? `${bp}/` : '/'}
+# Always execute index.php BEFORE index.html so repo copies never serve dev /src/main.tsx
+DirectoryIndex index.php index.html
 
 # CORS headers for web preview + launcher clients
 <IfModule mod_headers.c>
@@ -25,49 +23,56 @@ RewriteEngine On
 </IfModule>
 
 # Proper MIME types for MuOnline client binaries & configs
-AddType application/zip .zip
-AddType text/plain .ini .dat .txt
-AddType application/octet-stream .bmd .dll .exe .att .ogg
+<IfModule mod_mime.c>
+  AddType application/zip .zip
+  AddType text/plain .ini .dat .txt
+  AddType application/octet-stream .bmd .dll .exe .att .ogg
+</IfModule>
 
-# Handle CORS preflight
-RewriteCond %{REQUEST_METHOD} OPTIONS
-RewriteRule ^(.*)$ api.php [QSA,L]
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # RewriteBase ${bp ? `${bp}/` : '/'}
 
-# Map REST api/* routes seamlessly to api.php (relative to current folder)
-RewriteRule ^api/state$ api.php?route=state [QSA,L]
-RewriteRule ^api/launcher\\.ini$ api.php?route=launcher_ini [QSA,L]
-RewriteRule ^api/config\\.ini$ api.php?route=config_ini [QSA,L]
-RewriteRule ^api/manifest$ api.php?route=manifest [QSA,L]
-RewriteRule ^api/patchlist\\.txt$ api.php?route=patchlist [QSA,L]
-RewriteRule ^api/launch-handshake$ api.php?route=handshake [QSA,L]
-RewriteRule ^api/export-xampp-package$ api.php?route=export_xampp_package [QSA,L]
+  # Handle CORS preflight
+  RewriteCond %{REQUEST_METHOD} OPTIONS
+  RewriteRule ^(.*)$ api.php [QSA,L]
 
-RewriteRule ^api/servers/([^/]+)/manifest$ api.php?route=manifest&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/patchlist\\.txt$ api.php?route=patchlist&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/config\\.ini$ api.php?route=config_ini&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/client-package\\.zip$ api.php?route=client_zip&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/launch-handshake$ api.php?route=handshake&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/chat$ api.php?route=chat&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/discord/inbound$ api.php?route=discord_inbound&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/discord/widget$ api.php?route=discord_widget&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/updates/(.*)$ api.php?route=update_file&serverId=$1&file=$2 [QSA,L]
+  # Map REST api/* routes seamlessly to api.php (relative to current folder)
+  RewriteRule ^api/state$ api.php?route=state [QSA,L]
+  RewriteRule ^api/launcher\\.ini$ api.php?route=launcher_ini [QSA,L]
+  RewriteRule ^api/config\\.ini$ api.php?route=config_ini [QSA,L]
+  RewriteRule ^api/manifest$ api.php?route=manifest [QSA,L]
+  RewriteRule ^api/patchlist\\.txt$ api.php?route=patchlist [QSA,L]
+  RewriteRule ^api/launch-handshake$ api.php?route=handshake [QSA,L]
+  RewriteRule ^api/export-xampp-package$ api.php?route=export_xampp_package [QSA,L]
 
-# Admin routes
-RewriteRule ^api/admin/active-server$ api.php?route=admin_active_server [QSA,L]
-RewriteRule ^api/admin/servers$ api.php?route=admin_servers [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)$ api.php?route=admin_delete_server&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/config$ api.php?route=admin_config&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/full-client-zip$ api.php?route=admin_full_client_zip&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/main-exe$ api.php?route=admin_main_exe&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/patches$ api.php?route=admin_patches&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/patches/([^/]+)$ api.php?route=admin_patch_item&serverId=$1&itemId=$2 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/bump-version$ api.php?route=admin_bump_version&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/realms/([^/]+)$ api.php?route=admin_realm_item&serverId=$1&itemId=$2 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/news$ api.php?route=admin_news&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/news/([^/]+)$ api.php?route=admin_news_item&serverId=$1&itemId=$2 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/discord/test$ api.php?route=admin_discord_test&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/discord$ api.php?route=admin_discord&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/scan-updates$ api.php?route=admin_scan&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/manifest$ api.php?route=manifest&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/patchlist\\.txt$ api.php?route=patchlist&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/config\\.ini$ api.php?route=config_ini&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/client-package\\.zip$ api.php?route=client_zip&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/launch-handshake$ api.php?route=handshake&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/chat$ api.php?route=chat&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/discord/inbound$ api.php?route=discord_inbound&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/discord/widget$ api.php?route=discord_widget&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/updates/(.*)$ api.php?route=update_file&serverId=$1&file=$2 [QSA,L]
+
+  # Admin routes
+  RewriteRule ^api/admin/active-server$ api.php?route=admin_active_server [QSA,L]
+  RewriteRule ^api/admin/servers$ api.php?route=admin_servers [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)$ api.php?route=admin_delete_server&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/config$ api.php?route=admin_config&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/full-client-zip$ api.php?route=admin_full_client_zip&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/main-exe$ api.php?route=admin_main_exe&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/patches$ api.php?route=admin_patches&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/patches/([^/]+)$ api.php?route=admin_patch_item&serverId=$1&itemId=$2 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/bump-version$ api.php?route=admin_bump_version&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/realms/([^/]+)$ api.php?route=admin_realm_item&serverId=$1&itemId=$2 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/news$ api.php?route=admin_news&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/news/([^/]+)$ api.php?route=admin_news_item&serverId=$1&itemId=$2 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/discord/test$ api.php?route=admin_discord_test&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/discord$ api.php?route=admin_discord&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/scan-updates$ api.php?route=admin_scan&serverId=$1 [QSA,L]
+</IfModule>
 `;
 }
 
@@ -536,6 +541,56 @@ switch ($route) {
         ], $maint ? 403 : 200);
         break;
 
+    case 'admin_active_server':
+        $nextId = trim((string)($body['serverId'] ?? ''));
+        $found = false;
+        foreach ($state['servers'] as $candidate) {
+            if ($candidate['id'] === $nextId) {
+                $found = true;
+                break;
+            }
+        }
+        if (!$found) json_out(['error' => 'Server not found.'], 404);
+        $state['activeServerId'] = $nextId;
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_servers':
+        $name = trim((string)($body['serverName'] ?? ''));
+        $host = trim((string)($body['connectServerHost'] ?? ''));
+        $port = (int)($body['connectServerPort'] ?? 44405);
+        if (!$name || !$host) json_out(['error' => 'serverName and connectServerHost are required.'], 400);
+        $baseSrv = $srv ?: $state['servers'][0];
+        $newId = 'srv-' . bin2hex(random_bytes(3));
+        $clone = $baseSrv;
+        $clone['id'] = $newId;
+        $clone['shortCode'] = strtoupper(trim((string)($body['shortCode'] ?? 'NEW')));
+        $clone['seasonBadge'] = (string)($body['seasonLabel'] ?? $clone['seasonBadge']);
+        $clone['tagline'] = (string)($body['tagline'] ?? $clone['tagline']);
+        $clone['config']['serverName'] = $name;
+        $clone['config']['connectServerHost'] = $host;
+        $clone['config']['connectServerPort'] = $port > 0 ? $port : 44405;
+        $clone['config']['seasonLabel'] = $clone['seasonBadge'];
+        $state['servers'][] = $clone;
+        $state['activeServerId'] = $newId;
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_delete_server':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        if (count($state['servers']) <= 1) json_out(['error' => 'Cannot delete the last server.'], 400);
+        $state['servers'] = array_values(array_filter($state['servers'], function ($s) use ($srv) {
+            return $s['id'] !== $srv['id'];
+        }));
+        if ($state['activeServerId'] === $srv['id']) {
+            $state['activeServerId'] = $state['servers'][0]['id'];
+        }
+        save_state($state);
+        json_out($state);
+        break;
+
     case 'admin_config':
         if (!$srv) json_out(['error' => 'Server not found.'], 404);
         foreach ($state['servers'] as &$item) {
@@ -544,6 +599,7 @@ switch ($route) {
                 break;
             }
         }
+        unset($item);
         save_state($state);
         json_out($state);
         break;

@@ -4,10 +4,8 @@
 # Works in ANY subfolder automatically (no hardcoded RewriteBase needed)
 # ============================================================================
 
-Options -Indexes
-DirectoryIndex index.html index.php
-RewriteEngine On
-# RewriteBase /mu-launcher/
+# Always execute index.php BEFORE index.html so repo copies never serve dev /src/main.tsx
+DirectoryIndex index.php index.html
 
 # CORS headers for web preview + launcher clients
 <IfModule mod_headers.c>
@@ -17,46 +15,53 @@ RewriteEngine On
 </IfModule>
 
 # Proper MIME types for MuOnline client binaries & configs
-AddType application/zip .zip
-AddType text/plain .ini .dat .txt
-AddType application/octet-stream .bmd .dll .exe .att .ogg
+<IfModule mod_mime.c>
+  AddType application/zip .zip
+  AddType text/plain .ini .dat .txt
+  AddType application/octet-stream .bmd .dll .exe .att .ogg
+</IfModule>
 
-# Handle CORS preflight
-RewriteCond %{REQUEST_METHOD} OPTIONS
-RewriteRule ^(.*)$ api.php [QSA,L]
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # RewriteBase /mu-launcher/
 
-# Map REST api/* routes seamlessly to api.php (relative to current folder)
-RewriteRule ^api/state$ api.php?route=state [QSA,L]
-RewriteRule ^api/launcher\.ini$ api.php?route=launcher_ini [QSA,L]
-RewriteRule ^api/config\.ini$ api.php?route=config_ini [QSA,L]
-RewriteRule ^api/manifest$ api.php?route=manifest [QSA,L]
-RewriteRule ^api/patchlist\.txt$ api.php?route=patchlist [QSA,L]
-RewriteRule ^api/launch-handshake$ api.php?route=handshake [QSA,L]
-RewriteRule ^api/export-xampp-package$ api.php?route=export_xampp_package [QSA,L]
+  # Handle CORS preflight
+  RewriteCond %{REQUEST_METHOD} OPTIONS
+  RewriteRule ^(.*)$ api.php [QSA,L]
 
-RewriteRule ^api/servers/([^/]+)/manifest$ api.php?route=manifest&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/patchlist\.txt$ api.php?route=patchlist&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/config\.ini$ api.php?route=config_ini&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/client-package\.zip$ api.php?route=client_zip&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/launch-handshake$ api.php?route=handshake&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/chat$ api.php?route=chat&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/discord/inbound$ api.php?route=discord_inbound&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/discord/widget$ api.php?route=discord_widget&serverId=$1 [QSA,L]
-RewriteRule ^api/servers/([^/]+)/updates/(.*)$ api.php?route=update_file&serverId=$1&file=$2 [QSA,L]
+  # Map REST api/* routes seamlessly to api.php (relative to current folder)
+  RewriteRule ^api/state$ api.php?route=state [QSA,L]
+  RewriteRule ^api/launcher\.ini$ api.php?route=launcher_ini [QSA,L]
+  RewriteRule ^api/config\.ini$ api.php?route=config_ini [QSA,L]
+  RewriteRule ^api/manifest$ api.php?route=manifest [QSA,L]
+  RewriteRule ^api/patchlist\.txt$ api.php?route=patchlist [QSA,L]
+  RewriteRule ^api/launch-handshake$ api.php?route=handshake [QSA,L]
+  RewriteRule ^api/export-xampp-package$ api.php?route=export_xampp_package [QSA,L]
 
-# Admin routes
-RewriteRule ^api/admin/active-server$ api.php?route=admin_active_server [QSA,L]
-RewriteRule ^api/admin/servers$ api.php?route=admin_servers [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)$ api.php?route=admin_delete_server&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/config$ api.php?route=admin_config&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/full-client-zip$ api.php?route=admin_full_client_zip&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/main-exe$ api.php?route=admin_main_exe&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/patches$ api.php?route=admin_patches&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/patches/([^/]+)$ api.php?route=admin_patch_item&serverId=$1&itemId=$2 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/bump-version$ api.php?route=admin_bump_version&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/realms/([^/]+)$ api.php?route=admin_realm_item&serverId=$1&itemId=$2 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/news$ api.php?route=admin_news&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/news/([^/]+)$ api.php?route=admin_news_item&serverId=$1&itemId=$2 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/discord/test$ api.php?route=admin_discord_test&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/discord$ api.php?route=admin_discord&serverId=$1 [QSA,L]
-RewriteRule ^api/admin/servers/([^/]+)/scan-updates$ api.php?route=admin_scan&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/manifest$ api.php?route=manifest&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/patchlist\.txt$ api.php?route=patchlist&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/config\.ini$ api.php?route=config_ini&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/client-package\.zip$ api.php?route=client_zip&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/launch-handshake$ api.php?route=handshake&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/chat$ api.php?route=chat&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/discord/inbound$ api.php?route=discord_inbound&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/discord/widget$ api.php?route=discord_widget&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/updates/(.*)$ api.php?route=update_file&serverId=$1&file=$2 [QSA,L]
+
+  # Admin routes
+  RewriteRule ^api/admin/active-server$ api.php?route=admin_active_server [QSA,L]
+  RewriteRule ^api/admin/servers$ api.php?route=admin_servers [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)$ api.php?route=admin_delete_server&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/config$ api.php?route=admin_config&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/full-client-zip$ api.php?route=admin_full_client_zip&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/main-exe$ api.php?route=admin_main_exe&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/patches$ api.php?route=admin_patches&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/patches/([^/]+)$ api.php?route=admin_patch_item&serverId=$1&itemId=$2 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/bump-version$ api.php?route=admin_bump_version&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/realms/([^/]+)$ api.php?route=admin_realm_item&serverId=$1&itemId=$2 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/news$ api.php?route=admin_news&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/news/([^/]+)$ api.php?route=admin_news_item&serverId=$1&itemId=$2 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/discord/test$ api.php?route=admin_discord_test&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/discord$ api.php?route=admin_discord&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/scan-updates$ api.php?route=admin_scan&serverId=$1 [QSA,L]
+</IfModule>

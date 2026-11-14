@@ -451,6 +451,56 @@ switch ($route) {
         ], $maint ? 403 : 200);
         break;
 
+    case 'admin_active_server':
+        $nextId = trim((string)($body['serverId'] ?? ''));
+        $found = false;
+        foreach ($state['servers'] as $candidate) {
+            if ($candidate['id'] === $nextId) {
+                $found = true;
+                break;
+            }
+        }
+        if (!$found) json_out(['error' => 'Server not found.'], 404);
+        $state['activeServerId'] = $nextId;
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_servers':
+        $name = trim((string)($body['serverName'] ?? ''));
+        $host = trim((string)($body['connectServerHost'] ?? ''));
+        $port = (int)($body['connectServerPort'] ?? 44405);
+        if (!$name || !$host) json_out(['error' => 'serverName and connectServerHost are required.'], 400);
+        $baseSrv = $srv ?: $state['servers'][0];
+        $newId = 'srv-' . bin2hex(random_bytes(3));
+        $clone = $baseSrv;
+        $clone['id'] = $newId;
+        $clone['shortCode'] = strtoupper(trim((string)($body['shortCode'] ?? 'NEW')));
+        $clone['seasonBadge'] = (string)($body['seasonLabel'] ?? $clone['seasonBadge']);
+        $clone['tagline'] = (string)($body['tagline'] ?? $clone['tagline']);
+        $clone['config']['serverName'] = $name;
+        $clone['config']['connectServerHost'] = $host;
+        $clone['config']['connectServerPort'] = $port > 0 ? $port : 44405;
+        $clone['config']['seasonLabel'] = $clone['seasonBadge'];
+        $state['servers'][] = $clone;
+        $state['activeServerId'] = $newId;
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_delete_server':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        if (count($state['servers']) <= 1) json_out(['error' => 'Cannot delete the last server.'], 400);
+        $state['servers'] = array_values(array_filter($state['servers'], function ($s) use ($srv) {
+            return $s['id'] !== $srv['id'];
+        }));
+        if ($state['activeServerId'] === $srv['id']) {
+            $state['activeServerId'] = $state['servers'][0]['id'];
+        }
+        save_state($state);
+        json_out($state);
+        break;
+
     case 'admin_config':
         if (!$srv) json_out(['error' => 'Server not found.'], 404);
         foreach ($state['servers'] as &$item) {
@@ -459,6 +509,7 @@ switch ($route) {
                 break;
             }
         }
+        unset($item);
         save_state($state);
         json_out($state);
         break;

@@ -367,7 +367,9 @@ test('XAMPP BasePath normalization, launcher.ini [Discord] + subfolder URLs, and
   );
 
   const htaccess = generateXamppHtaccess('/mu-launcher');
-  assert.match(htaccess, /DirectoryIndex index\.html index\.php/);
+  assert.match(htaccess, /DirectoryIndex index\.php index\.html/);
+  assert.doesNotMatch(htaccess, /Options -Indexes/);
+  assert.match(htaccess, /<IfModule mod_rewrite\.c>/);
   assert.match(htaccess, /api\.php\?route=chat&serverId=\$1/);
   assert.match(htaccess, /api\.php\?route=client_zip&serverId=\$1/);
 
