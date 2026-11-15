@@ -7,7 +7,16 @@ function escapeCSharpString(input: string): string {
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')
     .replace(/\r/g, '\\r')
-    .replace(/\n/g, '\\n');
+    .replace(/\n/g, '\\n')
+    .replace(/[^\x00-\x7F]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+function escapeXmlText(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function getPrimaryServer(stateOrServer: WebServerState | ServerProfile): ServerProfile {
@@ -73,8 +82,8 @@ export function generateCsproj(stateOrServer: WebServerState | ServerProfile): s
     <AssemblyName>Launcher</AssemblyName>
     <RootNamespace>MuOnlineLauncher</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Product>${escapeCSharpString(srv.config.serverName)} Launcher</Product>
-    <Version>${escapeCSharpString(srv.config.minLauncherVersion)}</Version>
+    <Product>${escapeXmlText(srv.config.serverName)} Launcher</Product>
+    <Version>${escapeXmlText(srv.config.minLauncherVersion)}</Version>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.IO.Compression" />
@@ -100,8 +109,8 @@ export function generateCsproj(stateOrServer: WebServerState | ServerProfile): s
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>${rid}</RuntimeIdentifier>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <Product>${escapeCSharpString(srv.config.serverName)} Launcher</Product>
-    <Version>${escapeCSharpString(srv.config.minLauncherVersion)}</Version>
+    <Product>${escapeXmlText(srv.config.serverName)} Launcher</Product>
+    <Version>${escapeXmlText(srv.config.minLauncherVersion)}</Version>
   </PropertyGroup>
 </Project>
 `;
@@ -122,7 +131,7 @@ set "CSC=%SystemRoot%\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe"
 if not exist "%CSC%" set "CSC=%SystemRoot%\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe"
 if not exist "%CSC%" goto :try_dotnet
 echo [INFO] Compiling natively with built-in Windows .NET 4.x csc.exe...
-"%CSC%" /nologo /target:winexe /platform:x86 /optimize+ /win32manifest:app.manifest /out:dist\\Launcher.exe ^
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x86 /optimize+ /win32manifest:app.manifest /out:dist\\Launcher.exe ^
   /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
   Launcher.cs
 if %ERRORLEVEL% NEQ 0 (
@@ -559,6 +568,54 @@ namespace MuOnlineLauncher
             using (var pen = new Pen(active ? MaterialBlue : MaterialOutlineVariant, active ? 1.6f : 1.0f))
                 g.DrawEllipse(pen, r);
         }
+
+        public static void DrawDiscordGlyph(Graphics g, float cx, float cy, float size, Color fill)
+        {
+            float u = size / 24.0f;
+            float ox = cx - 12.0f * u;
+            float oy = cy - 12.0f * u;
+            using (var gp = new GraphicsPath(FillMode.Alternate))
+            {
+                PointF[] hull = new PointF[] {
+                    new PointF(ox + 20.32f * u, oy + 4.37f * u),
+                    new PointF(ox + 15.43f * u, oy + 2.86f * u),
+                    new PointF(ox + 14.74f * u, oy + 4.14f * u),
+                    new PointF(ox + 9.26f * u, oy + 4.14f * u),
+                    new PointF(ox + 8.57f * u, oy + 2.86f * u),
+                    new PointF(ox + 3.68f * u, oy + 4.37f * u),
+                    new PointF(ox + 0.65f * u, oy + 11.20f * u),
+                    new PointF(ox + 0.10f * u, oy + 18.06f * u),
+                    new PointF(ox + 6.12f * u, oy + 21.14f * u),
+                    new PointF(ox + 7.39f * u, oy + 19.04f * u),
+                    new PointF(ox + 5.51f * u, oy + 18.14f * u),
+                    new PointF(ox + 5.95f * u, oy + 17.84f * u),
+                    new PointF(ox + 12.00f * u, oy + 19.22f * u),
+                    new PointF(ox + 18.05f * u, oy + 17.84f * u),
+                    new PointF(ox + 18.49f * u, oy + 18.14f * u),
+                    new PointF(ox + 16.61f * u, oy + 19.04f * u),
+                    new PointF(ox + 17.88f * u, oy + 21.14f * u),
+                    new PointF(ox + 23.90f * u, oy + 18.06f * u),
+                    new PointF(ox + 23.35f * u, oy + 11.20f * u)
+                };
+                gp.AddClosedCurve(hull, 0.25f);
+                gp.AddEllipse(ox + 5.86f * u, oy + 10.49f * u, 4.31f * u, 4.84f * u);
+                gp.AddEllipse(ox + 13.84f * u, oy + 10.49f * u, 4.31f * u, 4.84f * u);
+                using (var br = new SolidBrush(fill))
+                    g.FillPath(br, gp);
+            }
+        }
+
+        public static void DrawExternalArrow(Graphics g, float x, float y, Color color)
+        {
+            using (var p = new Pen(color, 1.2f))
+            {
+                g.DrawLine(p, x, y + 6, x + 6, y);
+                g.DrawLine(p, x + 2, y, x + 6, y);
+                g.DrawLine(p, x + 6, y, x + 6, y + 4);
+                g.DrawLine(p, x, y + 2, x, y + 6);
+                g.DrawLine(p, x, y + 6, x + 4, y + 6);
+            }
+        }
     }
 
     public sealed class DoubleBufferedPanel : Panel
@@ -667,7 +724,7 @@ namespace MuOnlineLauncher
                 }
                 if (_selectedTab)
                 {
-                    Rectangle barRect = new Rectangle(8, Height - 3, Math.Max(10, Width - 16), 3);
+                    Rectangle barRect = new Rectangle(10, Math.Max(4, Height - 6), Math.Max(10, Width - 20), 2);
                     using (var ind = new SolidBrush(HextechColors.MaterialBlue))
                         g.FillRectangle(ind, barRect);
                 }
@@ -1003,45 +1060,60 @@ namespace MuOnlineLauncher
                     HextechColors.DrawMaterialBorder(g, ClientRectangle, 8, _hover ? HextechColors.MaterialOutline : HextechColors.MaterialOutlineVariant, 1.0f);
                     Color iconClr = HextechColors.MaterialBlue;
                     if (_glyph == HextechGlyphKind.Notes || _glyph == HextechGlyphKind.Store) iconClr = HextechColors.GoldPrimary;
-                    else if (_glyph == HextechGlyphKind.Chat) iconClr = HextechColors.DiscordText;
+                    else if (_glyph == HextechGlyphKind.Chat) iconClr = Color.FromArgb(168, 183, 245);
                     else if (_glyph == HextechGlyphKind.Register) iconClr = HextechColors.EmeraldOnline;
                     int mx = Width / 2;
                     using (var p = new Pen(iconClr, 1.4f))
                     {
                         if (_glyph == HextechGlyphKind.Notes)
                         {
-                            g.DrawRectangle(p, mx - 5, 6, 10, 12);
-                            g.DrawLine(p, mx - 3, 10, mx + 3, 10);
-                            g.DrawLine(p, mx - 3, 13, mx + 2, 13);
+                            Point[] docPts = new Point[] {
+                                new Point(mx - 5, 6), new Point(mx + 2, 6), new Point(mx + 5, 9),
+                                new Point(mx + 5, 19), new Point(mx - 5, 19)
+                            };
+                            g.DrawPolygon(p, docPts);
+                            g.DrawLine(p, mx + 2, 6, mx + 2, 9);
+                            g.DrawLine(p, mx + 2, 9, mx + 5, 9);
+                            g.DrawLine(p, mx - 3, 12, mx + 3, 12);
+                            g.DrawLine(p, mx - 3, 15, mx + 2, 15);
                         }
                         else if (_glyph == HextechGlyphKind.Chat)
                         {
-                            g.DrawEllipse(p, mx - 6, 6, 12, 10);
-                            g.DrawLine(p, mx - 3, 16, mx - 5, 19);
+                            using (var bp = HextechColors.MakeRoundedRectPath(new Rectangle(mx - 6, 6, 12, 9), 3))
+                                g.DrawPath(p, bp);
+                            g.DrawLine(p, mx - 3, 15, mx - 5, 18);
+                            g.DrawLine(p, mx - 5, 18, mx, 15);
                         }
                         else if (_glyph == HextechGlyphKind.Register)
                         {
-                            g.DrawEllipse(p, mx - 5, 6, 6, 6);
-                            g.DrawArc(p, mx - 7, 13, 10, 6, 180, 180);
-                            g.DrawLine(p, mx + 4, 8, mx + 4, 14);
-                            g.DrawLine(p, mx + 1, 11, mx + 7, 11);
+                            g.DrawEllipse(p, mx - 6, 6, 6, 6);
+                            g.DrawArc(p, mx - 8, 13, 10, 6, 180, 180);
+                            g.DrawLine(p, mx + 5, 8, mx + 5, 14);
+                            g.DrawLine(p, mx + 2, 11, mx + 8, 11);
                         }
                         else if (_glyph == HextechGlyphKind.Store)
                         {
-                            g.DrawRectangle(p, mx - 5, 10, 10, 8);
-                            g.DrawArc(p, mx - 3, 6, 6, 6, 180, 180);
+                            using (var bagPath = HextechColors.MakeRoundedRectPath(new Rectangle(mx - 5, 10, 10, 9), 2))
+                                g.DrawPath(p, bagPath);
+                            g.DrawArc(p, mx - 3, 6, 6, 7, 180, 180);
                         }
                         else
                         {
                             g.DrawArc(p, mx - 4, 6, 8, 8, 0, 180);
                             g.DrawLine(p, mx - 4, 6, mx + 4, 6);
+                            g.DrawLine(p, mx - 4, 8, mx - 6, 8);
+                            g.DrawLine(p, mx - 6, 8, mx - 6, 11);
+                            g.DrawLine(p, mx - 6, 11, mx - 3, 11);
+                            g.DrawLine(p, mx + 4, 8, mx + 6, 8);
+                            g.DrawLine(p, mx + 6, 8, mx + 6, 11);
+                            g.DrawLine(p, mx + 6, 11, mx + 3, 11);
                             g.DrawLine(p, mx, 14, mx, 17);
-                            g.DrawLine(p, mx - 3, 17, mx + 3, 17);
+                            g.DrawLine(p, mx - 3, 18, mx + 3, 18);
                         }
                     }
-                    using (var f = new Font("Segoe UI", 7f, FontStyle.Bold))
+                    using (var f = new Font("Segoe UI", 6.8f, FontStyle.Bold))
                     {
-                        TextRenderer.DrawText(g, Text.ToUpperInvariant(), f, new Rectangle(0, 22, Width, 16), _hover ? Color.White : HextechColors.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, Text.ToUpperInvariant(), f, new Rectangle(1, 23, Width - 2, 15), _hover ? Color.White : HextechColors.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
                     }
                     return;
                 }
@@ -1067,55 +1139,49 @@ namespace MuOnlineLauncher
             int y = Height / 2 + (_down ? 1 : 0);
             if (_glyph == HextechGlyphKind.Discord)
             {
-                using (var dp = new GraphicsPath(FillMode.Alternate))
-                {
-                    PointF[] hull = new PointF[] {
-                        new PointF(x - 6.2f, y - 4.2f),
-                        new PointF(x - 3.0f, y - 5.2f),
-                        new PointF(x - 2.2f, y - 3.8f),
-                        new PointF(x + 2.2f, y - 3.8f),
-                        new PointF(x + 3.0f, y - 5.2f),
-                        new PointF(x + 6.2f, y - 4.2f),
-                        new PointF(x + 7.8f, y + 2.4f),
-                        new PointF(x + 4.8f, y + 4.9f),
-                        new PointF(x + 2.9f, y + 4.0f),
-                        new PointF(x + 2.1f, y + 2.9f),
-                        new PointF(x - 2.1f, y + 2.9f),
-                        new PointF(x - 2.9f, y + 4.0f),
-                        new PointF(x - 4.8f, y + 4.9f),
-                        new PointF(x - 7.8f, y + 2.4f)
-                    };
-                    dp.AddClosedCurve(hull, 0.35f);
-                    dp.AddEllipse(x - 3.8f, y - 1.5f, 2.5f, 2.9f);
-                    dp.AddEllipse(x + 1.3f, y - 1.5f, 2.5f, 2.9f);
-                    using (var fill = new SolidBrush(stroke))
-                    {
-                        g.FillPath(fill, dp);
-                    }
-                }
+                HextechColors.DrawDiscordGlyph(g, x, y, 16.0f, stroke);
                 return;
             }
 
-            using (var p = new Pen(stroke, 1.5f))
+            using (var p = new Pen(stroke, 1.45f))
             {
                 if (_glyph == HextechGlyphKind.Chat)
                 {
-                    g.DrawEllipse(p, x - 6, y - 5, 12, 9);
-                    g.DrawLine(p, x - 3, y + 4, x - 5, y + 7);
+                    using (var bp = HextechColors.MakeRoundedRectPath(new Rectangle(x - 6, y - 5, 12, 8), 3))
+                        g.DrawPath(p, bp);
+                    g.DrawLine(p, x - 3, y + 3, x - 5, y + 6);
                 }
                 else if (_glyph == HextechGlyphKind.Gear)
                 {
-                    g.DrawEllipse(p, x - 4, y - 4, 8, 8);
-                    g.DrawLine(p, x, y - 7, x, y - 5);
-                    g.DrawLine(p, x, y + 5, x, y + 7);
-                    g.DrawLine(p, x - 7, y, x - 5, y);
-                    g.DrawLine(p, x + 5, y, x + 7, y);
+                    g.DrawEllipse(p, x - 3.0f, y - 3.0f, 6.0f, 6.0f);
+                    for (int t = 0; t < 8; t++)
+                    {
+                        double ang = t * Math.PI / 4.0;
+                        float x1 = x + (float)(4.6 * Math.Cos(ang));
+                        float y1 = y + (float)(4.6 * Math.Sin(ang));
+                        float x2 = x + (float)(6.7 * Math.Cos(ang));
+                        float y2 = y + (float)(6.7 * Math.Sin(ang));
+                        g.DrawLine(p, x1, y1, x2, y2);
+                    }
                 }
-                else if (_glyph == HextechGlyphKind.IniDoc || _glyph == HextechGlyphKind.News || _glyph == HextechGlyphKind.Notes)
+                else if (_glyph == HextechGlyphKind.IniDoc)
+                {
+                    Point[] docPts = new Point[] {
+                        new Point(x - 5, y - 6), new Point(x + 2, y - 6), new Point(x + 5, y - 3),
+                        new Point(x + 5, y + 6), new Point(x - 5, y + 6)
+                    };
+                    g.DrawPolygon(p, docPts);
+                    g.DrawLine(p, x + 2, y - 6, x + 2, y - 3);
+                    g.DrawLine(p, x + 2, y - 3, x + 5, y - 3);
+                    g.DrawLine(p, x - 3, y, x + 3, y);
+                    g.DrawLine(p, x - 3, y + 3, x + 1, y + 3);
+                }
+                else if (_glyph == HextechGlyphKind.News || _glyph == HextechGlyphKind.Notes)
                 {
                     g.DrawRectangle(p, x - 5, y - 6, 10, 12);
-                    g.DrawLine(p, x - 2, y - 2, x + 2, y - 2);
-                    g.DrawLine(p, x - 2, y + 1, x + 2, y + 1);
+                    g.DrawLine(p, x - 3, y - 3, x + 3, y - 3);
+                    g.DrawLine(p, x - 3, y, x + 3, y);
+                    g.DrawLine(p, x - 3, y + 3, x + 1, y + 3);
                 }
                 else if (_glyph == HextechGlyphKind.ExpandRail)
                 {
@@ -1124,19 +1190,28 @@ namespace MuOnlineLauncher
                 }
                 else if (_glyph == HextechGlyphKind.Events)
                 {
-                    g.DrawEllipse(p, new Rectangle(x - 6, y - 6, 12, 12));
-                    g.DrawEllipse(p, new Rectangle(x - 2, y - 2, 4, 4));
+                    g.DrawLine(p, x - 5, y - 5, x + 5, y + 5);
+                    g.DrawLine(p, x + 5, y - 5, x - 5, y + 5);
+                    g.DrawLine(p, x - 5, y + 2, x - 2, y + 5);
+                    g.DrawLine(p, x + 5, y + 2, x + 2, y + 5);
                 }
                 else if (_glyph == HextechGlyphKind.Globe)
                 {
                     g.DrawEllipse(p, x - 6, y - 6, 12, 12);
+                    g.DrawEllipse(p, x - 3, y - 6, 6, 12);
                     g.DrawLine(p, x - 6, y, x + 6, y);
-                    g.DrawLine(p, x, y - 6, x, y + 6);
                 }
                 else
                 {
-                    g.DrawArc(p, x - 5, y - 5, 10, 10, 30, 290);
-                    g.DrawLine(p, x + 3, y - 5, x + 6, y - 2);
+                    g.DrawArc(p, x - 5, y - 5, 10, 10, 35, 285);
+                    using (var arrowBr = new SolidBrush(stroke))
+                    {
+                        g.FillPolygon(arrowBr, new PointF[] {
+                            new PointF(x + 6.5f, y - 1.5f),
+                            new PointF(x + 2.5f, y - 5.2f),
+                            new PointF(x + 2.5f, y - 0.5f)
+                        });
+                    }
                 }
             }
         }
@@ -1154,6 +1229,7 @@ namespace MuOnlineLauncher
     {
         private bool _hover;
         private Image _bgImage;
+        private Image _avatarImage;
         private string _kicker = "";
         private Color _kickerColor = HextechColors.CyanAccent;
         private PromoCardBadge _badge = PromoCardBadge.None;
@@ -1162,6 +1238,12 @@ namespace MuOnlineLauncher
         {
             get { return _bgImage; }
             set { _bgImage = value; Invalidate(); }
+        }
+
+        public Image AvatarArt
+        {
+            get { return _avatarImage; }
+            set { _avatarImage = value; Invalidate(); }
         }
 
         public string Kicker
@@ -1186,8 +1268,8 @@ namespace MuOnlineLauncher
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
             Cursor = Cursors.Hand;
-            Font = new Font("Georgia", 9f, FontStyle.Bold);
-            Size = new Size(228, 134);
+            Font = new Font("Georgia", 8.2f, FontStyle.Bold);
+            Size = new Size(228, 54);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -1209,60 +1291,79 @@ namespace MuOnlineLauncher
             using (var shellClear = new SolidBrush(HextechColors.BgRail))
                 g.FillRectangle(shellClear, full);
 
-            using (var cardPath = HextechColors.MakeRoundedRectPath(cardBounds, 12))
+            using (var cardPath = HextechColors.MakeRoundedRectPath(cardBounds, 10))
             {
                 Region prevClip = g.Clip;
                 g.SetClip(cardPath);
-                using (var baseBg = new SolidBrush(HextechColors.BgCard))
+                using (var baseBg = new SolidBrush(_badge == PromoCardBadge.Chat && _hover ? HextechColors.MaterialSurfaceHigh : HextechColors.BgCard))
                     g.FillRectangle(baseBg, full);
 
-                if (_bgImage != null)
+                if (_bgImage != null && _badge != PromoCardBadge.Chat)
                 {
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     float scale = Math.Max((float)full.Width / _bgImage.Width, (float)full.Height / _bgImage.Height);
                     int w = (int)(_bgImage.Width * scale);
                     int h = (int)(_bgImage.Height * scale);
                     g.DrawImage(_bgImage, (full.Width - w) / 2, (full.Height - h) / 2, w, h);
-                    using (var dim = new SolidBrush(Color.FromArgb(_hover ? 95 : 130, 17, 19, 24)))
+                    using (var dim = new SolidBrush(Color.FromArgb(_hover ? 140 : 175, 17, 19, 24)))
                         g.FillRectangle(dim, full);
+                    using (var sideFade = new LinearGradientBrush(full, Color.FromArgb(242, 17, 19, 24), Color.FromArgb(140, 17, 19, 24), LinearGradientMode.Horizontal))
+                        g.FillRectangle(sideFade, full);
                 }
-
-                using (var topDim = new LinearGradientBrush(full, Color.FromArgb(45, 17, 19, 24), Color.FromArgb(240, 17, 19, 24), LinearGradientMode.Vertical))
-                    g.FillRectangle(topDim, full);
 
                 g.Clip = prevClip;
             }
 
-            HextechColors.DrawMaterialBorder(g, full, 12, _hover ? HextechColors.MaterialOutline : HextechColors.MaterialOutlineVariant, 1.0f);
+            HextechColors.DrawMaterialBorder(g, full, 10, _hover ? HextechColors.MaterialOutline : HextechColors.MaterialOutlineSubtle, 1.0f);
 
-            int textX = 12;
-            int iconOffset = 0;
+            int contentX = 11;
+            if (_badge == PromoCardBadge.Chat && _avatarImage != null)
+            {
+                int avY = (full.Height - 24) / 2;
+                Rectangle avRect = new Rectangle(11, avY, 24, 24);
+                g.DrawImage(_avatarImage, avRect);
+                using (var avPen = new Pen(HextechColors.MaterialOutlineVariant, 1.0f))
+                    g.DrawEllipse(avPen, avRect);
+                contentX = 42;
+            }
+
+            Color titleClr = _badge == PromoCardBadge.Chat ? Color.FromArgb(168, 183, 245) : HextechColors.GoldBright;
+            Color glyphClr = _badge == PromoCardBadge.Chat ? Color.FromArgb(168, 183, 245) : HextechColors.GoldPrimary;
+            int titleIconOffset = 0;
             if (_badge == PromoCardBadge.Siege || _badge == PromoCardBadge.Chat)
             {
-                iconOffset = 15;
-                using (var p = new Pen(_kickerColor, 1.3f))
+                titleIconOffset = 15;
+                using (var p = new Pen(glyphClr, 1.3f))
                 {
                     if (_badge == PromoCardBadge.Siege)
                     {
-                        int iy = full.Height - 40;
-                        g.DrawLine(p, textX + 1, iy - 4, textX + 9, iy + 4);
-                        g.DrawLine(p, textX + 9, iy - 4, textX + 1, iy + 4);
+                        g.DrawLine(p, contentX + 1, 13, contentX + 9, 21);
+                        g.DrawLine(p, contentX + 9, 13, contentX + 1, 21);
                     }
                     else
                     {
-                        int iy = full.Height - 44;
-                        g.DrawRectangle(p, textX + 1, iy, 9, 7);
-                        g.DrawLine(p, textX + 3, iy + 7, textX + 1, iy + 10);
+                        using (var bp = HextechColors.MakeRoundedRectPath(new Rectangle(contentX, 13, 10, 7), 2))
+                            g.DrawPath(p, bp);
+                        g.DrawLine(p, contentX + 2, 20, contentX + 1, 22);
                     }
                 }
             }
 
-            Rectangle kRect = new Rectangle(textX + iconOffset, full.Height - 48, full.Width - 22 - iconOffset, 16);
-            using (var kFont = new Font("Consolas", 7.8f, FontStyle.Bold))
+            int rightPad = 20;
+            Rectangle tRect = new Rectangle(contentX + titleIconOffset, 9, Math.Max(40, full.Width - contentX - titleIconOffset - rightPad), 17);
+            TextRenderer.DrawText(g, Text.ToUpperInvariant(), Font, tRect, titleClr, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            Rectangle kRect = new Rectangle(contentX, 28, Math.Max(40, full.Width - contentX - rightPad), 16);
+            using (var kFont = new Font("Consolas", 7.6f, FontStyle.Bold))
                 TextRenderer.DrawText(g, _kicker, kFont, kRect, _kickerColor, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-            Rectangle tRect = new Rectangle(12, full.Height - 28, full.Width - 24, 22);
-            TextRenderer.DrawText(g, Text.ToUpperInvariant(), Font, tRect, HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            int chX = full.Width - 13;
+            int chY = full.Height / 2;
+            using (var chPen = new Pen(_hover ? Color.White : HextechColors.TextMuted, 1.4f))
+            {
+                g.DrawLine(chPen, chX - 3, chY - 4, chX + 1, chY);
+                g.DrawLine(chPen, chX + 1, chY, chX - 3, chY + 4);
+            }
         }
     }
 
@@ -1393,7 +1494,7 @@ namespace MuOnlineLauncher
 
         public override string ToString()
         {
-            return ShortCode + " · " + ExpRate.Split(' ')[0];
+            return ShortCode + " \\u00b7 " + ExpRate.Split(' ')[0];
         }
     }
 
@@ -1660,16 +1761,17 @@ ${seedServersCode}
             "Season 13", "Season 15", "Season 16", "Season 17",
             "Season 17", "Season 18", "Season 20", "Season 21-22"
         };
+        private readonly DoubleBufferedPanel _profileEditBadge = new DoubleBufferedPanel();
+        private readonly DoubleBufferedPanel _railScrollBody = new DoubleBufferedPanel();
         private readonly DoubleBufferedPanel _railSectionHead = new DoubleBufferedPanel();
-        private readonly Label _railSectionHeadLabel = new Label();
         private readonly DoubleBufferedPanel _heroBanner = new DoubleBufferedPanel();
         private readonly HextechButton _heroReadMoreButton = new HextechButton();
         private readonly DoubleBufferedPanel _railNewsPanel = new DoubleBufferedPanel();
         private readonly HextechPromoCard _siegePromoCard = new HextechPromoCard();
         private readonly HextechPromoCard _chatPromoCard = new HextechPromoCard();
         private readonly DoubleBufferedPanel _railFooter = new DoubleBufferedPanel();
-        private readonly LinkLabel _portalLink = new LinkLabel();
-        private readonly LinkLabel _discordLink = new LinkLabel();
+        private readonly DoubleBufferedPanel _portalFooterBtn = new DoubleBufferedPanel();
+        private readonly DoubleBufferedPanel _discordFooterBtn = new DoubleBufferedPanel();
         private readonly HextechIconButton _compactExpandBtn = new HextechIconButton();
         private readonly HextechIconButton _compactNewsBtn = new HextechIconButton();
         private readonly HextechIconButton _compactEventsBtn = new HextechIconButton();
@@ -1919,7 +2021,7 @@ ${seedServersCode}
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
-            Text = _cfg.NetworkName + " — Multi-Server Launcher (1000x640 - 1600x1000)";
+            Text = _cfg.NetworkName + " - Multi-Server Launcher (1000x640 - 1600x1000)";
             AccessibleName = _cfg.NetworkName + " Multi-Server Launcher Window";
             AccessibleDescription = "Resizable Battle.net-proportion Hextech game launcher supporting full .zip installation, silent updates, News, Events, 30-message Game Chat, Discord integration, and config.ini configuration.";
             MinimumSize = new Size(1000, 640);
@@ -2270,10 +2372,14 @@ ${seedServersCode}
                     HextechColors.DrawMaterialCircleRing(g, emblemRect, true);
                 }
 
-                using (var fMu = new Font("Georgia", 9f, FontStyle.Bold))
-                    TextRenderer.DrawText(g, "ZENDA MU", fMu, new Rectangle(54, 11, 84, 17), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
-                using (var fSub = new Font("Segoe UI", 6.8f, FontStyle.Bold))
-                    TextRenderer.DrawText(g, "ONLINE", fSub, new Rectangle(55, 28, 72, 13), HextechColors.CyanAccent, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                using (var fMu = new Font("Georgia", 9.2f, FontStyle.Bold))
+                {
+                    Size zSz = TextRenderer.MeasureText(g, "ZENDA ", fMu, new Size(120, 20), TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, "ZENDA ", fMu, new Rectangle(54, 11, 56, 17), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, "MU", fMu, new Rectangle(54 + Math.Max(40, zSz.Width - 4), 11, 40, 17), HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                }
+                using (var fSub = new Font("Consolas", 7.2f, FontStyle.Bold))
+                    TextRenderer.DrawText(g, "ONLINE", fSub, new Rectangle(55, 29, 72, 13), HextechColors.EmeraldOnline, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
             };
             AttachDragHandlers(_topBar);
 
@@ -2410,13 +2516,37 @@ ${seedServersCode}
             _profileNameLabel.SetBounds(56, 13, 140, 16);
             _profileNameLabel.Click += delegate { OpenPlayerProfileDialog(); };
 
-            _profileMetaLabel.Text = "Dark Knight · Season X · High";
+            _profileMetaLabel.Text = "Dark Knight \\u00b7 Season X \\u00b7 High";
             _profileMetaLabel.Font = new Font("Consolas", 8f);
             _profileMetaLabel.ForeColor = HextechColors.CyanAccent;
             _profileMetaLabel.BackColor = Color.Transparent;
             _profileMetaLabel.Cursor = Cursors.Hand;
-            _profileMetaLabel.SetBounds(56, 30, 180, 16);
+            _profileMetaLabel.SetBounds(56, 30, 160, 16);
             _profileMetaLabel.Click += delegate { OpenPlayerProfileDialog(); };
+
+            _profileEditBadge.SetBounds(246, 27, 22, 22);
+            _profileEditBadge.BackColor = HextechColors.BgRail;
+            _profileEditBadge.Cursor = Cursors.Hand;
+            _profileEditBadge.AccessibleName = "Edit Player Profile";
+            _profileEditBadge.Paint += (s, e) =>
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle cr = new Rectangle(1, 1, _profileEditBadge.Width - 3, _profileEditBadge.Height - 3);
+                using (var bg = new SolidBrush(HextechColors.BgShell))
+                    g.FillEllipse(bg, cr);
+                using (var pen = new Pen(HextechColors.MaterialOutlineVariant, 1.0f))
+                    g.DrawEllipse(pen, cr);
+                int cx = _profileEditBadge.Width / 2;
+                int cy = _profileEditBadge.Height / 2;
+                using (var pp = new Pen(HextechColors.TextMuted, 1.3f))
+                {
+                    g.DrawLine(pp, cx - 3, cy + 3, cx + 3, cy - 3);
+                    g.DrawLine(pp, cx + 1, cy - 3, cx + 3, cy - 1);
+                    g.DrawLine(pp, cx - 3, cy + 3, cx - 4, cy + 4);
+                }
+            };
+            _profileEditBadge.Click += delegate { OpenPlayerProfileDialog(); };
 
             _compactExpandBtn.Glyph = HextechGlyphKind.ExpandRail;
             _compactExpandBtn.AccessibleName = "Restore Standard 1280x800 Window to Expand Sidebar";
@@ -2448,23 +2578,34 @@ ${seedServersCode}
             _compactDiscordBtn.AccessibleName = "Compact Strip: Join Discord";
             _compactDiscordBtn.Click += delegate { OpenExternalUrl(ActiveServer.DiscordInvite); };
 
-            _railSectionHead.SetBounds(1, 54, 274, 26);
-            _railSectionHead.BackColor = HextechColors.BgRailHead;
+            _railScrollBody.SetBounds(1, 55, 274, 706);
+            _railScrollBody.BackColor = HextechColors.BgRail;
+            _railScrollBody.AutoScroll = true;
+
+            _railSectionHead.SetBounds(10, 6, 254, 22);
+            _railSectionHead.BackColor = HextechColors.BgRail;
+            _railSectionHead.AccessibleName = "Featured News Heading";
             _railSectionHead.Paint += (s, e) =>
             {
-                using (var p = new Pen(HextechColors.BorderSlate, 1f))
-                    e.Graphics.DrawLine(p, 0, _railSectionHead.Height - 1, _railSectionHead.Width, _railSectionHead.Height - 1);
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                int w = _railSectionHead.Width;
+                using (var np = new Pen(HextechColors.MaterialBlue, 1.3f))
+                {
+                    g.DrawRectangle(np, 2, 5, 10, 11);
+                    g.DrawLine(np, 4, 8, 9, 8);
+                    g.DrawLine(np, 4, 11, 9, 11);
+                    g.DrawLine(np, 4, 14, 7, 14);
+                }
+                using (var fHead = new Font("Segoe UI", 7.8f, FontStyle.Bold))
+                    TextRenderer.DrawText(g, "FEATURED & NEWS", fHead, new Rectangle(16, 3, Math.Max(80, w - 88), 16), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                using (var fCode = new Font("Consolas", 7.8f, FontStyle.Bold))
+                    TextRenderer.DrawText(g, ActiveServer.ShortCode, fCode, new Rectangle(w - 72, 3, 70, 16), HextechColors.MaterialBlue, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
             };
-            _railSectionHeadLabel.Text = "FEATURED & NEWS";
-            _railSectionHeadLabel.AccessibleName = "Featured News Heading";
-            _railSectionHeadLabel.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
-            _railSectionHeadLabel.ForeColor = HextechColors.GoldPrimary;
-            _railSectionHeadLabel.BackColor = Color.Transparent;
-            _railSectionHeadLabel.SetBounds(10, 5, 250, 16);
-            _railSectionHead.Controls.Add(_railSectionHeadLabel);
 
-            // Hero Artwork Spotlight Card inside Right Sidebar (199x128)
-            _heroBanner.SetBounds(8, 86, 199, 128);
+            // Hero Artwork Spotlight Card inside Right Sidebar (h=146)
+            _heroBanner.SetBounds(10, 32, 254, 146);
             _heroBanner.BackColor = HextechColors.BgRail;
             _heroBanner.Paint += (s, e) =>
             {
@@ -2500,8 +2641,8 @@ ${seedServersCode}
                     using (var botFade = new LinearGradientBrush(full, Color.Transparent, HextechColors.BgVoid, LinearGradientMode.Vertical))
                     {
                         ColorBlend blend = new ColorBlend();
-                        blend.Colors = new Color[] { Color.FromArgb(40, 17, 19, 24), Color.FromArgb(145, 17, 19, 24), Color.FromArgb(238, 17, 19, 24), Color.FromArgb(252, 17, 19, 24) };
-                        blend.Positions = new float[] { 0f, 0.42f, 0.78f, 1f };
+                        blend.Colors = new Color[] { Color.FromArgb(35, 17, 19, 24), Color.FromArgb(155, 17, 19, 24), Color.FromArgb(242, 17, 19, 24), Color.FromArgb(255, 17, 19, 24) };
+                        blend.Positions = new float[] { 0f, 0.40f, 0.76f, 1f };
                         botFade.InterpolationColors = blend;
                         g.FillRectangle(botFade, full);
                     }
@@ -2511,27 +2652,27 @@ ${seedServersCode}
 
                 HextechColors.DrawMaterialBorder(g, full, 11, HextechColors.MaterialOutlineVariant, 1.0f);
 
-                int hbW = Math.Max(140, full.Width - 20);
-                int hbBottom = Math.Max(90, full.Height);
+                int hbW = Math.Max(140, full.Width - 22);
+                int hbBottom = Math.Max(100, full.Height);
                 string seasonUpper = (srv.Season ?? "").ToUpperInvariant();
-                using (var fSeason = new Font("Segoe UI", 7f, FontStyle.Bold))
-                    TextRenderer.DrawText(g, seasonUpper, fSeason, new Rectangle(10, hbBottom - 84, hbW, 15), HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                using (var fSeason = new Font("Segoe UI", 7.2f, FontStyle.Bold))
+                    TextRenderer.DrawText(g, seasonUpper, fSeason, new Rectangle(11, hbBottom - 76, hbW, 15), HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-                using (var fTitle = new Font("Georgia", 10.5f, FontStyle.Bold))
-                    TextRenderer.DrawText(g, srv.Name.ToUpperInvariant(), fTitle, new Rectangle(10, hbBottom - 68, hbW, 22), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                using (var fTitle = new Font("Georgia", 9.0f, FontStyle.Bold))
+                    TextRenderer.DrawText(g, srv.Name.ToUpperInvariant(), fTitle, new Rectangle(11, hbBottom - 60, hbW, 19), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             };
 
             _heroReadMoreButton.Text = "READ MORE";
             _heroReadMoreButton.AccessibleName = "Read Patch Notes";
-            _heroReadMoreButton.Style = HextechButtonStyle.GoldOutline;
+            _heroReadMoreButton.Style = HextechButtonStyle.DarkSolid;
             _heroReadMoreButton.ShowChevron = true;
-            _heroReadMoreButton.Font = new Font("Georgia", 7.3f, FontStyle.Bold);
-            _heroReadMoreButton.SetBounds(10, 90, 106, 28);
+            _heroReadMoreButton.Font = new Font("Georgia", 7.2f, FontStyle.Bold);
+            _heroReadMoreButton.SetBounds(11, 108, 104, 26);
             _heroReadMoreButton.Click += delegate { SwitchModuleTab("news"); };
             _heroBanner.Controls.Add(_heroReadMoreButton);
 
-            // Latest News List inside Right Sidebar (199x214)
-            _railNewsPanel.SetBounds(8, 220, 199, 214);
+            // Latest News List inside Scrollable Right Sidebar Body
+            _railNewsPanel.SetBounds(10, 186, 254, 306);
             _railNewsPanel.BackColor = HextechColors.BgRail;
             _railNewsPanel.Cursor = Cursors.Hand;
             _railNewsPanel.AccessibleName = "Latest Server News List";
@@ -2546,40 +2687,39 @@ ${seedServersCode}
                     g.FillRectangle(railBg, _railNewsPanel.ClientRectangle);
 
                 int rw = Math.Max(160, _railNewsPanel.Width);
-                int innerW = Math.Max(120, rw - 18);
+                int innerW = Math.Max(120, rw - 20);
                 int y = 0;
                 int limit = (srv.News != null && srv.News.Count > 0) ? Math.Min(3, srv.News.Count) : 0;
-                int maxCardsFit = Math.Max(1, Math.Min(limit, (_railNewsPanel.Height + 6) / 96));
-                int cardH = maxCardsFit > 0 ? Math.Max(82, Math.Min(110, (_railNewsPanel.Height - (maxCardsFit - 1) * 8) / maxCardsFit)) : 98;
+                int cardH = 98;
                 using (var fCat = new Font("Consolas", 7f, FontStyle.Bold))
-                using (var fTitle = new Font("Segoe UI", 8.2f, FontStyle.Bold))
+                using (var fTitle = new Font("Segoe UI", 8.0f, FontStyle.Bold))
                 using (var fSum = new Font("Segoe UI", 7.3f))
                 {
-                    if (srv.News == null || srv.News.Count == 0)
+                    if (limit == 0)
                     {
                         TextRenderer.DrawText(g, "No announcements yet.", fSum, new Rectangle(6, 12, innerW, 24), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
                         return;
                     }
-                    for (int i = 0; i < maxCardsFit; i++)
+                    for (int i = 0; i < limit; i++)
                     {
                         var item = srv.News[i];
                         Rectangle cr = new Rectangle(0, y, rw - 1, cardH - 1);
-                        using (var gp = HextechColors.MakeRoundedRectPath(cr, 9))
+                        using (var gp = HextechColors.MakeRoundedRectPath(cr, 8))
                         using (var bg = new SolidBrush(HextechColors.BgCard))
                             g.FillPath(bg, gp);
-                        HextechColors.DrawMaterialBorder(g, new Rectangle(0, y, rw, cardH), 9, HextechColors.MaterialOutlineSubtle, 1.0f);
+                        HextechColors.DrawMaterialBorder(g, new Rectangle(0, y, rw, cardH), 8, HextechColors.MaterialOutlineSubtle, 1.0f);
 
-                        TextRenderer.DrawText(g, item.Category.ToUpperInvariant(), fCat, new Rectangle(9, y + 7, Math.Max(60, innerW - 86), 14), HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                        TextRenderer.DrawText(g, item.PublishedAt, fCat, new Rectangle(rw - 89, y + 7, 80, 14), HextechColors.TextMuted, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
-                        TextRenderer.DrawText(g, item.Title, fTitle, new Rectangle(9, y + 23, innerW, 28), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                        TextRenderer.DrawText(g, item.Summary, fSum, new Rectangle(9, y + 52, innerW, Math.Max(22, cardH - 56)), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, item.Category.ToUpperInvariant(), fCat, new Rectangle(10, y + 7, Math.Max(60, innerW - 76), 14), HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, item.PublishedAt, fCat, new Rectangle(rw - 84, y + 7, 74, 14), HextechColors.TextMuted, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, item.Title, fTitle, new Rectangle(10, y + 23, innerW, 32), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, item.Summary, fSum, new Rectangle(10, y + 57, innerW, 32), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                         y += cardH + 8;
                     }
                 }
             };
 
-            // Quick Highlights at Bottom of Rail Body
-            _siegePromoCard.SetBounds(8, 442, 199, 54);
+            // Quick Highlights inside Scrollable Rail Body
+            _siegePromoCard.SetBounds(10, 502, 254, 54);
             _siegePromoCard.Text = "CASTLE SIEGE";
             _siegePromoCard.AccessibleName = "Castle Siege Countdown Card";
             _siegePromoCard.Font = new Font("Georgia", 8f, FontStyle.Bold);
@@ -2588,43 +2728,74 @@ ${seedServersCode}
             _siegePromoCard.BackgroundArt = GetAssetImage("siege.jpg");
             _siegePromoCard.Click += delegate { SwitchModuleTab("events"); };
 
-            _chatPromoCard.SetBounds(8, 502, 199, 54);
+            _chatPromoCard.SetBounds(10, 564, 254, 54);
             _chatPromoCard.Text = "LOBBY CHAT";
             _chatPromoCard.AccessibleName = "Open Game Chat Tab Card";
             _chatPromoCard.Font = new Font("Georgia", 8f, FontStyle.Bold);
             _chatPromoCard.Badge = PromoCardBadge.Chat;
-            _chatPromoCard.KickerColor = HextechColors.DiscordText;
-            _chatPromoCard.BackgroundArt = GetAssetImage("hero_seasonx.jpg");
+            _chatPromoCard.KickerColor = HextechColors.TextMuted;
+            _chatPromoCard.BackgroundArt = null;
             _chatPromoCard.Click += async delegate { SwitchModuleTab("chat"); await LoadChatMessagesAsync(ActiveServer); };
 
-            _railFooter.SetBounds(1, 564, 214, 34);
-            _railFooter.BackColor = HextechColors.BgRailHead;
+            _railScrollBody.Controls.AddRange(new Control[] {
+                _railSectionHead, _heroBanner, _railNewsPanel, _siegePromoCard, _chatPromoCard
+            });
+
+            _railFooter.SetBounds(1, 761, 274, 36);
+            _railFooter.BackColor = HextechColors.BgRail;
             _railFooter.Paint += (s, e) =>
             {
                 using (var p = new Pen(HextechColors.BorderSlate, 1f))
                     e.Graphics.DrawLine(p, 0, 0, _railFooter.Width, 0);
             };
-            _portalLink.Text = "Portal  ^";
-            _portalLink.LinkColor = HextechColors.TextMuted;
-            _portalLink.ActiveLinkColor = HextechColors.GoldPrimary;
-            _portalLink.LinkBehavior = LinkBehavior.HoverUnderline;
-            _portalLink.Font = new Font("Segoe UI", 8f);
-            _portalLink.SetBounds(10, 9, 80, 18);
-            _portalLink.LinkClicked += delegate { OpenExternalUrl(ActiveServer.WebsiteUrl); };
 
-            _discordLink.Text = "Discord  ^";
-            _discordLink.LinkColor = HextechColors.DiscordText;
-            _discordLink.ActiveLinkColor = Color.White;
-            _discordLink.LinkBehavior = LinkBehavior.HoverUnderline;
-            _discordLink.Font = new Font("Segoe UI", 8f);
-            _discordLink.TextAlign = ContentAlignment.TopRight;
-            _discordLink.SetBounds(132, 9, 72, 18);
-            _discordLink.LinkClicked += delegate { OpenExternalUrl(ActiveServer.DiscordInvite); };
-            _railFooter.Controls.AddRange(new Control[] { _portalLink, _discordLink });
+            _portalFooterBtn.SetBounds(10, 6, 122, 24);
+            _portalFooterBtn.BackColor = HextechColors.BgRail;
+            _portalFooterBtn.Cursor = Cursors.Hand;
+            _portalFooterBtn.AccessibleName = "Open Server Web Portal";
+            _portalFooterBtn.Paint += (s, e) =>
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                Rectangle br = new Rectangle(0, 0, _portalFooterBtn.Width - 1, _portalFooterBtn.Height - 1);
+                using (var gp = HextechColors.MakeRoundedRectPath(br, 6))
+                using (var bg = new SolidBrush(HextechColors.MaterialSurfaceHigh))
+                    g.FillPath(bg, gp);
+                HextechColors.DrawMaterialBorder(g, _portalFooterBtn.ClientRectangle, 6, HextechColors.MaterialOutlineSubtle, 1.0f);
+                using (var f = new Font("Georgia", 7.3f, FontStyle.Bold))
+                    TextRenderer.DrawText(g, "PORTAL", f, new Rectangle(6, 0, _portalFooterBtn.Width - 24, _portalFooterBtn.Height), HextechColors.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                HextechColors.DrawExternalArrow(g, _portalFooterBtn.Width - 18, (_portalFooterBtn.Height - 6) / 2, HextechColors.TextMuted);
+            };
+            _portalFooterBtn.Click += delegate { OpenExternalUrl(ActiveServer.WebsiteUrl); };
+
+            _discordFooterBtn.SetBounds(140, 6, 122, 24);
+            _discordFooterBtn.BackColor = HextechColors.BgRail;
+            _discordFooterBtn.Cursor = Cursors.Hand;
+            _discordFooterBtn.AccessibleName = "Join Server Discord";
+            _discordFooterBtn.Paint += (s, e) =>
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                Rectangle br = new Rectangle(0, 0, _discordFooterBtn.Width - 1, _discordFooterBtn.Height - 1);
+                using (var gp = HextechColors.MakeRoundedRectPath(br, 6))
+                using (var bg = new SolidBrush(HextechColors.MaterialSurfaceHigh))
+                    g.FillPath(bg, gp);
+                HextechColors.DrawMaterialBorder(g, _discordFooterBtn.ClientRectangle, 6, HextechColors.MaterialOutlineSubtle, 1.0f);
+                int midX = _discordFooterBtn.Width / 2;
+                HextechColors.DrawDiscordGlyph(g, midX - 28, _discordFooterBtn.Height / 2f, 12.5f, Color.FromArgb(168, 183, 245));
+                using (var f = new Font("Georgia", 7.3f, FontStyle.Bold))
+                    TextRenderer.DrawText(g, "DISCORD", f, new Rectangle(midX - 18, 0, 56, _discordFooterBtn.Height), Color.FromArgb(168, 183, 245), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                HextechColors.DrawExternalArrow(g, _discordFooterBtn.Width - 16, (_discordFooterBtn.Height - 6) / 2, Color.FromArgb(168, 183, 245));
+            };
+            _discordFooterBtn.Click += delegate { OpenExternalUrl(ActiveServer.DiscordInvite); };
+
+            _railFooter.Controls.AddRange(new Control[] { _portalFooterBtn, _discordFooterBtn });
 
             _serverRail.Controls.AddRange(new Control[] {
-                _profileAvatarBtn, _minButton, _maxButton, _closeButton, _profileNameLabel, _profileMetaLabel,
-                _railSectionHead, _heroBanner, _railNewsPanel, _siegePromoCard, _chatPromoCard, _railFooter,
+                _profileAvatarBtn, _minButton, _maxButton, _closeButton, _profileNameLabel, _profileMetaLabel, _profileEditBadge,
+                _railScrollBody, _railFooter,
                 _compactExpandBtn, _compactNewsBtn, _compactEventsBtn, _compactChatBtn, _compactPortalBtn, _compactDiscordBtn
             });
         }
@@ -2658,7 +2829,34 @@ ${seedServersCode}
                 using (var fHead = new Font("Georgia", 8.8f, FontStyle.Bold))
                     TextRenderer.DrawText(g, "GAME SERVERS & ACTIVE REALMS", fHead, new Rectangle(22, 3, Math.Max(180, hw - 240), 18), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
                 using (var fRight = new Font("Consolas", 8f, FontStyle.Bold))
-                    TextRenderer.DrawText(g, _cfg.Servers.Count + " Servers  |  " + netOnline.ToString("N0") + " Online", fRight, new Rectangle(hw - 230, 4, 226, 16), HextechColors.EmeraldOnline, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+                {
+                    string srvCountStr = _cfg.Servers.Count + " Servers";
+                    string onlineStr = netOnline.ToString("N0") + " Online";
+                    Size srvSz = TextRenderer.MeasureText(g, srvCountStr, fRight, new Size(120, 16), TextFormatFlags.NoPrefix);
+                    Size onSz = TextRenderer.MeasureText(g, onlineStr, fRight, new Size(140, 16), TextFormatFlags.NoPrefix);
+                    int onX = hw - onSz.Width - 2;
+                    int divX = onX - 10;
+                    int srvX = divX - srvSz.Width - 6;
+                    using (var lp = new Pen(HextechColors.MaterialBlue, 1.2f))
+                    {
+                        int lx = srvX - 14;
+                        g.DrawLine(lp, lx + 5, 6, lx + 10, 9);
+                        g.DrawLine(lp, lx + 10, 9, lx + 5, 12);
+                        g.DrawLine(lp, lx + 5, 12, lx, 9);
+                        g.DrawLine(lp, lx, 9, lx + 5, 6);
+                        g.DrawLine(lp, lx + 1, 13, lx + 5, 15);
+                        g.DrawLine(lp, lx + 5, 15, lx + 9, 13);
+                    }
+                    TextRenderer.DrawText(g, srvCountStr, fRight, new Rectangle(srvX, 4, srvSz.Width + 4, 16), HextechColors.MaterialBlue, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, "|", fRight, new Rectangle(divX - 3, 4, 10, 16), HextechColors.MaterialOutlineVariant, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+                    using (var up = new Pen(HextechColors.EmeraldOnline, 1.2f))
+                    {
+                        int ux = onX - 14;
+                        g.DrawEllipse(up, ux + 2, 6, 4, 4);
+                        g.DrawArc(up, ux, 11, 8, 5, 180, 180);
+                    }
+                    TextRenderer.DrawText(g, onlineStr, fRight, new Rectangle(onX, 4, onSz.Width + 4, 16), HextechColors.EmeraldOnline, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                }
             };
 
             // Scrollable Container for Merged Game Server + Realms Cards
@@ -2683,7 +2881,7 @@ ${seedServersCode}
                     g.FillPath(bg, gp);
                 HextechColors.DrawMaterialBorder(g, full, 10, HextechColors.MaterialOutlineSubtle, 1.0f);
 
-                int c1 = (int)(full.Width * 0.28);
+                int c1 = (int)(full.Width * 0.27);
                 int c2 = (int)(full.Width * 0.58);
                 using (var div = new Pen(HextechColors.BorderSlate, 1f))
                 {
@@ -2708,7 +2906,13 @@ ${seedServersCode}
                     TextRenderer.DrawText(g, popText, fVal, new Rectangle(12, 24, Math.Max(60, c1 - 20), 18), srv.MaintenanceMode ? HextechColors.RedAlert : HextechColors.EmeraldOnline, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
                     TextRenderer.DrawText(g, "CLIENT BUILD", fLbl, new Rectangle(c1 + 12, 8, Math.Max(60, c2 - c1 - 22), 14), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
-                    TextRenderer.DrawText(g, "v" + srv.ClientVersion + " · " + srv.ShortCode, fVal, new Rectangle(c1 + 12, 24, Math.Max(60, c2 - c1 - 22), 18), HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    string verTxt = "v" + srv.ClientVersion;
+                    string tagTxt = " \\u00b7 " + srv.ShortCode;
+                    Size verSz = TextRenderer.MeasureText(g, verTxt, fVal, new Size(Math.Max(40, c2 - c1 - 24), 18), TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, verTxt, fVal, new Rectangle(c1 + 12, 24, verSz.Width + 2, 18), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                    int tagX = c1 + 12 + verSz.Width;
+                    if (tagX < c2 - 20)
+                        TextRenderer.DrawText(g, tagTxt, fVal, new Rectangle(tagX, 24, Math.Max(20, c2 - tagX - 8), 18), HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
                     TextRenderer.DrawText(g, "CONNECTSERVER", fLbl, new Rectangle(c2 + 12, 8, Math.Max(60, full.Width - c2 - 22), 14), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
                     TextRenderer.DrawText(g, srv.ConnectServerHost + ":" + srv.ConnectServerPort, fHost, new Rectangle(c2 + 12, 24, Math.Max(60, full.Width - c2 - 22), 18), HextechColors.CyanAccent, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -2725,9 +2929,10 @@ ${seedServersCode}
             _homeServersContainer.Controls.Clear();
             _mergedServerCards.Clear();
             int availW = Math.Max(460, _homeServersContainer.ClientSize.Width);
-            bool needsScroll = (_cfg.Servers.Count * 108) > _homeServersContainer.Height;
+            int cardH = 110;
+            int stepY = 118;
+            bool needsScroll = (_cfg.Servers.Count * stepY) > _homeServersContainer.Height;
             int cardW = availW - (needsScroll ? 20 : 2);
-            int cardH = 102;
             int y = 0;
 
             for (int i = 0; i < _cfg.Servers.Count; i++)
@@ -2764,7 +2969,7 @@ ${seedServersCode}
                         g.FillPath(bg, gp);
                     HextechColors.DrawMaterialBorder(g, card.ClientRectangle, 11, selected ? HextechColors.MaterialBlue : HextechColors.MaterialOutlineSubtle, selected ? 1.5f : 1.0f);
 
-                    Rectangle thumbRect = new Rectangle(11, 9, 34, 34);
+                    Rectangle thumbRect = new Rectangle(11, 10, 34, 34);
                     Image thumb = GetCircularImage(srv.HeroAssetName, 34);
                     if (thumb != null) g.DrawImage(thumb, thumbRect);
                     else
@@ -2774,17 +2979,39 @@ ${seedServersCode}
                     }
                     HextechColors.DrawMaterialCircleRing(g, thumbRect, selected);
 
-                    using (var fName = new Font("Georgia", 9.5f, FontStyle.Bold))
-                        TextRenderer.DrawText(g, srv.Name, fName, new Rectangle(52, 8, 220, 18), selected ? HextechColors.MaterialOnPrimaryContainer : HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                    using (var fTag = new Font("Consolas", 7.8f, FontStyle.Bold))
-                        TextRenderer.DrawText(g, "[" + srv.ShortCode + "]", fTag, new Rectangle(272, 10, 96, 16), HextechColors.CyanAccent, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                    using (var fMeta = new Font("Consolas", 7.5f))
-                        TextRenderer.DrawText(g, srv.Season + " · EXP " + srv.ExpRate + " · Drop " + srv.DropRate, fMeta, new Rectangle(52, 27, 320, 15), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
                     string statusText = srv.MaintenanceMode ? "Maint" : (installed ? ("Ready v" + srv.ClientVersion) : srv.DisplayArchiveSize);
                     Color statusClr = srv.MaintenanceMode ? HextechColors.RedAlert : (installed ? HextechColors.EmeraldOnline : HextechColors.CyanAccent);
+                    int statusBoxW = 160;
+
                     using (var fStat = new Font("Consolas", 8f, FontStyle.Bold))
-                        TextRenderer.DrawText(g, statusText, fStat, new Rectangle(card.Width - 166, 8, 154, 16), statusClr, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+                    {
+                        Size stSz = TextRenderer.MeasureText(g, statusText, fStat, new Size(statusBoxW, 16), TextFormatFlags.NoPrefix);
+                        statusBoxW = Math.Max(90, stSz.Width + 24);
+                        int stX = card.Width - 12 - stSz.Width;
+                        int icoX = stX - 15;
+                        using (var sp = new Pen(statusClr, 1.3f))
+                        {
+                            if (srv.MaintenanceMode)
+                            {
+                                g.DrawRectangle(sp, icoX + 1, 11, 8, 8);
+                                g.DrawLine(sp, icoX + 5, 13, icoX + 5, 16);
+                            }
+                            else if (installed)
+                            {
+                                g.DrawEllipse(sp, icoX, 10, 10, 10);
+                                g.DrawLine(sp, icoX + 3, 15, icoX + 5, 17);
+                                g.DrawLine(sp, icoX + 5, 17, icoX + 8, 13);
+                            }
+                            else
+                            {
+                                g.DrawEllipse(sp, icoX, 10, 10, 8);
+                                g.DrawLine(sp, icoX + 5, 12, icoX + 5, 18);
+                                g.DrawLine(sp, icoX + 3, 16, icoX + 5, 18);
+                                g.DrawLine(sp, icoX + 7, 16, icoX + 5, 18);
+                            }
+                        }
+                        TextRenderer.DrawText(g, statusText, fStat, new Rectangle(stX - 2, 9, stSz.Width + 4, 16), statusClr, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+                    }
 
                     int srvOnline = 0;
                     int srvCap = 0;
@@ -2794,8 +3021,24 @@ ${seedServersCode}
                         if (r.Online && !srv.MaintenanceMode) srvOnline += r.PlayersOnline;
                     }
                     string capLine = srv.MaintenanceMode ? "Offline" : (srvOnline.ToString("N0") + " / " + srvCap.ToString("N0") + " players");
-                    using (var fCap = new Font("Consolas", 7.5f))
-                        TextRenderer.DrawText(g, capLine, fCap, new Rectangle(card.Width - 166, 26, 154, 15), HextechColors.GoldPrimary, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+                    int rightColW = Math.Max(statusBoxW, 164);
+                    using (var fCap = new Font("Consolas", 7.6f))
+                        TextRenderer.DrawText(g, capLine, fCap, new Rectangle(card.Width - rightColW - 12, 28, rightColW, 15), HextechColors.GoldPrimary, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+
+                    string shortTag = "[" + srv.ShortCode + "]";
+                    int leftInfoW = Math.Max(140, card.Width - rightColW - 70);
+                    using (var fName = new Font("Georgia", 9.5f, FontStyle.Bold))
+                    using (var fTag = new Font("Consolas", 7.8f, FontStyle.Bold))
+                    {
+                        Size tagSz = TextRenderer.MeasureText(g, shortTag, fTag, new Size(96, 16), TextFormatFlags.NoPrefix);
+                        int maxNameW = Math.Max(80, leftInfoW - tagSz.Width - 6);
+                        Size nameSz = TextRenderer.MeasureText(g, srv.Name, fName, new Size(maxNameW, 18), TextFormatFlags.NoPrefix);
+                        int drawNameW = Math.Min(maxNameW, nameSz.Width + 4);
+                        TextRenderer.DrawText(g, srv.Name, fName, new Rectangle(52, 9, drawNameW, 18), selected ? HextechColors.MaterialOnPrimaryContainer : HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, shortTag, fTag, new Rectangle(52 + drawNameW + 4, 11, tagSz.Width + 4, 16), HextechColors.CyanAccent, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                    }
+                    using (var fMeta = new Font("Consolas", 7.6f))
+                        TextRenderer.DrawText(g, srv.Season + " \\u00b7 EXP " + srv.ExpRate + " \\u00b7 Drop " + srv.DropRate, fMeta, new Rectangle(52, 28, Math.Max(140, card.Width - rightColW - 64), 16), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
                     // Embedded Active Realms Row (up to 3 side-by-side tiles inside each server card)
                     int realmCount = Math.Min(3, srv.Realms.Count);
@@ -2804,10 +3047,10 @@ ${seedServersCode}
                         int gap = 6;
                         int tileW = (card.Width - 22 - gap * (realmCount - 1)) / realmCount;
                         int rx = 11;
-                        int ry = 50;
-                        int rh = 42;
+                        int ry = 53;
+                        int rh = 44;
                         using (var fRName = new Font("Segoe UI", 7.8f, FontStyle.Bold))
-                        using (var fRType = new Font("Consolas", 7f))
+                        using (var fRType = new Font("Consolas", 6.8f))
                         using (var fRPop = new Font("Consolas", 7.2f, FontStyle.Bold))
                         {
                             for (int rIdx = 0; rIdx < realmCount; rIdx++)
@@ -2823,23 +3066,31 @@ ${seedServersCode}
                                     g.DrawPath(rPen, rBorder);
 
                                 using (var dotBrush = new SolidBrush(online ? HextechColors.EmeraldOnline : HextechColors.RedAlert))
-                                    g.FillEllipse(dotBrush, rx + 7, ry + 9, 5, 5);
+                                    g.FillEllipse(dotBrush, rx + 7, ry + 10, 5, 5);
 
-                                TextRenderer.DrawText(g, r.Name, fRName, new Rectangle(rx + 14, ry + 4, tileW - 68, 15), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                                 string popTxt = online ? (r.PlayersOnline + "/" + r.MaxPlayers) : "Off";
-                                TextRenderer.DrawText(g, popTxt, fRPop, new Rectangle(rx + tileW - 56, ry + 4, 50, 15), online ? HextechColors.EmeraldOnline : HextechColors.RedAlert, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
-                                TextRenderer.DrawText(g, r.Type.ToUpperInvariant(), fRType, new Rectangle(rx + 7, ry + 22, 54, 14), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                                Size popSz = TextRenderer.MeasureText(g, popTxt, fRPop, new Size(64, 15), TextFormatFlags.NoPrefix);
+                                int popW = Math.Max(34, popSz.Width + 4);
+                                TextRenderer.DrawText(g, r.Name, fRName, new Rectangle(rx + 14, ry + 5, Math.Max(40, tileW - popW - 20), 15), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                                TextRenderer.DrawText(g, popTxt, fRPop, new Rectangle(rx + tileW - popW - 6, ry + 5, popW, 15), online ? HextechColors.EmeraldOnline : HextechColors.RedAlert, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
 
-                                int barX = rx + 62;
-                                int barY = ry + 27;
-                                int barW = Math.Max(18, tileW - 70);
+                                string typeTxt = (r.Type ?? "").ToUpperInvariant();
+                                Size typeSz = TextRenderer.MeasureText(g, typeTxt, fRType, new Size(tileW - 20, 14), TextFormatFlags.NoPrefix);
+                                int typeW = Math.Min(Math.Max(28, tileW - 44), typeSz.Width + 2);
+                                TextRenderer.DrawText(g, typeTxt, fRType, new Rectangle(rx + 7, ry + 24, typeW, 14), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+                                int barX = rx + 7 + typeW + 6;
+                                int barY = ry + 29;
+                                int barW = Math.Max(14, (rx + tileW - 7) - barX);
+                                using (var trackPath = HextechColors.MakeRoundedRectPath(new Rectangle(barX, barY, barW, 4), 2))
                                 using (var trackBg = new SolidBrush(Color.FromArgb(43, 48, 58)))
-                                    g.FillRectangle(trackBg, barX, barY, barW, 4);
+                                    g.FillPath(trackBg, trackPath);
                                 if (online && r.MaxPlayers > 0)
                                 {
                                     int fillW = Math.Max(4, Math.Min(barW, (int)(barW * ((double)r.PlayersOnline / r.MaxPlayers))));
+                                    using (var fillPath = HextechColors.MakeRoundedRectPath(new Rectangle(barX, barY, fillW, 4), 2))
                                     using (var fillBr = new SolidBrush(HextechColors.MaterialBlue))
-                                        g.FillRectangle(fillBr, barX, barY, fillW, 4);
+                                        g.FillPath(fillBr, fillPath);
                                 }
                                 rx += tileW + gap;
                             }
@@ -2849,7 +3100,7 @@ ${seedServersCode}
 
                 _mergedServerCards.Add(card);
                 _homeServersContainer.Controls.Add(card);
-                y += cardH + 6;
+                y += stepY;
             }
         }
 
@@ -2904,7 +3155,7 @@ ${seedServersCode}
                     HextechColors.DrawMaterialBorder(g, card.ClientRectangle, 11, HextechColors.MaterialOutlineVariant, 1.0f);
                     int innerW = Math.Max(200, card.Width - 28);
                     using (var fMeta = new Font("Consolas", 8f, FontStyle.Bold))
-                        TextRenderer.DrawText(g, localItem.Category.ToUpperInvariant() + "  ·  " + localItem.PublishedAt, fMeta, new Rectangle(14, 10, innerW, 16), HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, localItem.Category.ToUpperInvariant() + "  \\u00b7  " + localItem.PublishedAt, fMeta, new Rectangle(14, 10, innerW, 16), HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
                     using (var fHead = new Font("Segoe UI", 9.5f, FontStyle.Bold))
                         TextRenderer.DrawText(g, localItem.Title, fHead, new Rectangle(14, 28, innerW, 20), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                     using (var fSum = new Font("Segoe UI", 8.5f))
@@ -2984,7 +3235,7 @@ ${seedServersCode}
                     foreach (var r in srv.Realms)
                     {
                         bool online = r.Online && !srv.MaintenanceMode;
-                        TextRenderer.DrawText(g, r.Name + " · " + r.Type, fName, new Rectangle(12, y, Math.Max(120, pw - 96), 18), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, r.Name + " \\u00b7 " + r.Type, fName, new Rectangle(12, y, Math.Max(120, pw - 96), 18), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                         string pop = online ? (r.PlayersOnline + "/" + r.MaxPlayers) : "Offline";
                         TextRenderer.DrawText(g, pop, fCount, new Rectangle(pw - 84, y, 72, 18), online ? HextechColors.EmeraldOnline : HextechColors.RedAlert, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
 
@@ -3228,7 +3479,7 @@ ${seedServersCode}
             profileHead.SetBounds(16, 56, 260, 16);
 
             string[] presetTitles = new string[] { "LOW", "MEDIUM", "HIGH", "ULTRA" };
-            string[] presetSpecs = new string[] { "Max FPS · 0x", "Balanced · 2x", "Sharp · 4x", "Extreme · 8x" };
+            string[] presetSpecs = new string[] { "Max FPS \\u00b7 0x", "Balanced \\u00b7 2x", "Sharp \\u00b7 4x", "Extreme \\u00b7 8x" };
             for (int i = 0; i < 4; i++)
             {
                 int presetIdx = i;
@@ -3572,12 +3823,12 @@ ${seedServersCode}
             bool hasCfgVer = lower.Contains("configversion=");
             if (hasAntiLag || hasOther || hasConfiguracion)
             {
-                detail = "Settings.ini · S6 Custom / AntiLag";
+                detail = "Settings.ini \\u00b7 S6 Custom / AntiLag";
                 return "settings_ini_s6";
             }
             if (hasCEffect || hasCfgVer)
             {
-                detail = "config.ini · ConfigVersion v4 (CEffect)";
+                detail = "config.ini \\u00b7 ConfigVersion v4 (CEffect)";
                 return "config_ini_v4";
             }
             detail = "Unknown";
@@ -3590,12 +3841,12 @@ ${seedServersCode}
             string rootCfgPath = Path.Combine(srv.InstallDir, "config.ini");
             if (_configFormatMode == "settings_ini_s6")
             {
-                detail = "Settings.ini · S6 Custom / AntiLag (Manual)";
+                detail = "Settings.ini \\u00b7 S6 Custom / AntiLag (Manual)";
                 return "settings_ini_s6";
             }
             if (_configFormatMode == "config_ini_v4")
             {
-                detail = "config.ini · ConfigVersion v4 (Manual)";
+                detail = "config.ini \\u00b7 ConfigVersion v4 (Manual)";
                 return "config_ini_v4";
             }
             if (File.Exists(settingsPath))
@@ -3625,17 +3876,17 @@ ${seedServersCode}
                         detail = schemaDetail + " (Auto)";
                         return "settings_ini_s6";
                     }
-                    detail = "config.ini · ConfigVersion v4 (Auto)";
+                    detail = "config.ini \\u00b7 ConfigVersion v4 (Auto)";
                     return "config_ini_v4";
                 }
                 catch { }
             }
             if ((srv.ShortCode ?? "").ToUpperInvariant().Contains("S6") || (srv.Season ?? "").ToUpperInvariant().Contains("SEASON 6"))
             {
-                detail = "Settings.ini · S6 Default (Profile)";
+                detail = "Settings.ini \\u00b7 S6 Default (Profile)";
                 return "settings_ini_s6";
             }
-            detail = "config.ini · ConfigVersion v4 (Default)";
+            detail = "config.ini \\u00b7 ConfigVersion v4 (Default)";
             return "config_ini_v4";
         }
 
@@ -3762,7 +4013,7 @@ ${seedServersCode}
             _dockRegisterButton.Glyph = HextechGlyphKind.Register;
             _dockRegisterButton.Text = "Register";
             _dockRegisterButton.AccessibleName = "Register Account";
-            _dockRegisterButton.SetBounds(250, 24, 58, 40);
+            _dockRegisterButton.SetBounds(248, 25, 62, 42);
             _dockRegisterButton.Click += delegate
             {
                 string baseUrl = (ActiveServer.WebsiteUrl ?? "https://aethelgardmu.net").TrimEnd('/');
@@ -3772,7 +4023,7 @@ ${seedServersCode}
             _dockStoreButton.Glyph = HextechGlyphKind.Store;
             _dockStoreButton.Text = "Store";
             _dockStoreButton.AccessibleName = "Open Web Store";
-            _dockStoreButton.SetBounds(314, 24, 52, 40);
+            _dockStoreButton.SetBounds(316, 25, 56, 42);
             _dockStoreButton.Click += delegate
             {
                 string baseUrl = (ActiveServer.WebsiteUrl ?? "https://aethelgardmu.net").TrimEnd('/');
@@ -3782,7 +4033,7 @@ ${seedServersCode}
             _dockRankingsButton.Glyph = HextechGlyphKind.Rankings;
             _dockRankingsButton.Text = "Rankings";
             _dockRankingsButton.AccessibleName = "View Rankings";
-            _dockRankingsButton.SetBounds(372, 24, 62, 40);
+            _dockRankingsButton.SetBounds(378, 25, 68, 42);
             _dockRankingsButton.Click += delegate
             {
                 string baseUrl = (ActiveServer.WebsiteUrl ?? "https://aethelgardmu.net").TrimEnd('/');
@@ -3806,20 +4057,20 @@ ${seedServersCode}
             _dockNotesButton.Glyph = HextechGlyphKind.Notes;
             _dockNotesButton.Text = "Notes";
             _dockNotesButton.AccessibleName = "Open Patch Notes Tab";
-            _dockNotesButton.SetBounds(504, 24, 46, 40);
+            _dockNotesButton.SetBounds(480, 25, 56, 42);
             _dockNotesButton.Click += delegate { SwitchModuleTab("news"); };
 
             _dockChatButton.Glyph = HextechGlyphKind.Chat;
             _dockChatButton.Text = "Chat";
             _dockChatButton.AccessibleName = "Open Game Chat Tab";
-            _dockChatButton.SetBounds(552, 24, 46, 40);
+            _dockChatButton.SetBounds(542, 25, 56, 42);
             _dockChatButton.Click += async delegate { SwitchModuleTab("chat"); await LoadChatMessagesAsync(ActiveServer); };
 
             _dockOnlineLabel.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
             _dockOnlineLabel.ForeColor = HextechColors.EmeraldOnline;
             _dockOnlineLabel.BackColor = Color.Transparent;
             _dockOnlineLabel.TextAlign = ContentAlignment.MiddleRight;
-            _dockOnlineLabel.SetBounds(600, 34, 56, 18);
+            _dockOnlineLabel.SetBounds(602, 35, 56, 18);
 
             _bottomDock.Controls.AddRange(new Control[] {
                 _playButton, _dockRegisterButton, _dockStoreButton, _dockRankingsButton,
@@ -3869,11 +4120,14 @@ ${seedServersCode}
             int telemetryH = 54;
             _homeTelemetryBar.SetBounds(14, stageH - telemetryH - 12, mainW - 28, telemetryH);
             _homeServersContainer.SetBounds(14, 36, mainW - 28, Math.Max(160, stageH - telemetryH - 54));
-            bool needsScroll = (_cfg.Servers.Count * 108) > _homeServersContainer.Height;
+            bool needsScroll = (_cfg.Servers.Count * 118) > _homeServersContainer.Height;
             int cardW = Math.Max(460, _homeServersContainer.ClientSize.Width - (needsScroll ? 20 : 2));
+            int cardY = 0;
             foreach (var card in _mergedServerCards)
             {
-                if (card.Width != cardW) { card.Width = cardW; card.Invalidate(); }
+                card.SetBounds(0, cardY, cardW, 110);
+                card.Invalidate();
+                cardY += 118;
             }
 
             // News Module
@@ -3928,15 +4182,15 @@ ${seedServersCode}
             // Bottom Dock: Battle.net bottom-left anchored PLAY + Register / Store / Rankings tiles
             _bottomDock.SetBounds(1, dockY, mainW, dockH);
             _playButton.SetBounds(12, 8, 224, 44);
-            _dockRegisterButton.SetBounds(250, 24, 58, 40);
-            _dockStoreButton.SetBounds(314, 24, 52, 40);
-            _dockRankingsButton.SetBounds(372, 24, 62, 40);
+            _dockRegisterButton.SetBounds(248, 25, 62, 42);
+            _dockStoreButton.SetBounds(316, 25, 56, 42);
+            _dockRankingsButton.SetBounds(378, 25, 68, 42);
             _statusLabel.SetBounds(16, 58, 176, 15);
             _progressPctLabel.SetBounds(196, 58, 40, 15);
             _progressBar.SetBounds(16, 75, 220, 7);
-            _dockOnlineLabel.SetBounds(mainW - 72, 34, 60, 18);
-            _dockChatButton.SetBounds(mainW - 124, 24, 46, 40);
-            _dockNotesButton.SetBounds(mainW - 174, 24, 46, 40);
+            _dockOnlineLabel.SetBounds(mainW - 68, 35, 56, 18);
+            _dockChatButton.SetBounds(mainW - 128, 25, 56, 42);
+            _dockNotesButton.SetBounds(mainW - 190, 25, 56, 42);
 
             // Right Sidebar Rail: collapses to compact 64px icon-only strip at <=1060px width
             _serverRail.SetBounds(mainW + 2, 1, railW, ch - 2);
@@ -3959,36 +4213,44 @@ ${seedServersCode}
                 _minButton.SetBounds(railW - 68, 6, 20, 18);
                 _maxButton.SetBounds(railW - 46, 6, 20, 18);
                 _closeButton.SetBounds(railW - 24, 6, 20, 18);
-                _profileNameLabel.SetBounds(56, 13, Math.Max(70, railW - 128), 16);
-                _profileMetaLabel.SetBounds(56, 30, Math.Max(70, railW - 68), 16);
-                _railSectionHead.SetBounds(1, 54, railW - 2, 26);
-                _railSectionHeadLabel.SetBounds(10, 5, railW - 22, 16);
+                _profileNameLabel.SetBounds(56, 11, Math.Max(70, railW - 128), 16);
+                _profileMetaLabel.SetBounds(56, 30, Math.Max(70, railW - 92), 16);
+                _profileEditBadge.SetBounds(railW - 28, 27, 22, 22);
 
-                int footerH = 34;
-                int availRailH = (ch - 2) - 86 - footerH - 8;
-                int promoH = availRailH >= 480 ? 58 : 52;
-                int heroH = availRailH >= 520 ? 156 : 128;
-                int heroY = 86;
-                _heroBanner.SetBounds(8, heroY, railW - 16, heroH);
-                _heroReadMoreButton.SetBounds(10, heroH - 38, 112, 28);
-                int newsY = heroY + heroH + 8;
-                int newsH = Math.Max(140, availRailH - heroH - (promoH * 2) - 24);
-                _railNewsPanel.SetBounds(8, newsY, railW - 16, newsH);
-                _siegePromoCard.SetBounds(8, newsY + newsH + 6, railW - 16, promoH);
-                _chatPromoCard.SetBounds(8, newsY + newsH + 6 + promoH + 6, railW - 16, promoH);
+                int footerH = 36;
+                int bodyH = Math.Max(180, (ch - 2) - 55 - footerH);
+                _railScrollBody.SetBounds(1, 55, railW - 2, bodyH);
+
+                var srv = ActiveServer;
+                int newsCount = (srv.News != null && srv.News.Count > 0) ? Math.Min(3, srv.News.Count) : 1;
+                int newsPanelH = (srv.News != null && srv.News.Count > 0)
+                    ? (newsCount * 98 + Math.Max(0, newsCount - 1) * 8)
+                    : 40;
+                int totalRailContentH = 6 + 22 + 6 + 146 + 8 + newsPanelH + 8 + 54 + 6 + 54 + 10;
+                bool railNeedsScroll = totalRailContentH > bodyH;
+                int innerRailW = Math.Max(160, _railScrollBody.ClientSize.Width - 20 - (railNeedsScroll ? 18 : 0));
+
+                _railSectionHead.SetBounds(10, 6, innerRailW, 22);
+                _heroBanner.SetBounds(10, 32, innerRailW, 146);
+                _heroReadMoreButton.SetBounds(11, 108, 104, 26);
+
+                int newsY = 186;
+                _railNewsPanel.SetBounds(10, newsY, innerRailW, newsPanelH);
+                int promoY = newsY + newsPanelH + 8;
+                _siegePromoCard.SetBounds(10, promoY, innerRailW, 54);
+                _chatPromoCard.SetBounds(10, promoY + 60, innerRailW, 54);
+
                 _railFooter.SetBounds(1, ch - 2 - footerH, railW - 2, footerH);
-                _portalLink.SetBounds(10, 9, 80, 18);
-                _discordLink.SetBounds(railW - 84, 9, 72, 18);
+                int fw = Math.Max(80, (_railFooter.Width - 26) / 2);
+                _portalFooterBtn.SetBounds(10, 6, fw, 24);
+                _discordFooterBtn.SetBounds(16 + fw, 6, fw, 24);
             }
 
             bool showExp = !compactRail;
             _profileNameLabel.Visible = showExp;
             _profileMetaLabel.Visible = showExp;
-            _railSectionHead.Visible = showExp;
-            _heroBanner.Visible = showExp;
-            _railNewsPanel.Visible = showExp;
-            _siegePromoCard.Visible = showExp;
-            _chatPromoCard.Visible = showExp;
+            _profileEditBadge.Visible = showExp;
+            _railScrollBody.Visible = showExp;
             _railFooter.Visible = showExp;
             _compactExpandBtn.Visible = compactRail;
             _compactNewsBtn.Visible = compactRail;
@@ -3998,6 +4260,10 @@ ${seedServersCode}
             _compactDiscordBtn.Visible = compactRail;
 
             _serverRail.Invalidate();
+            _railSectionHead.Invalidate();
+            _railFooter.Invalidate();
+            _portalFooterBtn.Invalidate();
+            _discordFooterBtn.Invalidate();
             _topBar.Invalidate();
             _bottomDock.Invalidate();
             _homeHeaderBar.Invalidate();
@@ -4038,7 +4304,7 @@ ${seedServersCode}
                 if (siege == null && srv.Events.Count > 0) siege = srv.Events[0];
             }
             string cd = siege != null ? ComputeEventCountdownText(siege.IntervalMinutes, siege.OffsetMinutes) : "00:00:00";
-            _siegePromoCard.Kicker = "Next Siege: " + cd;
+            _siegePromoCard.Kicker = "Next: " + cd;
         }
 
         private void AppendColoredChatLine(ChatEntry msg)
@@ -4452,7 +4718,7 @@ ${seedServersCode}
             ApplyStageGeometry();
             _maintenanceBannerLabel.Text = "MAINTENANCE: " + srv.MaintenanceMessage;
             _profileNameLabel.Text = _playerName;
-            _profileMetaLabel.Text = MuClassNames[clsIdx] + " · " + srv.ShortCode + " · " + presetWord;
+            _profileMetaLabel.Text = MuClassNames[clsIdx] + " \\u00b7 " + srv.ShortCode + " \\u00b7 " + presetWord;
             string cfgDetail;
             string cfgFmt = DetectClientConfigFormat(srv, out cfgDetail);
             _configFormatSubLabel.Text = "Detected: " + cfgDetail;
@@ -4463,19 +4729,23 @@ ${seedServersCode}
             _chatDiscordLink.Visible = srv.DiscordEnabled && !string.IsNullOrWhiteSpace(srv.DiscordInvite);
             _discordTopButton.Enabled = srv.DiscordEnabled && !string.IsNullOrWhiteSpace(srv.DiscordInvite);
 
-            _chatPromoCard.BackgroundArt = GetAssetImage(srv.HeroAssetName);
+            _chatPromoCard.BackgroundArt = null;
             if (_cachedChat.Count > 0)
             {
                 var last = _cachedChat[_cachedChat.Count - 1];
+                int lastCls = ResolveMuClassIndex(last.CharacterClassId, last.CharacterClass, last.Author);
+                _chatPromoCard.AvatarArt = GetCircularImage("class_" + MuClassIds[lastCls] + ".jpg", 30) ?? GetCircularImage("crest.jpg", 30);
                 _chatPromoCard.Kicker = last.Author + ": " + last.Text;
             }
             else if (!string.IsNullOrWhiteSpace(srv.InitialChatSnippet))
             {
+                _chatPromoCard.AvatarArt = GetCircularImage(GetCurrentClassAssetName(), 30) ?? GetCircularImage("crest.jpg", 30);
                 _chatPromoCard.Kicker = srv.InitialChatSnippet;
             }
             else
             {
-                _chatPromoCard.Kicker = srv.DiscordChannel + " · Live Chat";
+                _chatPromoCard.AvatarArt = GetCircularImage(GetCurrentClassAssetName(), 30) ?? GetCircularImage("crest.jpg", 30);
+                _chatPromoCard.Kicker = srv.DiscordChannel + " \\u00b7 Live";
             }
             UpdateSiegePromoText();
 
@@ -4518,8 +4788,11 @@ ${seedServersCode}
 
             _homeHeaderBar.Invalidate();
             foreach (var c in _mergedServerCards) c.Invalidate();
+            _railSectionHead.Invalidate();
             _heroBanner.Invalidate();
             _railNewsPanel.Invalidate();
+            _siegePromoCard.Invalidate();
+            _chatPromoCard.Invalidate();
             _homeTelemetryBar.Invalidate();
             _bottomDock.Invalidate();
             if (_activeTab == "news") RebuildNewsCards();

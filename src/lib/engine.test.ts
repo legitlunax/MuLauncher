@@ -525,7 +525,8 @@ test('Hextech GDI+ WinForms Launcher.cs is strictly C# 5 compatible and supports
   assert.match(cs, /ApplyResponsiveLayout/);
   assert.match(cs, /WM_NCHITTEST/);
   assert.match(cs, /logo_zendamu\.png/);
-  assert.match(cs, /ZENDA MU/);
+  assert.match(cs, /"ZENDA "/);
+  assert.match(cs, /"MU"/);
   assert.match(cs, /hero_seasonx\.jpg/);
   assert.match(cs, /crest\.jpg/);
   assert.match(cs, /siege\.jpg/);
@@ -723,7 +724,18 @@ test('Settings.ini parser, serializer, presets, and client config version detect
 
   const bat = generateBuildBat(state);
   assert.match(bat, /:try_dotnet/);
+  assert.match(bat, /\/codepage:65001/);
   assert.equal(/echo \[SUCCESS\].*[()]/.test(bat), false, 'build.bat echo lines must not contain raw parentheses');
+
+  assert.match(cs, /DrawDiscordGlyph/);
+  assert.match(cs, /DrawExternalArrow/);
+  assert.match(cs, /_railScrollBody/);
+  assert.match(cs, /_profileEditBadge/);
+  assert.match(cs, /_portalFooterBtn/);
+  assert.match(cs, /_discordFooterBtn/);
+  assert.match(cs, /AvatarArt/);
+  assert.match(cs, /\\u00b7/);
+  assert.equal(/[^\x00-\x7F]/.test(cs), false, 'Generated Launcher.cs must not contain raw non-ASCII bytes that break ANSI csc.exe');
 
   const apiPhp = generateXamppApiPhp(state);
   assert.match(apiPhp, /serialize_settings_ini/);
