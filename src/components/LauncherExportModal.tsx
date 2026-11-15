@@ -117,39 +117,39 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
       aria-labelledby="export-kit-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
     >
-      <div className="glow-border-card relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[#091428]">
-        <div className="glow-divider-b relative z-10 flex items-center justify-between px-7 py-4">
+      <div className="glow-border-sm relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-[#1D2026]">
+        <div className="glow-divider-b relative z-10 flex items-center justify-between bg-[#181B20] px-7 py-4">
           <div>
             <h2
               id="export-kit-title"
-              className="font-display text-lg font-semibold text-[#F0E6D2]"
+              className="font-display text-lg font-semibold text-[#E3E2E6]"
             >
               Launcher.exe &amp; XAMPP Deployment Kits ({state.servers.length} Servers)
             </h2>
-            <p className="mt-0.5 text-xs text-[#A09B8C]">
-              Export the Windows <span className="font-mono text-[#F0E6D2]">Launcher.exe</span> kit (<span className="font-mono text-[#C8AA6E]">{assetsDir.replace(/\//g, '\\')}\</span>) or the complete <span className="font-mono text-[#0AC8B9]">XAMPP Apache + PHP</span> <span className="font-mono text-[#F0E6D2]">htdocs</span> package.
+            <p className="mt-0.5 text-xs text-[#C4C6D0]">
+              Export the Windows <span className="font-mono text-[#E3E2E6]">Launcher.exe</span> kit (<span className="font-mono text-[#A8C7FA]">{assetsDir.replace(/\//g, '\\')}\</span>) or the complete <span className="font-mono text-[#81C995]">XAMPP Apache + PHP</span> <span className="font-mono text-[#E3E2E6]">htdocs</span> package.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close Export Modal"
-            className="gaming-btn-secondary rounded-xl p-2 text-[#A09B8C] hover:text-white"
+            className="gaming-btn-secondary rounded-xl p-2 text-[#C4C6D0] hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="glow-divider-b flex shrink-0 items-center gap-1.5 overflow-x-auto bg-[#010A13] px-6 py-2.5">
+        <div className="glow-divider-b flex shrink-0 items-center gap-1.5 overflow-x-auto bg-[#181B20] px-6 py-2.5">
           {(Object.keys(files) as KitFileId[]).map((fileId) => (
             <button
               key={fileId}
               type="button"
               onClick={() => setSelectedFile(fileId)}
-              className={`relative inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-mono text-[11px] transition-all duration-150 whitespace-nowrap shrink-0 ${
+              className={`relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-mono text-[11px] transition-all duration-150 whitespace-nowrap shrink-0 ${
                 selectedFile === fileId
-                  ? 'glow-border-sm bg-gradient-to-b from-[#152B4E] to-[#0C1930] text-[#F0E6D2]'
-                  : 'text-[#A09B8C] hover:bg-[#0D1C34] hover:text-white'
+                  ? 'art-chip art-chip-active text-[#D3E3FD]'
+                  : 'text-[#C4C6D0] hover:bg-[#272B33] hover:text-white'
               }`}
             >
               <FileCode2 className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -158,22 +158,22 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
           ))}
         </div>
 
-        <div className="glow-divider-b flex shrink-0 items-start gap-2.5 bg-[#04101E] px-6 py-2.5 text-[11px] text-[#A09B8C]">
-          <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0AC8B9]" aria-hidden="true" />
+        <div className="glow-divider-b flex shrink-0 items-start gap-2.5 bg-[#1D2026] px-6 py-2.5 text-[11px] text-[#C4C6D0]">
+          <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
           <span>
-            <strong className="text-[#F0E6D2]">How to compile Launcher.exe on Windows:</strong> Download &amp; extract the <span className="font-mono text-[#C8AA6E]">Launcher.exe Build Kit (.zip)</span>, then double-click <span className="font-mono text-[#0AC8B9]">build-launcher.bat</span> — builds a 1:1 <span className="font-mono text-[#F0E6D2]">800×600 Hextech</span> executable (Home showcase cards, News, live Siege countdowns, Active Realms, Discord Chat, Options &amp; <span className="font-mono">launcher.ini</span>) via built-in <span className="font-mono">.NET csc.exe</span>.
+            <strong className="text-[#E3E2E6]">How to compile Launcher.exe on Windows:</strong> Download &amp; extract the <span className="font-mono text-[#A8C7FA]">Launcher.exe Build Kit (.zip)</span>, then double-click <span className="font-mono text-[#81C995]">build-launcher.bat</span> — builds a 1:1 <span className="font-mono text-[#E3E2E6]">Resizable Material Dark (1000×640 min, 1280×800–1600×1000 default, Maximized)</span> executable with your Zenda MU logo, <span className="font-mono">BrowserMainWindow</span> size persistence, News, Siege countdowns, Active Realms, Discord Chat, Options &amp; <span className="font-mono">launcher.ini</span> via built-in <span className="font-mono">.NET csc.exe</span>.
           </span>
         </div>
 
-        <div className="relative flex-1 overflow-auto bg-[#010A13] p-5">
+        <div className="relative flex-1 overflow-auto bg-[#111318] p-5">
           <button
             type="button"
             onClick={handleCopy}
-            className="gaming-btn-secondary sticky top-0 float-right inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-[#F0E6D2]"
+            className="gaming-btn-secondary sticky top-0 float-right inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-[#E3E2E6]"
           >
             {copied ? (
               <>
-                <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                <Check className="h-3.5 w-3.5 text-[#81C995]" aria-hidden="true" />
                 Copied
               </>
             ) : (
@@ -183,28 +183,28 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
               </>
             )}
           </button>
-          <pre className="font-mono text-xs leading-relaxed text-[#D1D5DB] whitespace-pre-wrap break-words">
+          <pre className="font-mono text-xs leading-relaxed text-[#E3E2E6] whitespace-pre-wrap break-words">
             {files[selectedFile]}
           </pre>
         </div>
 
-        <div className="glow-divider-t flex shrink-0 flex-wrap items-center justify-between gap-4 bg-[#091428] px-6 py-4">
-          <div className="text-xs text-[#A09B8C]">
-            Active preview: <span className="font-mono text-[#F0E6D2]">{activeSrv.config.serverName}</span> ({activeSrv.shortCode})
+        <div className="glow-divider-t flex shrink-0 flex-wrap items-center justify-between gap-4 bg-[#181B20] px-6 py-4">
+          <div className="text-xs text-[#C4C6D0]">
+            Active preview: <span className="font-mono text-[#E3E2E6]">{activeSrv.config.serverName}</span> ({activeSrv.shortCode})
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => downloadTextBlob('launcher.ini', files['Data/launcher/launcher.ini'])}
-              className="gaming-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-[#F0E6D2]"
+              className="gaming-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-[#E3E2E6]"
             >
-              <Download className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
+              <Download className="h-3.5 w-3.5 text-[#A8C7FA]" aria-hidden="true" />
               launcher.ini
             </button>
             <a
               href={apiDownloadHref('/api/export-xampp-package')}
               download
-              className="gaming-btn-cyan inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-[#0AC8B9]"
+              className="gaming-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-[#A8C7FA]"
             >
               <Server className="h-3.5 w-3.5" aria-hidden="true" />
               Download XAMPP htdocs (.zip)
@@ -213,7 +213,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
               type="button"
               onClick={handleDownloadKit}
               disabled={downloadingKit}
-              className="gaming-btn-gold inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-[#010A13] disabled:opacity-60"
+              className="gaming-btn-gold inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-[#062E6F] disabled:opacity-60"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               {downloadingKit ? 'Packing .zip...' : 'Download Launcher.exe Kit (.zip)'}

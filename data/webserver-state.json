@@ -480,6 +480,29 @@
           "text": "Ready for Blood Castle 7!",
           "timestamp": "2026-11-14T11:35:20.439Z",
           "source": "launcher"
+        },
+        {
+          "id": "chat-3c14335f",
+          "serverId": "srv-seasonx",
+          "author": "Hello",
+          "role": "player",
+          "channel": "Global",
+          "characterClass": "Launcher",
+          "text": "asddsa",
+          "timestamp": "2026-11-15T17:07:19.392Z",
+          "source": "launcher"
+        },
+        {
+          "id": "chat-2f953183",
+          "serverId": "srv-seasonx",
+          "author": "KaelCrusader",
+          "role": "player",
+          "channel": "Global",
+          "characterClassId": "crusader",
+          "characterClass": "Crusader",
+          "text": "Hello from Crusader Season 22!",
+          "timestamp": "2026-11-15T17:13:21.298Z",
+          "source": "launcher"
         }
       ]
     },

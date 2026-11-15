@@ -36,11 +36,23 @@ import {
   validateMainExeConfig,
 } from './src/lib/mainExeEngine';
 import {
+  getMuClassById,
+  MU_CHARACTER_CLASSES,
+  resolveMuClassId,
+} from './src/lib/muClasses';
+import {
   GRAPHICS_PRESET_LABELS,
   type RootConfigIni,
   serializeRootConfigIni,
 } from './src/lib/rootConfigIni';
 import { createInitialWebServerState, getActiveServer } from './src/lib/seedState';
+import {
+  type ClientConfigFormat,
+  createDefaultSettingsIni,
+  CUSTOM_INTERFACE_LABELS,
+  serializeSettingsIni,
+  type SettingsIniConfig,
+} from './src/lib/settingsIni';
 import {
   generateXamppAdminPhp,
   generateXamppApiPhp,
@@ -93,6 +105,12 @@ const ASSET_DISK_FILES: Record<string, string> = {
   'siege.jpg': path.resolve(
     process.cwd(),
     'src/assets/images/mu_siege_banner_1794593915627.jpg'
+  ),
+  ...Object.fromEntries(
+    MU_CHARACTER_CLASSES.map((cls) => [
+      cls.assetName,
+      path.resolve(process.cwd(), cls.avatarFile),
+    ])
   ),
 };
 
@@ -181,6 +199,30 @@ function loadState(): WebServerState {
               },
             }
           : seedSrv.rootConfigIni,
+        clientConfigFormat:
+          savedSrv.clientConfigFormat ??
+          seedSrv.clientConfigFormat ??
+          (savedSrv.id === 'srv-season6' ? 'settings_ini_s6' : 'config_ini_v4'),
+        settingsIni: savedSrv.settingsIni
+          ? {
+              ...createDefaultSettingsIni(),
+              ...savedSrv.settingsIni,
+              antiLag: { ...createDefaultSettingsIni().antiLag, ...savedSrv.settingsIni.antiLag },
+              graphics: { ...createDefaultSettingsIni().graphics, ...savedSrv.settingsIni.graphics },
+              other: { ...createDefaultSettingsIni().other, ...savedSrv.settingsIni.other },
+              font: { ...createDefaultSettingsIni().font, ...savedSrv.settingsIni.font },
+              options: { ...createDefaultSettingsIni().options, ...savedSrv.settingsIni.options },
+              configuracion: {
+                ...createDefaultSettingsIni().configuracion,
+                ...savedSrv.settingsIni.configuracion,
+              },
+              autoLogin: {
+                ...createDefaultSettingsIni().autoLogin,
+                ...savedSrv.settingsIni.autoLogin,
+              },
+              discord: { ...createDefaultSettingsIni().discord, ...savedSrv.settingsIni.discord },
+            }
+          : seedSrv.settingsIni ?? createDefaultSettingsIni(),
       };
     });
 
@@ -459,8 +501,26 @@ async function startServer() {
     res.send(serializeRootConfigIni(srv.rootConfigIni));
   });
 
+  app.get('/api/servers/:serverId/settings.ini', (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).send('Server not found');
+      return;
+    }
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="Settings.ini"');
+    res.send(serializeSettingsIni(srv.settingsIni ?? createDefaultSettingsIni()));
+  });
+
+  app.get('/api/settings.ini', (req, res) => {
+    const srv = resolveServer(req.query.serverId as string | undefined) ?? getActiveServer(state);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="Settings.ini"');
+    res.send(serializeSettingsIni(srv.settingsIni ?? createDefaultSettingsIni()));
+  });
+
   // FULL CLIENT .ZIP ARCHIVE ENDPOINT (Distinct from incremental AutoUpdates!)
-  // Builds and streams a real .zip archive per server containing base client, main.exe, DLLs, Data/, config.ini, and Data/launcher/
+  // Builds and streams a real .zip archive per server containing base client, main.exe, DLLs, Data/, config.ini or Settings.ini, and Data/launcher/
   app.get('/api/servers/:serverId/client-package.zip', async (req, res) => {
     const srv = resolveServer(req.params.serverId);
     if (!srv) {
@@ -491,10 +551,13 @@ async function startServer() {
       'Data/Object/Lorencia_Gate.bmd',
       Buffer.from(`MU_3D_OBJECT_${srv.shortCode}_ARCHIVE_V1`, 'utf8')
     );
-    zip.file(
-      'config.ini',
-      serializeRootConfigIni(srv.rootConfigIni)
-    );
+    const cfgFmt: ClientConfigFormat =
+      srv.clientConfigFormat ?? (srv.id === 'srv-season6' ? 'settings_ini_s6' : 'config_ini_v4');
+    if (cfgFmt === 'settings_ini_s6') {
+      zip.file('Settings.ini', serializeSettingsIni(srv.settingsIni ?? createDefaultSettingsIni()));
+    } else {
+      zip.file('config.ini', serializeRootConfigIni(srv.rootConfigIni));
+    }
     zip.file(`${assetsDir}/launcher.ini`, generateLauncherIni(state, origin, srv.id));
     const versionRel = `${assetsDir}/version.dat`.toLowerCase();
     if (!srv.patches.some((p) => p.relativePath.replace(/\\/g, '/').toLowerCase() === versionRel)) {
@@ -811,7 +874,9 @@ async function startServer() {
       launcherVersion?: string;
       localFiles?: LocalFileMap;
       clientOptions?: ClientOptions;
+      configFormat?: ClientConfigFormat;
       rootConfigIni?: RootConfigIni;
+      settingsIni?: SettingsIniConfig;
       clientDirectory?: string;
     };
 
@@ -825,6 +890,12 @@ async function startServer() {
     const preflight = evaluateLaunchPreflight(srv, localFiles, launcherVersion);
     const clientOpts: ClientOptions = body.clientOptions ?? DEFAULT_CLIENT_OPTIONS;
     const effectiveRootCfg: RootConfigIni = body.rootConfigIni ?? srv.rootConfigIni;
+    const effectiveSettingsIni: SettingsIniConfig =
+      body.settingsIni ?? srv.settingsIni ?? createDefaultSettingsIni();
+    const effectiveFmt: ClientConfigFormat =
+      body.configFormat ??
+      srv.clientConfigFormat ??
+      (srv.id === 'srv-season6' ? 'settings_ini_s6' : 'config_ini_v4');
     const launchToken = preflight.allowed
       ? `MU-${crypto.randomBytes(6).toString('hex').toUpperCase()}`
       : undefined;
@@ -842,7 +913,13 @@ async function startServer() {
       : [];
 
     const presetId = effectiveRootCfg.graphics.GraphicsPreset;
-    const presetLabel = GRAPHICS_PRESET_LABELS[presetId] ?? `Preset ${presetId}`;
+    const ifaceLabel =
+      CUSTOM_INTERFACE_LABELS[effectiveSettingsIni.other.CustomInterface] ??
+      `Theme #${effectiveSettingsIni.other.CustomInterface}`;
+    const isS6 = effectiveFmt === 'settings_ini_s6';
+    const presetLabel = isS6
+      ? `Settings.ini (S6 · ${ifaceLabel})`
+      : (GRAPHICS_PRESET_LABELS[presetId] ?? `Preset ${presetId}`);
 
     res.status(preflight.allowed ? 200 : 403).json({
       allowed: preflight.allowed,
@@ -857,7 +934,9 @@ async function startServer() {
       uacElevation: srv.mainExe.requireAdmin ? 'requireAdministrator' : 'asInvoker',
       registryWrites,
       rootConfigSummary: {
-        path: `${clientDir.replace(/\\+$/, '')}\\config.ini`,
+        path: `${clientDir.replace(/\\+$/, '')}\\${isS6 ? 'Settings.ini' : 'config.ini'}`,
+        configFileName: isS6 ? 'Settings.ini' : 'config.ini',
+        detectedConfigVersion: isS6 ? `S6 Custom (${ifaceLabel})` : `v${effectiveRootCfg.graphics.ConfigVersion}`,
         presetLabel,
         fpsTarget: effectiveRootCfg.graphics.FpsTarget,
         newEngine: effectiveRootCfg.graphics.NewEngine === 1,
@@ -902,6 +981,8 @@ async function startServer() {
       author?: string;
       text?: string;
       channel?: ChatChannel;
+      characterClassId?: string;
+      characterClass?: string;
     };
     const author = (body.author ?? 'Adventurer').trim();
     const text = (body.text ?? '').trim();
@@ -915,13 +996,17 @@ async function startServer() {
       ? (body.channel as ChatChannel)
       : 'Global';
 
+    const resolvedClassId = resolveMuClassId(body.characterClassId, body.characterClass, author);
+    const resolvedClass = getMuClassById(resolvedClassId);
+
     const newMessage: ChatMessage = {
       id: `chat-${crypto.randomUUID().slice(0, 8)}`,
       serverId: srv.id,
       author,
       role: 'player',
       channel,
-      characterClass: 'Launcher',
+      characterClassId: resolvedClass.id,
+      characterClass: resolvedClass.name,
       text,
       timestamp: new Date().toISOString(),
       source: 'launcher',

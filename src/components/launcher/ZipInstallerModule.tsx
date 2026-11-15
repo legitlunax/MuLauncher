@@ -125,10 +125,10 @@ export const ZipInstallerModule: React.FC<ZipInstallerModuleProps> = ({
 
           <div className="space-y-1">
             <div className="flex items-center justify-between font-mono text-[11px]">
-              <span className="max-w-[78%] truncate text-[#C8AA6E]">
+              <span className="max-w-[78%] truncate text-[#FDD663]">
                 2. Simultaneous Extraction: {zipActiveEntry || 'Preparing entries...'}
               </span>
-              <span className="tabular-nums text-[#F0E6D2]">{zipExtractPct}%</span>
+              <span className="tabular-nums text-[#E3E2E6]">{zipExtractPct}%</span>
             </div>
             <div
               role="progressbar"
@@ -136,10 +136,10 @@ export const ZipInstallerModule: React.FC<ZipInstallerModuleProps> = ({
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={zipExtractPct}
-              className="h-2 w-full overflow-hidden rounded-sm bg-[#010A13]"
+              className="h-2 w-full overflow-hidden rounded-full bg-[#111318]"
             >
               <div
-                className="h-full bg-[#C8AA6E] transition-all duration-150"
+                className="h-full bg-[#FDD663] transition-all duration-150"
                 style={{ width: `${zipExtractPct}%` }}
               />
             </div>
@@ -148,7 +148,7 @@ export const ZipInstallerModule: React.FC<ZipInstallerModuleProps> = ({
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div
-            className="max-w-[290px] truncate font-mono text-[11px] text-[#A09B8C]"
+            className="max-w-[290px] truncate font-mono text-[11px] text-[#8E9099]"
             title={sourceUrl}
           >
             Source: {sourceUrl}
@@ -156,7 +156,7 @@ export const ZipInstallerModule: React.FC<ZipInstallerModuleProps> = ({
           <button
             type="button"
             onClick={onStartInstallZip}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-sm bg-[#0AC8B9] px-4 py-2 text-xs font-bold whitespace-nowrap text-[#010A13] transition-colors hover:bg-[#19E0D0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F0E6D2]"
+            className="gaming-btn-cyan inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold whitespace-nowrap text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#81C995]"
           >
             <HardDriveDownload className="h-3.5 w-3.5" aria-hidden="true" />
             Download &amp; Install .zip Client

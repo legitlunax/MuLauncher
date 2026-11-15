@@ -25,14 +25,19 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenExport,
 }) => {
   return (
-    <header className="glow-divider-b sticky top-0 z-30 bg-[#010A13]/95 backdrop-blur-md">
+    <header className="glow-divider-b sticky top-0 z-30 bg-[#181B20]/95 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:gap-8 sm:px-6 sm:py-3.5">
         <button
           type="button"
           onClick={() => onSelectTab('launcher')}
-          className="font-display text-sm font-bold tracking-wide text-[#C8AA6E] hover:text-[#F0E6D2] transition-colors whitespace-nowrap truncate sm:text-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#C8AA6E]"
+          className="flex items-center gap-2.5 font-display text-sm font-bold tracking-wide text-[#E3E2E6] hover:text-[#A8C7FA] transition-colors whitespace-nowrap truncate sm:text-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#A8C7FA]"
         >
-          {networkName}
+          <img
+            src="/assets/aistudio/Caballero_Alado_del_Emblema_ZENDA_MU_eceffcc0.png"
+            alt="Zenda MU Emblem"
+            className="h-8 w-8 shrink-0 object-contain"
+          />
+          <span>{networkName}</span>
         </button>
 
         <nav
@@ -47,17 +52,17 @@ export const TopBar: React.FC<TopBarProps> = ({
                 type="button"
                 onClick={() => onSelectTab(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative py-1 text-sm font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#C8AA6E] ${
+                className={`relative py-1 text-sm font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#A8C7FA] ${
                   active
-                    ? 'text-[#F0E6D2]'
-                    : 'text-[#A09B8C] hover:text-[#F0E6D2]'
+                    ? 'text-[#A8C7FA]'
+                    : 'text-[#C4C6D0] hover:text-[#E3E2E6]'
                 }`}
               >
                 {item.label}
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 -bottom-[15px] h-[2px] bg-gradient-to-r from-[#22E4EC] via-[#0AC8B9] to-[#F5E2AC] shadow-[0_0_8px_rgba(34,228,236,0.5)]"
+                    className="absolute inset-x-0 -bottom-[15px] h-[2.5px] rounded-t-full bg-[#A8C7FA]"
                   />
                 )}
               </button>
@@ -70,10 +75,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={onOpenExport}
             aria-label="Export Launcher.exe"
-            className="gaming-btn-secondary inline-flex items-center gap-1.5 px-4 py-1.5 font-display text-[11px] font-bold tracking-wider uppercase text-[#F0E6D2] transition-all whitespace-nowrap shrink-0 sm:gap-2 sm:px-5 sm:py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+            className="gaming-btn-secondary inline-flex items-center gap-1.5 px-4 py-1.5 font-display text-[11px] font-bold tracking-wider uppercase text-[#E3E2E6] transition-all whitespace-nowrap shrink-0 sm:gap-2 sm:px-5 sm:py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
           >
-            <ArtisticButtonFlourish variant="plaque" />
-            <Download className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
+            <Download className="h-3.5 w-3.5 text-[#A8C7FA]" aria-hidden="true" />
             <span className="sm:hidden">Export .exe</span>
             <span className="hidden sm:inline">Export Launcher.exe</span>
           </button>
@@ -83,7 +87,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Mobile navigation strip */}
       <nav
         aria-label="Mobile Navigation"
-        className="flex md:hidden items-center gap-4 overflow-x-auto border-t border-[#1E2837] px-4 py-2"
+        className="flex md:hidden items-center gap-4 overflow-x-auto border-t border-[#2F333C] px-4 py-2"
       >
         {NAV_ITEMS.map((item) => {
           const active = activeTab === item.id;
@@ -94,7 +98,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={() => onSelectTab(item.id)}
               aria-current={active ? 'page' : undefined}
               className={`py-1 text-xs font-medium whitespace-nowrap shrink-0 ${
-                active ? 'text-[#C8AA6E] underline underline-offset-4' : 'text-[#A09B8C]'
+                active ? 'text-[#A8C7FA] underline underline-offset-4' : 'text-[#C4C6D0]'
               }`}
             >
               {item.label}

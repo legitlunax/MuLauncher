@@ -16,7 +16,7 @@ export const AdminServerSwitcher: React.FC<AdminServerSwitcherProps> = ({
     <div
       role="tablist"
       aria-label="Select MuOnline Server Profile"
-      className="flex flex-wrap items-center gap-1.5 rounded-sm border border-[#1E2837] bg-[#091428] p-1"
+      className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#44474F] bg-[#181B20] p-1"
     >
       {servers.map((srv) => {
         const active = srv.id === selectedServerId;
@@ -27,10 +27,10 @@ export const AdminServerSwitcher: React.FC<AdminServerSwitcherProps> = ({
             role="tab"
             aria-selected={active}
             onClick={() => onSelect(srv.id)}
-            className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               active
-                ? 'bg-[#C8AA6E] text-[#010A13] font-semibold'
-                : 'text-[#A09B8C] hover:text-[#F0E6D2]'
+                ? 'border-[#A8C7FA] bg-[#0842A0] text-[#D3E3FD] font-semibold'
+                : 'border-transparent text-[#C4C6D0] hover:bg-[#272B33] hover:text-[#E3E2E6]'
             }`}
           >
             {srv.shortCode} · {srv.config.serverName}

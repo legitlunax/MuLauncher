@@ -1,6 +1,7 @@
 import React from 'react';
-import { FileCog, MessageCircle, RotateCcw, Settings } from 'lucide-react';
+import { FileCog, RotateCcw, Settings } from 'lucide-react';
 import { ArtisticButtonFlourish } from './HexagonalFrameArt';
+import { DiscordIcon } from './DiscordIcon';
 import { MuWingedCrest } from './MuWingedCrest';
 
 export type LolClientTab = 'home' | 'news' | 'events' | 'chat' | 'config';
@@ -48,7 +49,7 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
   };
 
   return (
-    <div className="glow-divider-b flex flex-wrap items-center justify-between gap-2 bg-gradient-to-b from-[#0E1E38] to-[#060F1E] px-3 py-2 md:h-[54px] md:flex-nowrap">
+    <div className="glow-divider-b flex flex-wrap items-center justify-between gap-2 bg-[#181B20] px-3 py-2 md:h-[54px] md:flex-nowrap">
       <div className="flex min-w-0 flex-wrap items-center gap-2.5 md:flex-nowrap md:gap-3">
         <MuWingedCrest compact />
 
@@ -70,21 +71,18 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
                 tabIndex={active || (lolTab === 'config' && idx === 0) ? 0 : -1}
                 onClick={() => onSelectLolTab(tab.id)}
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                className={`art-nav-tab relative shrink-0 whitespace-nowrap px-2.5 py-1.5 font-display text-[11px] font-bold tracking-[0.09em] uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
+                className={`art-nav-tab relative shrink-0 whitespace-nowrap px-3 py-1.5 font-display text-[11px] font-bold tracking-[0.08em] uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA] ${
                   active
-                    ? 'bg-gradient-to-b from-[#173058] to-[#0B1931] text-[#F0E6D2] shadow-[inset_0_1px_0_rgba(245,226,172,0.3)]'
-                    : 'text-[#A09B8C] hover:bg-[#0D1E3A]/75 hover:text-[#F0E6D2]'
+                    ? 'bg-[#272B33] text-[#A8C7FA]'
+                    : 'text-[#C4C6D0] hover:bg-[#232730] hover:text-[#E3E2E6]'
                 }`}
               >
                 <span>{tab.label}</span>
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-1 bottom-0 flex items-center justify-center"
-                  >
-                    <span className="h-[2.5px] w-full bg-gradient-to-r from-[#22E4EC] via-[#0AC8B9] to-[#F5E2AC] shadow-[0_0_8px_rgba(34,228,236,0.65)]" />
-                    <span className="absolute h-1.5 w-1.5 rotate-45 bg-[#F5E2AC] shadow-[0_0_6px_#22E4EC]" />
-                  </span>
+                    className="pointer-events-none absolute inset-x-2 bottom-0 h-[2.5px] rounded-t-full bg-[#A8C7FA]"
+                  />
                 )}
               </button>
             );
@@ -92,7 +90,7 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1.5">
         {discordEnabled && discordInviteUrl && (
           <a
             href={discordInviteUrl}
@@ -100,10 +98,9 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
             rel="noreferrer"
             title="Join Discord Community"
             aria-label="Join Discord Community"
-            className="gaming-btn-discord gaming-btn-gem inline-flex h-[30px] w-[30px] items-center justify-center text-[#9FB2F0] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+            className="gaming-btn-discord inline-flex h-[30px] w-[30px] items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
           >
-            <ArtisticButtonFlourish variant="gem" tone="discord" />
-            <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+            <DiscordIcon className="h-4 w-4" />
           </a>
         )}
 
@@ -113,13 +110,12 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
           aria-pressed={lolTab === 'config'}
           title="Gaming Configuration & config.ini"
           aria-label="Client Options and config.ini"
-          className={`gaming-btn-gem inline-flex h-[30px] w-[30px] items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
+          className={`inline-flex h-[30px] w-[30px] items-center justify-center rounded-[10px] border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA] ${
             lolTab === 'config'
-              ? 'gaming-btn-cyan text-[#E7FEFC]'
-              : 'gaming-btn-secondary text-[#A09B8C] hover:text-[#F0E6D2]'
+              ? 'border-[#A8C7FA] bg-[#0842A0] text-[#D3E3FD]'
+              : 'gaming-btn-secondary text-[#C4C6D0] hover:text-[#E3E2E6]'
           }`}
         >
-          <ArtisticButtonFlourish variant="gem" tone={lolTab === 'config' ? 'cyan' : 'secondary'} />
           <Settings className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
 
@@ -128,9 +124,8 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
           onClick={onOpenIni}
           title="Configure launcher.ini"
           aria-label="Configure launcher.ini"
-          className="gaming-btn-secondary gaming-btn-gem inline-flex h-[30px] w-[30px] items-center justify-center text-[#A09B8C] hover:text-[#F0E6D2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="gaming-btn-secondary inline-flex h-[30px] w-[30px] items-center justify-center text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
         >
-          <ArtisticButtonFlourish variant="gem" />
           <FileCog className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
 
@@ -139,9 +134,8 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
           onClick={onReplaySetup}
           title="Replay First-Time Launcher Setup"
           aria-label="Replay Launcher Setup"
-          className="gaming-btn-secondary gaming-btn-gem inline-flex h-[30px] w-[30px] items-center justify-center text-[#A09B8C] hover:text-[#F0E6D2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="gaming-btn-secondary inline-flex h-[30px] w-[30px] items-center justify-center text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
         >
-          <ArtisticButtonFlourish variant="gem" />
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>

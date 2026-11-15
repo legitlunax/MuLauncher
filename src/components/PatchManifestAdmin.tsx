@@ -159,18 +159,18 @@ export const PatchManifestAdmin: React.FC<PatchManifestAdminProps> = ({
           <button
             type="button"
             onClick={() => setShowPatchListPreview((v) => !v)}
-            className="inline-flex items-center gap-2 rounded-sm border border-[#1E2837] bg-[#091428] px-3.5 py-2 text-xs font-medium text-[#F0E6D2] hover:border-[#C8AA6E] transition-colors"
+            className="gaming-btn-secondary inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-[#E3E2E6]"
           >
-            <FileText className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
+            <FileText className="h-3.5 w-3.5 text-[#A8C7FA]" aria-hidden="true" />
             {showPatchListPreview ? 'Hide PatchList.txt' : 'View PatchList.txt'}
           </button>
 
           <button
             type="button"
             onClick={handleBumpVersion}
-            className="inline-flex items-center gap-2 rounded-sm border border-[#1E2837] bg-[#091428] px-3.5 py-2 text-xs font-medium text-[#F0E6D2] hover:border-[#C8AA6E] transition-colors"
+            className="gaming-btn-secondary inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-[#E3E2E6]"
           >
-            <ArrowUpCircle className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
+            <ArrowUpCircle className="h-3.5 w-3.5 text-[#FDD663]" aria-hidden="true" />
             Bump Version
           </button>
 
@@ -180,7 +180,7 @@ export const PatchManifestAdmin: React.FC<PatchManifestAdminProps> = ({
               setVersion(srv.config.clientVersion);
               setShowAddModal(true);
             }}
-            className="inline-flex items-center gap-2 rounded-sm bg-[#C8AA6E] px-4 py-2 text-xs font-semibold text-[#010A13] hover:bg-[#D9BC82] transition-colors"
+            className="gaming-btn-gold inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#062E6F]"
           >
             <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
             Add Patch File
@@ -261,7 +261,7 @@ export const PatchManifestAdmin: React.FC<PatchManifestAdminProps> = ({
         <div
           role="group"
           aria-label="Patch Category Filter"
-          className="flex flex-wrap items-center gap-1 rounded-sm border border-[#1E2837] bg-[#091428] p-1"
+          className="flex flex-wrap items-center gap-1 rounded-xl border border-[#44474F] bg-[#181B20] p-1"
         >
           {(
             [
@@ -276,10 +276,10 @@ export const PatchManifestAdmin: React.FC<PatchManifestAdminProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setCategoryFilter(tab.id)}
-              className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 categoryFilter === tab.id
-                  ? 'bg-[#C8AA6E] text-[#010A13]'
-                  : 'text-[#A09B8C] hover:text-white'
+                  ? 'border-[#A8C7FA] bg-[#0842A0] text-[#D3E3FD]'
+                  : 'border-transparent text-[#C4C6D0] hover:bg-[#272B33] hover:text-[#E3E2E6]'
               }`}
             >
               {tab.label}
@@ -300,7 +300,7 @@ export const PatchManifestAdmin: React.FC<PatchManifestAdminProps> = ({
                 setSearch('');
                 setCategoryFilter('all');
               }}
-              className="mt-4 rounded-sm border border-[#1E2837] px-4 py-2 text-xs font-medium text-[#F0E6D2] hover:bg-[#1E2837]"
+              className="gaming-btn-secondary mt-4 px-4 py-2 text-xs font-medium text-[#E3E2E6]"
             >
               Reset Filters
             </button>
@@ -477,18 +477,18 @@ export const PatchManifestAdmin: React.FC<PatchManifestAdminProps> = ({
                 Enforce integrity check before launching {srv.mainExe.executableName}
               </label>
 
-              <div className="flex items-center justify-end gap-3 border-t border-[#1E2837] pt-4">
+              <div className="flex items-center justify-end gap-3 border-t border-[#2F333C] pt-4">
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="rounded-sm border border-[#1E2837] px-4 py-2 text-xs font-medium text-[#A09B8C] hover:bg-[#1E2837]"
+                  className="gaming-btn-secondary px-4 py-2 text-xs font-medium text-[#C4C6D0]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-sm bg-[#C8AA6E] px-5 py-2 text-xs font-semibold text-[#010A13] hover:bg-[#D9BC82] disabled:opacity-60"
+                  className="gaming-btn-gold px-5 py-2 text-xs font-semibold text-[#062E6F] disabled:opacity-60"
                 >
                   {submitting ? 'Publishing...' : 'Publish to Manifest'}
                 </button>

@@ -42,6 +42,7 @@ DirectoryIndex index.php index.html
   RewriteRule ^api/state$ api.php?route=state [QSA,L]
   RewriteRule ^api/launcher\\.ini$ api.php?route=launcher_ini [QSA,L]
   RewriteRule ^api/config\\.ini$ api.php?route=config_ini [QSA,L]
+  RewriteRule ^api/settings\\.ini$ api.php?route=settings_ini [QSA,L]
   RewriteRule ^api/manifest$ api.php?route=manifest [QSA,L]
   RewriteRule ^api/patchlist\\.txt$ api.php?route=patchlist [QSA,L]
   RewriteRule ^api/launch-handshake$ api.php?route=handshake [QSA,L]
@@ -51,6 +52,7 @@ DirectoryIndex index.php index.html
   RewriteRule ^api/servers/([^/]+)/manifest$ api.php?route=manifest&serverId=$1 [QSA,L]
   RewriteRule ^api/servers/([^/]+)/patchlist\\.txt$ api.php?route=patchlist&serverId=$1 [QSA,L]
   RewriteRule ^api/servers/([^/]+)/config\\.ini$ api.php?route=config_ini&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/settings\\.ini$ api.php?route=settings_ini&serverId=$1 [QSA,L]
   RewriteRule ^api/servers/([^/]+)/client-package\\.zip$ api.php?route=client_zip&serverId=$1 [QSA,L]
   RewriteRule ^api/servers/([^/]+)/launch-handshake$ api.php?route=handshake&serverId=$1 [QSA,L]
   RewriteRule ^api/servers/([^/]+)/chat$ api.php?route=chat&serverId=$1 [QSA,L]
@@ -249,6 +251,75 @@ function serialize_config_ini(array $cfg): string {
     return implode("\\r\\n", $lines) . "\\r\\n";
 }
 
+function serialize_settings_ini(array $cfg): string {
+    $al = $cfg['antiLag'] ?? [];
+    $g = $cfg['graphics'] ?? [];
+    $o = $cfg['other'] ?? [];
+    $f = $cfg['font'] ?? [];
+    $op = $cfg['options'] ?? [];
+    $cf = $cfg['configuracion'] ?? [];
+    $au = $cfg['autoLogin'] ?? [];
+    $dc = $cfg['discord'] ?? [];
+    $lines = [
+        '[AntiLag]',
+        'DisableStaticEffect = ' . ($al['DisableStaticEffect'] ?? 0),
+        'DisableDynamicEffect = ' . ($al['DisableDynamicEffect'] ?? 0),
+        'DisableSkillEffect = ' . ($al['DisableSkillEffect'] ?? 0),
+        'DisableGlowEffect = ' . ($al['DisableGlowEffect'] ?? 0),
+        'DisableWings = ' . ($al['DisableWings'] ?? 0),
+        'DisableCloak = ' . ($al['DisableCloak'] ?? 0),
+        'DisableObject = ' . ($al['DisableObject'] ?? 0),
+        'DisableBlur = ' . ($al['DisableBlur'] ?? 0),
+        'DisableShadow = ' . ($al['DisableShadow'] ?? 0),
+        'DisablePet = ' . ($al['DisablePet'] ?? 0),
+        'DisableLeaves = ' . ($al['DisableLeaves'] ?? 0),
+        'ReduceMemory = ' . ($al['ReduceMemory'] ?? 1),
+        '',
+        '[Graphics]',
+        'Anisotropy = ' . ($g['Anisotropy'] ?? 1),
+        'MaxAnisotropy = ' . ($g['MaxAnisotropy'] ?? 32),
+        'Linear = ' . ($g['Linear'] ?? 1),
+        'Fog = ' . ($g['Fog'] ?? 1),
+        'TronEffects = ' . ($g['TronEffects'] ?? 1),
+        'MiniMap = ' . ($g['MiniMap'] ?? 2),
+        'DisableNewFPS = ' . ($g['DisableNewFPS'] ?? 0),
+        'MinimizeOptimization = ' . ($g['MinimizeOptimization'] ?? 0),
+        '',
+        '[Other]',
+        'CustomInterface = ' . ($o['CustomInterface'] ?? 6),
+        'ServerTime = ' . ($o['ServerTime'] ?? 2),
+        'DisablePing = ' . ($o['DisablePing'] ?? 0),
+        'CloseMessageBox = ' . ($o['CloseMessageBox'] ?? 0),
+        'DisableAutoCtrl = ' . ($o['DisableAutoCtrl'] ?? 0),
+        'WideScreenMode = ' . ($o['WideScreenMode'] ?? 1),
+        'Debug = ' . ($o['Debug'] ?? 1),
+        '',
+        '[Font]',
+        'FontEnable = ' . ($f['FontEnable'] ?? 1),
+        'FontName1 = "' . ($f['FontName1'] ?? 'Tahoma') . '"',
+        'FontSize1 = ' . ($f['FontSize1'] ?? 14),
+        '',
+        '[Options]',
+        'HealthBarPlayer = ' . ($op['HealthBarPlayer'] ?? 1),
+        'HealthBarMonster = ' . ($op['HealthBarMonster'] ?? 1),
+        'HudNumberFormat = ' . ($op['HudNumberFormat'] ?? 3),
+        'MoveFavorite=' . ($op['MoveFavorite'] ?? '7,8,'),
+        '',
+        '[Configuracion]',
+        'SkyBox = ' . ($cf['SkyBox'] ?? 0),
+        'DayNight = ' . ($cf['DayNight'] ?? 0),
+        '',
+        '[AutoLogin]',
+        'User = "' . ($au['User'] ?? 'newbie') . '"',
+        'Password = "' . ($au['Password'] ?? '12345') . '"',
+        'SaveData = ' . ($au['SaveData'] ?? 1),
+        '',
+        '[Discord]',
+        'DiscordShowPresence = ' . ($dc['DiscordShowPresence'] ?? 1),
+    ];
+    return implode("\\r\\n", $lines) . "\\r\\n";
+}
+
 function build_zip_bytes(array $entries): string {
     $local = '';
     $central = '';
@@ -418,7 +489,11 @@ switch ($route) {
             if (is_file($disk)) $zip->addFile($disk, $rel);
             else $zip->addFromString($rel, $p['content'] ?? $rel);
         }
-        $zip->addFromString('config.ini', serialize_config_ini($srv['rootConfigIni'] ?? []));
+        if (($srv['clientConfigFormat'] ?? '') === 'settings_ini_s6') {
+            $zip->addFromString('Settings.ini', serialize_settings_ini($srv['settingsIni'] ?? []));
+        } else {
+            $zip->addFromString('config.ini', serialize_config_ini($srv['rootConfigIni'] ?? []));
+        }
         $zip->close();
         header('Content-Type: application/zip');
         header('Content-Length: ' . filesize($tmp));
@@ -432,6 +507,13 @@ switch ($route) {
         header('Content-Type: text/plain; charset=utf-8');
         header('Content-Disposition: attachment; filename="config.ini"');
         echo serialize_config_ini($srv['rootConfigIni'] ?? []);
+        exit;
+
+    case 'settings_ini':
+        if (!$srv) { http_response_code(404); exit('Server not found'); }
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Content-Disposition: attachment; filename="Settings.ini"');
+        echo serialize_settings_ini($srv['settingsIni'] ?? []);
         exit;
 
     case 'launcher_ini':
@@ -500,6 +582,8 @@ switch ($route) {
             $author = trim((string)($body['author'] ?? 'Adventurer'));
             $text = trim((string)($body['text'] ?? ''));
             $channel = (string)($body['channel'] ?? 'Global');
+            $classId = trim((string)($body['characterClassId'] ?? 'dark-knight'));
+            $className = trim((string)($body['characterClass'] ?? 'Dark Knight'));
             if (strlen($author) < 2 || strlen($text) === 0 || strlen($text) > 240) {
                 json_out(['error' => 'Author (2-24 chars) and message (1-240 chars) required.'], 400);
             }
@@ -509,7 +593,8 @@ switch ($route) {
                 'author' => $author,
                 'role' => 'player',
                 'channel' => $channel,
-                'characterClass' => 'Launcher',
+                'characterClassId' => $classId !== '' ? $classId : 'dark-knight',
+                'characterClass' => $className !== '' ? $className : 'Dark Knight',
                 'text' => $text,
                 'timestamp' => gmdate('c'),
                 'source' => 'launcher',
@@ -590,6 +675,8 @@ switch ($route) {
         $g = $rootCfg['graphics'] ?? [];
         $presetMap = [0 => 'Low', 1 => 'Medium', 2 => 'High', 3 => 'Ultra'];
         $presetIdx = (int)($g['GraphicsPreset'] ?? 2);
+        $cfgFmt = (string)($body['configFormat'] ?? $srv['clientConfigFormat'] ?? 'config_ini_v4');
+        $isS6 = $cfgFmt === 'settings_ini_s6';
         json_out([
             'allowed' => !$maint,
             'serverId' => $srv['id'],
@@ -603,8 +690,9 @@ switch ($route) {
             'uacElevation' => !empty($srv['mainExe']['requireAdmin']) ? 'requireAdministrator' : 'asInvoker',
             'registryWrites' => [],
             'rootConfigSummary' => [
-                'path' => rtrim($clientDir, '\\\\/') . '\\\\config.ini',
-                'presetLabel' => $presetMap[$presetIdx] ?? 'High',
+                'path' => rtrim($clientDir, '\\\\/') . '\\\\' . ($isS6 ? 'Settings.ini' : 'config.ini'),
+                'configFileName' => $isS6 ? 'Settings.ini' : 'config.ini',
+                'presetLabel' => $isS6 ? 'Settings.ini (S6)' : ($presetMap[$presetIdx] ?? 'High'),
                 'fpsTarget' => (int)($g['FpsTarget'] ?? 60),
                 'newEngine' => ((int)($g['NewEngine'] ?? 1)) === 1,
                 'borderless' => ((int)($g['Borderless'] ?? 0)) === 1,

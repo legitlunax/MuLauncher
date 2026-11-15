@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Download,
   Megaphone,
-  MessageCircle,
   Plus,
   Save,
   Send,
@@ -13,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiDownloadHref, apiFetch } from '../lib/apiBase';
+import { DiscordIcon } from './launcher/DiscordIcon';
 import { getActiveServer } from '../lib/seedState';
 import type {
   DiscordConfig,
@@ -624,11 +624,11 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-end border-t border-[#1E2837] pt-4">
+          <div className="flex items-center justify-end border-t border-[#2F333C] pt-4">
             <button
               type="submit"
               disabled={savingConfig}
-              className="inline-flex items-center gap-2 rounded-sm bg-[#C8AA6E] px-5 py-2.5 text-xs font-semibold text-[#010A13] hover:bg-[#D9BC82] disabled:opacity-60 transition-colors"
+              className="gaming-btn-gold inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-[#062E6F] disabled:opacity-60"
             >
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
               {savingConfig ? 'Saving...' : `Save ${srv.shortCode} Settings`}
@@ -673,7 +673,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
               />
               <button
                 type="submit"
-                className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-sm border border-[#463714] bg-[#1E2328] px-3 py-2 text-xs font-semibold text-[#C8AA6E] hover:border-[#C8AA6E]"
+                className="gaming-btn-secondary col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#A8C7FA] hover:text-[#E3E2E6]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Register Server &amp; Generate .zip Client Slot
@@ -685,7 +685,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
           <section className="rounded-sm border border-[#1E2837] bg-[#091428] p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <MessageCircle className="h-4 w-4 text-[#8EA1E1]" aria-hidden="true" />
+                <DiscordIcon className="h-4 w-4 text-[#8EA1E1]" />
                 <h2 className="font-display text-base font-semibold text-[#F0E6D2]">
                   Discord Integration ({srv.shortCode})
                 </h2>
@@ -806,7 +806,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                 <button
                   type="submit"
                   disabled={savingDiscord}
-                  className="inline-flex items-center gap-1.5 rounded-sm bg-[#5865F2] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#4752C4] disabled:opacity-60"
+                  className="gaming-btn-gold inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#062E6F] disabled:opacity-60"
                 >
                   <Save className="h-3.5 w-3.5" aria-hidden="true" />
                   {savingDiscord ? 'Saving...' : 'Save Discord Settings'}
@@ -814,7 +814,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                 <button
                   type="button"
                   onClick={handleTestDiscordWebhook}
-                  className="inline-flex items-center gap-1.5 rounded-sm border border-[#4E5D94] bg-[#1B223B] px-3 py-2 text-xs font-medium text-[#C7D2FE] hover:border-[#8EA1E1]"
+                  className="gaming-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#A8B7F5]"
                 >
                   Test Webhook
                 </button>
@@ -843,7 +843,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
               />
               <button
                 type="submit"
-                className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-[#4E5D94] px-2.5 py-1.5 text-xs font-medium text-[#8EA1E1] hover:bg-[#1B223B]"
+                className="gaming-btn-secondary inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#A8B7F5]"
               >
                 <Send className="h-3 w-3" aria-hidden="true" />
                 Relay
@@ -876,10 +876,10 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleToggleRealm(realm)}
-                    className={`rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                       realm.online
-                        ? 'border-[#0AC8B9]/50 bg-[#0AC8B9]/15 text-[#0AC8B9]'
-                        : 'border-red-900/60 bg-red-950/35 text-red-300'
+                        ? 'border-[#81C995]/55 bg-[#146C2E]/30 text-[#81C995] hover:bg-[#146C2E]/45'
+                        : 'border-[#F28B82]/50 bg-[#601410]/40 text-[#F28B82] hover:bg-[#601410]/60'
                     }`}
                   >
                     {realm.online ? 'Online' : 'Offline'}
@@ -926,7 +926,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-sm border border-[#785A28] bg-[#C8AA6E]/15 px-3.5 py-2 text-xs font-semibold text-[#F0E6D2] hover:bg-[#C8AA6E]/25"
+                className="gaming-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#A8C7FA] hover:text-[#E3E2E6]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Publish Announcement

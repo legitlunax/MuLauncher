@@ -6,18 +6,27 @@ import {
   MAX_CHAT_MESSAGES,
   MAX_CHAT_TEXT_LENGTH,
 } from '../../lib/chatEngine';
+import { getMuClassAvatar } from '../../lib/muClassAvatars';
+import { getMuClassById, type MuClassId, resolveMuClassId } from '../../lib/muClasses';
 import type { ChatChannel, ChatMessage, DiscordConfig, ServerProfile } from '../../lib/types';
-import { ArtisticButtonFlourish } from './HexagonalFrameArt';
+import { DiscordIcon } from './DiscordIcon';
 
 interface GameChatTabPanelProps {
   server: ServerProfile;
   messages: ChatMessage[];
   discord: Omit<DiscordConfig, 'webhookUrl'> | DiscordConfig;
   defaultAuthor: string;
+  selectedClassId: MuClassId;
   sending: boolean;
   chatError: string;
   discordNotice: string;
-  onSendMessage: (author: string, channel: ChatChannel, text: string) => Promise<boolean>;
+  onOpenProfilePicker: () => void;
+  onSendMessage: (
+    author: string,
+    channel: ChatChannel,
+    text: string,
+    characterClassId: MuClassId
+  ) => Promise<boolean>;
 }
 
 const CHANNEL_FILTERS: Array<'All' | ChatChannel> = ['All', 'Global', 'Trade', 'Guild', 'Discord'];
@@ -28,16 +37,21 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
   messages,
   discord,
   defaultAuthor,
+  selectedClassId,
   sending,
   chatError,
   discordNotice,
+  onOpenProfilePicker,
   onSendMessage,
 }) => {
   const [channelFilter, setChannelFilter] = useState<'All' | ChatChannel>('All');
   const [composerChannel, setComposerChannel] = useState<ChatChannel>('Global');
-  const [author, setAuthor] = useState(defaultAuthor.trim() || 'DarkKnight99');
+  const [author, setAuthor] = useState(defaultAuthor.trim() || 'DARK_KNIGHT_99');
   const [text, setText] = useState('');
   const feedEndRef = useRef<HTMLDivElement | null>(null);
+
+  const selectedClass = getMuClassById(selectedClassId);
+  const composerAvatar = getMuClassAvatar(selectedClass.id);
 
   useEffect(() => {
     if (defaultAuthor.trim()) {
@@ -57,7 +71,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim() || sending) return;
-    const ok = await onSendMessage(author, composerChannel, text);
+    const ok = await onSendMessage(author, composerChannel, text, selectedClass.id);
     if (ok) {
       setText('');
     }
@@ -82,8 +96,8 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
                 type="button"
                 onClick={() => setChannelFilter(ch)}
                 aria-pressed={active}
-                className={`art-chip relative px-3 py-1 font-display text-[10.5px] font-bold tracking-wider uppercase whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
-                  active ? 'art-chip-active text-[#F0E6D2]' : 'text-[#A09B8C] hover:text-[#F0E6D2]'
+                className={`art-chip relative px-3 py-1 font-display text-[10.5px] font-bold tracking-wider uppercase whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA] ${
+                  active ? 'art-chip-active text-[#D3E3FD]' : 'text-[#C4C6D0] hover:text-[#E3E2E6]'
                 }`}
               >
                 {ch}
@@ -93,7 +107,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-3 text-[11px]">
-          <span className="font-mono tabular-nums text-[#A09B8C]">
+          <span className="font-mono tabular-nums text-[#C4C6D0]">
             Last {Math.min(messages.length, MAX_CHAT_MESSAGES)}/{MAX_CHAT_MESSAGES}
           </span>
           {discord.enabled && (discord.inviteUrl || server.config.discordUrl) && (
@@ -101,9 +115,10 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
               href={discord.inviteUrl || server.config.discordUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-[#8EA1E1] hover:text-[#C7D2FE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+              className="inline-flex items-center gap-1.5 font-medium text-[#A8B7F5] hover:text-[#C7D2FE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
             >
-              <span>Discord {discord.channelName}</span>
+              <DiscordIcon className="h-3.5 w-3.5 shrink-0" />
+              <span>{discord.channelName}</span>
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </a>
           )}
@@ -115,46 +130,75 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
         aria-live="polite"
         aria-label="Game Chat Message History"
         data-testid="game-chat-feed"
-        className="glow-border-sm my-2.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto rounded-xl bg-[#020812] p-3"
+        className="glow-border-sm my-2.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto rounded-xl bg-[#181B20] p-3"
       >
         {visibleMessages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center py-8 text-center text-xs text-[#A09B8C]">
-            <MessageSquare className="mb-2 h-5 w-5 text-[#463714]" aria-hidden="true" />
+          <div className="flex h-full flex-col items-center justify-center py-8 text-center text-xs text-[#C4C6D0]">
+            <MessageSquare className="mb-2 h-5 w-5 text-[#44474F]" aria-hidden="true" />
             <p>No messages in {channelFilter} chat yet. Say hello to {server.shortCode}!</p>
           </div>
         ) : (
           visibleMessages.map((msg) => {
+            const msgClassId = resolveMuClassId(msg.characterClassId, msg.characterClass, msg.author);
+            const msgClass = getMuClassById(msgClassId);
+            const msgAvatar = getMuClassAvatar(msgClassId);
             const authorColor =
               msg.role === 'gm'
-                ? 'text-[#C8AA6E]'
+                ? 'text-[#FDD663]'
                 : msg.role === 'discord'
-                  ? 'text-[#8EA1E1]'
+                  ? 'text-[#A8B7F5]'
                   : msg.role === 'guild'
-                    ? 'text-emerald-400'
-                    : 'text-[#0AC8B9]';
+                    ? 'text-[#81C995]'
+                    : 'text-[#A8C7FA]';
             const channelColor =
               msg.channel === 'Discord'
-                ? 'text-[#8EA1E1]'
+                ? 'text-[#A8B7F5]'
                 : msg.channel === 'Trade'
-                  ? 'text-amber-300'
+                  ? 'text-[#FDD663]'
                   : msg.channel === 'Guild'
-                    ? 'text-emerald-400'
-                    : 'text-[#A09B8C]';
+                    ? 'text-[#81C995]'
+                    : 'text-[#C4C6D0]';
 
             return (
               <div
                 key={msg.id}
                 data-testid="chat-message-row"
-                className="flex items-baseline gap-2 text-xs leading-relaxed"
+                data-class-id={msgClass.id}
+                className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-xs leading-relaxed transition-colors hover:bg-[#1D2026]/80"
               >
-                <span className="shrink-0 font-mono text-[10px] tabular-nums text-[#6B7280]">
+                <div
+                  title={`${msg.author} (${msgClass.name})`}
+                  className="relative h-6 w-6 shrink-0 rounded-full border border-[#44474F] bg-[#1D2026]"
+                >
+                  <img
+                    src={msgAvatar}
+                    alt={`${msgClass.name} icon`}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full rounded-full object-cover"
+                  />
+                  {msg.role === 'discord' && (
+                    <span
+                      title="Discord Bridge"
+                      className="absolute -right-0.5 -bottom-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-[#5865F2] text-white ring-1 ring-[#181B20]"
+                    >
+                      <DiscordIcon className="h-2 w-2" />
+                    </span>
+                  )}
+                </div>
+                <span className="shrink-0 font-mono text-[10px] tabular-nums text-[#8E9099]">
                   {formatChatTime(msg.timestamp)}
                 </span>
                 <span className={`shrink-0 font-mono text-[10px] font-semibold ${channelColor}`}>
                   [{msg.channel}]
                 </span>
+                <span
+                  title={msgClass.name}
+                  className="hidden shrink-0 rounded bg-[#272B33] px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#C4C6D0] sm:inline-block"
+                >
+                  {msgClass.shortTag}
+                </span>
                 <span className={`shrink-0 font-semibold ${authorColor}`}>{msg.author}:</span>
-                <span className="min-w-0 break-words text-[#F0E6D2]">{msg.text}</span>
+                <span className="min-w-0 break-words text-[#E3E2E6]">{msg.text}</span>
               </div>
             );
           })
@@ -166,7 +210,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
       {(chatError || discordNotice) && (
         <div
           role={chatError ? 'alert' : 'status'}
-          className={`mb-2 text-[11px] ${chatError ? 'text-red-300' : 'text-[#8EA1E1]'}`}
+          className={`mb-2 text-[11px] ${chatError ? 'text-[#F28B82]' : 'text-[#A8B7F5]'}`}
         >
           {chatError || discordNotice}
         </div>
@@ -174,6 +218,25 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
 
       {/* Composer Form */}
       <form onSubmit={handleSubmit} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+        <button
+          type="button"
+          onClick={onOpenProfilePicker}
+          data-testid="chat-choose-icon-btn"
+          aria-label="Choose Character Icon"
+          title={`Class Icon: ${selectedClass.name} — Click to change icon & name`}
+          className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#44474F] bg-[#1D2026] pr-2.5 pl-1 transition-colors hover:border-[#A8C7FA] hover:bg-[#252932] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+        >
+          <img
+            src={composerAvatar}
+            alt={selectedClass.name}
+            referrerPolicy="no-referrer"
+            className="h-7 w-7 rounded-full border border-[#A8C7FA] object-cover"
+          />
+          <span className="font-mono text-[10px] font-semibold text-[#D3E3FD]">
+            {selectedClass.shortTag}
+          </span>
+        </button>
+
         <label htmlFor="chat-channel-select" className="sr-only">
           Chat Channel
         </label>
@@ -181,7 +244,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
           id="chat-channel-select"
           value={composerChannel}
           onChange={(e) => setComposerChannel(e.target.value as ChatChannel)}
-          className="glow-border-input rounded-xl px-2.5 py-2 text-[11px] font-medium text-[#F0E6D2]"
+          className="glow-border-input rounded-xl px-2.5 py-2 text-[11px] font-medium text-[#E3E2E6]"
         >
           {COMPOSER_CHANNELS.map((ch) => (
             <option key={ch} value={ch}>
@@ -200,7 +263,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
           value={author}
           onChange={(e) => setAuthor(e.target.value)}
           placeholder="Character"
-          className="glow-border-input w-28 shrink-0 rounded-xl px-3 py-2 text-[11px] text-[#F0E6D2] placeholder:text-[#6B7280]"
+          className="glow-border-input w-28 shrink-0 rounded-xl px-3 py-2 text-[11px] text-[#E3E2E6] placeholder:text-[#8E9099]"
         />
 
         <label htmlFor="chat-message-input" className="sr-only">
@@ -213,15 +276,14 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={`Message ${server.shortCode}${discord.enabled && discord.bridgeChatToDiscord ? ` (synced to ${discord.channelName})` : ''}...`}
-          className="glow-border-input min-w-0 flex-1 rounded-xl px-3 py-2 text-xs text-[#F0E6D2] placeholder:text-[#6B7280]"
+          className="glow-border-input min-w-0 flex-1 rounded-xl px-3 py-2 text-xs text-[#E3E2E6] placeholder:text-[#8E9099]"
         />
 
         <button
           type="submit"
           disabled={sending || !text.trim()}
-          className="gaming-btn-gold inline-flex shrink-0 items-center gap-1.5 px-5 py-2 font-display text-xs font-bold tracking-wider uppercase text-[#010A13] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="gaming-btn-gold inline-flex shrink-0 items-center gap-1.5 px-5 py-2 font-display text-xs font-bold tracking-wider uppercase text-[#062E6F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
         >
-          <ArtisticButtonFlourish variant="plaque" tone="gold" />
           <Send className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{sending ? 'Sending' : 'Send'}</span>
         </button>

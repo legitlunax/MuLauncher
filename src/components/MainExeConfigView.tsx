@@ -162,7 +162,7 @@ export const MainExeConfigView: React.FC<MainExeConfigViewProps> = ({
                     key={preset.label}
                     type="button"
                     onClick={() => setDraft((p) => ({ ...p, cliTemplate: preset.template }))}
-                    className="rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1 text-[11px] text-[#A09B8C] hover:border-[#C8AA6E] hover:text-[#F0E6D2] transition-colors"
+                    className="art-chip px-2.5 py-1 text-[11px] text-[#C4C6D0] hover:text-[#E3E2E6]"
                   >
                     {preset.label}
                   </button>
@@ -384,11 +384,11 @@ export const MainExeConfigView: React.FC<MainExeConfigViewProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-end border-t border-[#1E2837] pt-4">
+          <div className="flex items-center justify-end border-t border-[#2F333C] pt-4">
             <button
               type="submit"
               disabled={saving || validationErrors.length > 0}
-              className="inline-flex items-center gap-2 rounded-sm bg-[#C8AA6E] px-5 py-2.5 text-xs font-semibold text-[#010A13] hover:bg-[#D9BC82] disabled:opacity-50 transition-colors"
+              className="gaming-btn-gold inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-[#062E6F] disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
               {saving ? 'Saving...' : 'Save Configuration'}

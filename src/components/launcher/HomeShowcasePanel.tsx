@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, DownloadCloud, Hexagon, Layers, ShieldAlert, Users } from 'lucide-react';
+import { CheckCircle2, CircleDot, DownloadCloud, Layers, ShieldAlert, Users } from 'lucide-react';
 import { resolveServerHeroImage } from '../../lib/bundledAssets';
 import type { ClientInstallRecord, ServerProfile } from '../../lib/types';
 import { HexagonalAvatarFrame } from './HexagonalFrameArt';
@@ -43,18 +43,18 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
       {/* Header Row */}
       <div className="flex shrink-0 items-center justify-between gap-2 px-0.5">
         <div className="flex min-w-0 items-center gap-2">
-          <Hexagon className="h-3.5 w-3.5 shrink-0 text-[#0AC8B9]" aria-hidden="true" />
-          <h1 className="truncate font-display text-xs font-bold tracking-[0.14em] uppercase text-[#F0E6D2]">
+          <CircleDot className="h-3.5 w-3.5 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
+          <h1 className="truncate font-display text-xs font-bold tracking-[0.14em] uppercase text-[#E3E2E6]">
             Game Servers &amp; Active Realms
           </h1>
         </div>
-        <div className="flex shrink-0 items-center gap-2 font-mono text-[10px] text-[#A09B8C]">
-          <span className="inline-flex items-center gap-1 text-[#0AC8B9]">
+        <div className="flex shrink-0 items-center gap-2 font-mono text-[10px] text-[#C4C6D0]">
+          <span className="inline-flex items-center gap-1 text-[#A8C7FA]">
             <Layers className="h-3 w-3" aria-hidden="true" />
             {servers.length} Servers
           </span>
-          <span className="text-[#463714]">|</span>
-          <span className="inline-flex items-center gap-1 text-emerald-400 tabular-nums">
+          <span className="text-[#44474F]">|</span>
+          <span className="inline-flex items-center gap-1 text-[#81C995] tabular-nums">
             <Users className="h-3 w-3" aria-hidden="true" />
             {networkOnlineTotal.toLocaleString()} Online
           </span>
@@ -81,10 +81,10 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
               aria-pressed={selected}
               onClick={() => onSelectServer(serverItem.id)}
               data-testid={`server-select-${serverItem.id}`}
-              className={`group relative flex w-full flex-col gap-2 rounded-xl px-3 py-2.5 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9] ${
+              className={`group relative flex w-full flex-col gap-2 rounded-xl px-3 py-2.5 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA] ${
                 selected
-                  ? 'glow-border-card bg-[linear-gradient(135deg,rgba(14,35,68,0.96)_0%,rgba(7,17,34,0.96)_62%,rgba(19,28,44,0.95)_100%)]'
-                  : 'glow-border-subtle bg-[#060F20]/85 hover:bg-[#0A1931]/90'
+                  ? 'glow-border-card bg-[#202733]'
+                  : 'glow-border-subtle bg-[#1D2026] hover:bg-[#232730]'
               }`}
             >
               {/* Server Identity & Status Row */}
@@ -100,16 +100,16 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         className={`truncate font-display text-[12.5px] font-bold tracking-wide ${
-                          selected ? 'text-[#F5E2AC]' : 'text-[#F0E6D2]'
+                          selected ? 'text-[#D3E3FD]' : 'text-[#E3E2E6]'
                         }`}
                       >
                         {serverItem.config.serverName}
                       </span>
-                      <span className="font-mono text-[9.5px] font-bold tracking-wider uppercase text-[#0AC8B9]">
+                      <span className="font-mono text-[9.5px] font-bold tracking-wider uppercase text-[#A8C7FA]">
                         [{serverItem.shortCode}]
                       </span>
                     </div>
-                    <div className="truncate font-mono text-[9.5px] text-[#A09B8C]">
+                    <div className="truncate font-mono text-[9.5px] text-[#C4C6D0]">
                       {serverItem.config.seasonLabel} · EXP {serverItem.config.expRate} · Drop{' '}
                       {serverItem.config.dropRate}
                     </div>
@@ -121,10 +121,10 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
                   <span
                     className={`inline-flex items-center gap-1 font-mono text-[10px] font-bold ${
                       maint
-                        ? 'text-red-400'
+                        ? 'text-[#F28B82]'
                         : !isInstalled
-                          ? 'text-[#22E4EC]'
-                          : 'text-emerald-400'
+                          ? 'text-[#A8C7FA]'
+                          : 'text-[#81C995]'
                     }`}
                   >
                     {maint ? (
@@ -144,7 +144,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
                       </>
                     )}
                   </span>
-                  <span className="font-mono text-[9.5px] tabular-nums text-[#C8AA6E]">
+                  <span className="font-mono text-[9.5px] tabular-nums text-[#FDD663]">
                     {maint
                       ? 'Offline'
                       : `${srvOnline.toLocaleString()} / ${srvCap.toLocaleString()} players`}
@@ -166,38 +166,36 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
                       key={realm.id}
                       className={`rounded-lg border px-2 py-1 ${
                         selected
-                          ? 'border-[#1E3B5A]/90 bg-[#040B16]/85'
-                          : 'border-[#182436] bg-[#040A14]/75'
+                          ? 'border-[#3C485C] bg-[#181B20]'
+                          : 'border-[#2F333C] bg-[#16191E]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="inline-flex min-w-0 items-center gap-1 text-[10px] font-semibold text-[#F0E6D2]">
+                        <span className="inline-flex min-w-0 items-center gap-1 text-[10px] font-semibold text-[#E3E2E6]">
                           <span
                             aria-hidden="true"
                             className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                              online ? 'bg-emerald-400 shadow-[0_0_5px_#34D399]' : 'bg-red-500'
+                              online ? 'bg-[#81C995]' : 'bg-[#F28B82]'
                             }`}
                           />
                           <span className="truncate">{realm.name}</span>
                         </span>
                         <span
                           className={`shrink-0 font-mono text-[9.5px] font-bold tabular-nums ${
-                            online ? 'text-emerald-400' : 'text-red-400'
+                            online ? 'text-[#81C995]' : 'text-[#F28B82]'
                           }`}
                         >
                           {online ? `${realm.playersOnline}/${realm.maxPlayers}` : 'Off'}
                         </span>
                       </div>
                       <div className="mt-1 flex items-center gap-1.5">
-                        <span className="shrink-0 font-mono text-[8.5px] uppercase text-[#A09B8C]">
+                        <span className="shrink-0 font-mono text-[8.5px] uppercase text-[#C4C6D0]">
                           {realm.type}
                         </span>
-                        <div className="h-1 flex-1 overflow-hidden rounded-full bg-[#0D1A2D]">
+                        <div className="h-1 flex-1 overflow-hidden rounded-full bg-[#2B303A]">
                           <div
                             className={`h-full rounded-full transition-all duration-300 ${
-                              online
-                                ? 'bg-gradient-to-r from-[#22E4EC] via-[#0AC8B9] to-[#F5E2AC]'
-                                : 'bg-red-900/60'
+                              online ? 'bg-[#A8C7FA]' : 'bg-[#F28B82]/50'
                             }`}
                             style={{ width: `${pct}%` }}
                           />
@@ -213,14 +211,14 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
       </div>
 
       {/* Bottom Row: Clean 3-Column Live Telemetry Strip for Active Server */}
-      <div className="glow-border-sm grid shrink-0 grid-cols-1 divide-y divide-[#1E2837] rounded-xl bg-[#071122]/90 px-3 py-1.5 sm:grid-cols-[0.78fr_0.92fr_1.30fr] sm:divide-x sm:divide-y-0">
+      <div className="glow-border-sm grid shrink-0 grid-cols-1 divide-y divide-[#2F333C] rounded-xl bg-[#181B20] px-3 py-1.5 sm:grid-cols-[0.78fr_0.92fr_1.30fr] sm:divide-x sm:divide-y-0">
         <div className="min-w-0 pb-1 sm:pb-0 sm:pr-2.5">
-          <div className="text-[9px] font-semibold tracking-wider uppercase text-[#A09B8C]">
+          <div className="text-[9px] font-semibold tracking-wider uppercase text-[#C4C6D0]">
             Active Players
           </div>
           <div
             className={`mt-0.5 truncate font-mono text-[11.5px] font-bold tabular-nums ${
-              activeServer.config.maintenanceMode ? 'text-red-400' : 'text-emerald-400'
+              activeServer.config.maintenanceMode ? 'text-[#F28B82]' : 'text-[#81C995]'
             }`}
           >
             {activeServer.config.maintenanceMode
@@ -230,20 +228,20 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
         </div>
 
         <div className="min-w-0 py-1 sm:px-2.5 sm:py-0">
-          <div className="text-[9px] font-semibold tracking-wider uppercase text-[#A09B8C]">
+          <div className="text-[9px] font-semibold tracking-wider uppercase text-[#C4C6D0]">
             Client Build
           </div>
-          <div className="mt-0.5 truncate font-mono text-[11px] font-bold tracking-tight tabular-nums text-[#F0E6D2]">
+          <div className="mt-0.5 truncate font-mono text-[11px] font-bold tracking-tight tabular-nums text-[#E3E2E6]">
             v{activeServer.config.clientVersion}{' '}
-            <span className="text-[#C8AA6E]">· {activeServer.shortCode}</span>
+            <span className="text-[#FDD663]">· {activeServer.shortCode}</span>
           </div>
         </div>
 
         <div className="min-w-0 pt-1 sm:pl-2.5 sm:pt-0">
-          <div className="text-[9px] font-semibold tracking-wider uppercase text-[#A09B8C]">
+          <div className="text-[9px] font-semibold tracking-wider uppercase text-[#C4C6D0]">
             ConnectServer
           </div>
-          <div className="mt-0.5 truncate font-mono text-[11px] font-bold tracking-tight tabular-nums text-[#0AC8B9]">
+          <div className="mt-0.5 truncate font-mono text-[11px] font-bold tracking-tight tabular-nums text-[#A8C7FA]">
             {activeServer.config.connectServerHost}:{activeServer.config.connectServerPort}
           </div>
         </div>

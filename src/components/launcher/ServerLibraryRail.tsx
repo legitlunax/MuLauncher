@@ -1,23 +1,39 @@
 import React from 'react';
-import { ChevronRight, ExternalLink, MessageSquare, Newspaper, Shield, Swords } from 'lucide-react';
-import classEmblemImg from '../../assets/images/mu_class_emblem_1794593915292.jpg';
+import {
+  ChevronRight,
+  ExternalLink,
+  Globe,
+  Maximize2,
+  MessageSquare,
+  Newspaper,
+  Pencil,
+  Shield,
+  Swords,
+} from 'lucide-react';
 import siegeBannerImg from '../../assets/images/mu_siege_banner_1794593915627.jpg';
 import { resolveServerHeroImage } from '../../lib/bundledAssets';
+import { getMuClassAvatar } from '../../lib/muClassAvatars';
+import { getMuClassById, type MuClassId } from '../../lib/muClasses';
 import { GRAPHICS_PRESET_LABELS, type RootConfigIni } from '../../lib/rootConfigIni';
 import type { ChatMessage, ServerProfile } from '../../lib/types';
-import { ArtisticButtonFlourish, HexagonalAvatarFrame } from './HexagonalFrameArt';
+import { DiscordIcon } from './DiscordIcon';
+import { HexagonalAvatarFrame } from './HexagonalFrameArt';
 
 interface ServerLibraryRailProps {
   activeServer: ServerProfile;
   accountId: string;
+  characterClassId?: MuClassId;
   rootConfig: RootConfigIni;
   castleSiegeTimer: string;
   latestChatMessage?: ChatMessage;
   heroFailed: boolean;
+  compactRail?: boolean;
   onHeroError: () => void;
+  onEditProfile: () => void;
   onReadMore: () => void;
   onOpenEvents: () => void;
   onOpenChat: () => void;
+  onExpandRail?: () => void;
   websiteUrl: string;
   discordUrl: string;
 }
@@ -25,57 +41,173 @@ interface ServerLibraryRailProps {
 export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
   activeServer,
   accountId,
+  characterClassId,
   rootConfig,
   castleSiegeTimer,
   latestChatMessage,
   heroFailed,
+  compactRail = false,
   onHeroError,
+  onEditProfile,
   onReadMore,
   onOpenEvents,
   onOpenChat,
+  onExpandRail,
   websiteUrl,
   discordUrl,
 }) => {
   const displayUser = accountId.trim() || 'DARK_KNIGHT_99';
+  const selectedClass = getMuClassById(characterClassId);
+  const playerAvatarSrc = getMuClassAvatar(selectedClass.id);
   const heroSrc = resolveServerHeroImage(activeServer);
-  const featuredNews = activeServer.news.slice(0, 2);
+  const featuredNews = activeServer.news.slice(0, 3);
+
+  if (compactRail) {
+    return (
+      <aside
+        aria-label="Compact Highlights Strip"
+        data-testid="rail-compact"
+        className="glow-divider-l flex flex-row items-center justify-between bg-[#181B20] px-2 py-2 md:w-[64px] md:shrink-0 md:flex-col md:px-0 md:py-2.5"
+      >
+        <div className="flex items-center gap-2 md:flex-col md:gap-2.5">
+          <button
+            type="button"
+            onClick={onEditProfile}
+            data-testid="edit-player-profile-btn"
+            aria-label="Edit Player Name and Character Icon"
+            title={`${displayUser} (${selectedClass.name}) — Click to change name & icon`}
+            className="cursor-pointer rounded-full transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+          >
+            <HexagonalAvatarFrame
+              src={playerAvatarSrc}
+              alt={`${displayUser} — ${selectedClass.name}`}
+              size="sm"
+              active
+            />
+          </button>
+
+          {onExpandRail && (
+            <button
+              type="button"
+              onClick={onExpandRail}
+              title="Expand Window to Standard Size (1280×800)"
+              aria-label="Expand Sidebar"
+              className="gaming-btn-secondary inline-flex h-8 w-8 items-center justify-center text-[#A8C7FA] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+            >
+              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onReadMore}
+            title={`Featured News · ${activeServer.config.serverName}`}
+            aria-label="Open Featured News"
+            className="gaming-btn-secondary inline-flex h-9 w-9 items-center justify-center text-[#FDD663] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+          >
+            <Newspaper className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenEvents}
+            title={`Castle Siege · Next: ${castleSiegeTimer}`}
+            aria-label="Open Castle Siege & Events"
+            className="gaming-btn-secondary inline-flex h-9 w-9 items-center justify-center text-[#FDD663] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+          >
+            <Swords className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenChat}
+            title="Lobby Chat"
+            aria-label="Open Lobby Chat"
+            className="gaming-btn-secondary inline-flex h-9 w-9 items-center justify-center text-[#A8B7F5] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+          >
+            <MessageSquare className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 md:flex-col">
+          <a
+            href={websiteUrl}
+            target="_blank"
+            rel="noreferrer"
+            title="Server Portal"
+            aria-label="Open Server Portal"
+            className="art-chip inline-flex h-8 w-8 items-center justify-center text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+          >
+            <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+          <a
+            href={discordUrl}
+            target="_blank"
+            rel="noreferrer"
+            title="Discord"
+            aria-label="Join Discord"
+            className="gaming-btn-discord inline-flex h-8 w-8 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+          >
+            <DiscordIcon className="h-4 w-4" />
+          </a>
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside
       aria-label="Featured News and Server Highlights"
-      className="glow-divider-l flex flex-col justify-between bg-[#071122] md:w-[216px] md:shrink-0"
+      data-testid="rail-expanded"
+      className="glow-divider-l flex flex-col justify-between bg-[#181B20] md:w-[258px] lg:w-[272px] md:shrink-0"
     >
-      {/* Top Commander / Profile Header */}
-      <div className="glow-divider-b flex items-center gap-2.5 bg-gradient-to-b from-[#0E203C] to-[#081326] px-2.5 py-2">
+      {/* Top Player / Character Class Profile Header (Selectable Icon & Name) */}
+      <button
+        type="button"
+        onClick={onEditProfile}
+        data-testid="edit-player-profile-btn"
+        aria-label="Edit Player Name and Character Icon"
+        title="Click to change Player Name and Character Class Icon"
+        className="glow-divider-b group flex w-full cursor-pointer items-center gap-2.5 bg-[#1D2026] px-3 py-2.5 text-left transition-colors hover:bg-[#252932] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
+      >
         <HexagonalAvatarFrame
-          src={classEmblemImg}
-          alt="Player Class Emblem"
+          src={playerAvatarSrc}
+          alt={`${displayUser} — ${selectedClass.name}`}
           size="md"
           active
         />
         <div className="min-w-0 flex-1">
-          <div className="truncate font-display text-xs font-bold tracking-wide text-[#F0E6D2]">
+          <div
+            data-testid="player-profile-name"
+            className="truncate font-display text-xs font-bold tracking-wide text-[#E3E2E6] group-hover:text-white"
+          >
             {displayUser}
           </div>
-          <div className="truncate font-mono text-[10px] text-[#0AC8B9]">
-            {activeServer.shortCode} ·{' '}
+          <div
+            data-testid="player-profile-class"
+            className="truncate font-mono text-[10px] text-[#A8C7FA]"
+          >
+            {selectedClass.name} · {activeServer.shortCode} ·{' '}
             {GRAPHICS_PRESET_LABELS[rootConfig.graphics.GraphicsPreset].split(' ')[0]}
           </div>
         </div>
-      </div>
+        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#33363F] bg-[#181B20] text-[#9AA0A6] transition-colors group-hover:border-[#A8C7FA] group-hover:text-[#A8C7FA]">
+          <Pencil className="h-3 w-3" aria-hidden="true" />
+        </span>
+      </button>
 
-      {/* Exchanged Content: Hero Spotlight + News Feed + Event & Chat Highlights */}
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">
-        <div className="flex items-center justify-between px-0.5 text-[9.5px] font-bold tracking-[0.14em] uppercase text-[#C8AA6E]">
+      {/* Hero Spotlight + News Feed + Event & Chat Highlights */}
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-2.5">
+        <div className="flex items-center justify-between px-0.5 text-[10px] font-bold tracking-[0.14em] uppercase text-[#C4C6D0]">
           <span className="inline-flex items-center gap-1">
-            <Newspaper className="h-3 w-3 text-[#0AC8B9]" aria-hidden="true" />
+            <Newspaper className="h-3 w-3 text-[#A8C7FA]" aria-hidden="true" />
             Featured &amp; News
           </span>
-          <span className="font-mono text-[9px] text-[#0AC8B9]">{activeServer.shortCode}</span>
+          <span className="font-mono text-[9.5px] text-[#A8C7FA]">{activeServer.shortCode}</span>
         </div>
 
         {/* Hero Key-Art Spotlight Card */}
-        <div className="glow-border-card relative flex h-[132px] shrink-0 flex-col justify-end overflow-hidden rounded-xl bg-[#040B16] p-2.5">
+        <div className="glow-border-sm relative flex h-[146px] shrink-0 flex-col justify-end overflow-hidden rounded-xl bg-[#1D2026] p-3">
           {!heroFailed ? (
             <img
               src={heroSrc}
@@ -85,28 +217,27 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
               className="absolute inset-0 h-full w-full object-cover object-center"
             />
           ) : (
-            <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-[#091428] to-[#010A13]">
-              <Shield className="h-10 w-10 text-[#C8AA6E]/35" aria-hidden="true" />
+            <div className="absolute inset-0 flex items-center justify-center bg-[#1D2026]">
+              <Shield className="h-10 w-10 text-[#C4C6D0]/35" aria-hidden="true" />
             </div>
           )}
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#010A13] via-[#010A13]/65 to-black/15"
+            className="absolute inset-0 bg-gradient-to-t from-[#111318] via-[#111318]/65 to-black/15"
           />
           <div className="relative z-10 space-y-1">
-            <div className="truncate text-[9px] font-semibold tracking-[0.14em] uppercase text-[#C8AA6E]">
+            <div className="truncate text-[9.5px] font-semibold tracking-[0.14em] uppercase text-[#FDD663]">
               {activeServer.config.seasonLabel}
             </div>
-            <div className="truncate font-display text-[12px] leading-tight font-bold text-[#F0E6D2]">
+            <div className="truncate font-display text-[13px] leading-tight font-bold text-[#E3E2E6]">
               {activeServer.config.serverName}
             </div>
             <div className="pt-0.5">
               <button
                 type="button"
                 onClick={onReadMore}
-                className="gaming-btn-secondary inline-flex items-center gap-1 px-4 py-1 font-display text-[9.5px] font-bold tracking-wider uppercase text-[#F0E6D2] hover:text-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+                className="gaming-btn-secondary inline-flex items-center gap-1 px-3.5 py-1 font-display text-[9.5px] font-bold tracking-wider uppercase text-[#E3E2E6] hover:text-[#A8C7FA] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
               >
-                <ArtisticButtonFlourish variant="plaque" />
                 <span>Read More</span>
                 <ChevronRight className="h-3 w-3" aria-hidden="true" />
               </button>
@@ -115,22 +246,22 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
         </div>
 
         {/* Latest News Cards */}
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           {featuredNews.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={onReadMore}
-              className="glow-border-subtle block w-full rounded-lg bg-[#060F20]/85 p-2 text-left transition-colors hover:bg-[#0B192E] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#0AC8B9]"
+              className="glow-border-subtle block w-full rounded-lg bg-[#1D2026] p-2.5 text-left transition-colors hover:bg-[#272B33] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
             >
-              <div className="flex items-center justify-between gap-1 font-mono text-[8.5px] font-bold uppercase text-[#0AC8B9]">
-                <span className="truncate text-[#C8AA6E]">{item.category}</span>
-                <span className="shrink-0 text-[#A09B8C]">{item.publishedAt}</span>
+              <div className="flex items-center justify-between gap-1 font-mono text-[8.5px] font-bold uppercase text-[#A8C7FA]">
+                <span className="truncate text-[#FDD663]">{item.category}</span>
+                <span className="shrink-0 text-[#C4C6D0]">{item.publishedAt}</span>
               </div>
-              <div className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug font-semibold text-[#F0E6D2]">
+              <div className="mt-0.5 line-clamp-2 text-[11px] leading-snug font-semibold text-[#E3E2E6]">
                 {item.title}
               </div>
-              <p className="mt-0.5 line-clamp-2 text-[9.5px] leading-snug text-[#A09B8C]">
+              <p className="mt-0.5 line-clamp-2 text-[9.5px] leading-snug text-[#C4C6D0]">
                 {item.summary}
               </p>
             </button>
@@ -138,62 +269,77 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
         </div>
 
         {/* Castle Siege & Lobby Chat Quick Cards */}
-        <div className="mt-auto grid grid-cols-1 gap-1.5 pt-0.5">
+        <div className="mt-auto grid grid-cols-1 gap-2 pt-0.5">
           <button
             type="button"
             onClick={onOpenEvents}
-            className="glow-border-sm group relative flex items-center justify-between gap-2 overflow-hidden rounded-lg bg-[#091428] px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#0AC8B9]"
+            className="glow-border-sm group relative flex items-center justify-between gap-2 overflow-hidden rounded-lg bg-[#1D2026] px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
           >
             <img
               src={siegeBannerImg}
               alt=""
               aria-hidden="true"
-              className="absolute inset-0 h-full w-full object-cover opacity-30 transition-transform duration-300 group-hover:scale-105"
+              className="absolute inset-0 h-full w-full object-cover opacity-28 transition-transform duration-300 group-hover:scale-105"
             />
             <div
               aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-r from-[#010A13]/95 via-[#010A13]/80 to-[#010A13]/55"
+              className="absolute inset-0 bg-gradient-to-r from-[#111318]/95 via-[#111318]/80 to-[#111318]/55"
             />
             <div className="relative z-10 min-w-0">
-              <div className="inline-flex items-center gap-1 font-display text-[10px] font-bold uppercase text-[#F0E6D2]">
-                <Swords className="h-3 w-3 shrink-0 text-[#C8AA6E]" aria-hidden="true" />
+              <div className="inline-flex items-center gap-1 font-display text-[10px] font-bold uppercase text-[#E3E2E6]">
+                <Swords className="h-3 w-3 shrink-0 text-[#FDD663]" aria-hidden="true" />
                 Castle Siege
               </div>
-              <div className="truncate font-mono text-[9.5px] tabular-nums text-[#C8AA6E]">
+              <div className="truncate font-mono text-[9.5px] tabular-nums text-[#FDD663]">
                 Next: {castleSiegeTimer}
               </div>
             </div>
-            <ChevronRight className="relative z-10 h-3.5 w-3.5 shrink-0 text-[#A09B8C]" aria-hidden="true" />
+            <ChevronRight className="relative z-10 h-3.5 w-3.5 shrink-0 text-[#C4C6D0]" aria-hidden="true" />
           </button>
 
           <button
             type="button"
             onClick={onOpenChat}
-            className="glow-border-subtle flex items-center justify-between gap-2 rounded-lg bg-[#071326] px-2.5 py-1.5 text-left transition-colors hover:bg-[#0D1E3A] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#0AC8B9]"
+            className="glow-border-subtle flex items-center justify-between gap-2 rounded-lg bg-[#1D2026] px-3 py-2 text-left transition-colors hover:bg-[#272B33] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
           >
-            <div className="min-w-0">
-              <div className="inline-flex items-center gap-1 font-display text-[10px] font-bold uppercase text-[#8EA1E1]">
-                <MessageSquare className="h-3 w-3 shrink-0" aria-hidden="true" />
-                Lobby Chat
-              </div>
-              <div className="truncate font-mono text-[9px] text-[#A09B8C]">
-                {latestChatMessage
-                  ? `${latestChatMessage.author}: ${latestChatMessage.text}`
-                  : `${activeServer.discord.channelName} · Live`}
+            <div className="flex min-w-0 items-center gap-2">
+              {latestChatMessage && (
+                <img
+                  src={getMuClassAvatar(
+                    latestChatMessage.characterClassId,
+                    latestChatMessage.characterClass,
+                    latestChatMessage.author
+                  )}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="h-6 w-6 shrink-0 rounded-full border border-[#44474F] object-cover"
+                />
+              )}
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-1 font-display text-[10px] font-bold uppercase text-[#A8B7F5]">
+                  <MessageSquare className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  Lobby Chat
+                </div>
+                <div className="truncate font-mono text-[9.5px] text-[#C4C6D0]">
+                  {latestChatMessage
+                    ? `${latestChatMessage.author}: ${latestChatMessage.text}`
+                    : `${activeServer.discord.channelName} · Live`}
+                </div>
               </div>
             </div>
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#A09B8C]" aria-hidden="true" />
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#C4C6D0]" aria-hidden="true" />
           </button>
         </div>
       </div>
 
       {/* Footer Links */}
-      <div className="glow-divider-t hidden shrink-0 items-center justify-between gap-2 bg-[#050D1A] px-2.5 py-2 text-[10px] md:flex">
+      <div className="glow-divider-t hidden shrink-0 items-center justify-between gap-2 bg-[#181B20] px-2.5 py-2 text-[10px] md:flex">
         <a
           href={websiteUrl}
           target="_blank"
           rel="noreferrer"
-          className="art-chip inline-flex flex-1 items-center justify-center gap-1 px-2 py-1 font-display text-[9.5px] font-bold tracking-wider uppercase text-[#A09B8C] hover:text-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="art-chip inline-flex flex-1 items-center justify-center gap-1 px-2 py-1 font-display text-[9.5px] font-bold tracking-wider uppercase text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
         >
           Portal <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
         </a>
@@ -201,9 +347,11 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
           href={discordUrl}
           target="_blank"
           rel="noreferrer"
-          className="art-chip inline-flex flex-1 items-center justify-center gap-1 px-2 py-1 font-display text-[9.5px] font-bold tracking-wider uppercase text-[#8EA1E1] hover:text-[#C7D2FE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+          className="art-chip inline-flex flex-1 items-center justify-center gap-1.5 px-2 py-1 font-display text-[9.5px] font-bold tracking-wider uppercase text-[#A8B7F5] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
         >
-          Discord <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+          <DiscordIcon className="h-3.5 w-3.5 shrink-0" />
+          <span>Discord</span>
+          <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
         </a>
       </div>
     </aside>

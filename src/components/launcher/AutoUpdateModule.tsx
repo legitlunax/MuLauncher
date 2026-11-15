@@ -166,9 +166,9 @@ export const AutoUpdateModule: React.FC<AutoUpdateModuleProps> = ({
             type="button"
             onClick={onVerifyUpdates}
             disabled={phase === 'downloading' || phase === 'checking'}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-[#1E2837] bg-[#091428] px-3 py-1.5 text-[11px] font-medium text-[#F0E6D2] transition-colors hover:border-[#C8AA6E] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+            className="gaming-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-medium text-[#E3E2E6] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
           >
-            <FolderCheck className="h-3.5 w-3.5 text-[#C8AA6E]" aria-hidden="true" />
+            <FolderCheck className="h-3.5 w-3.5 text-[#A8C7FA]" aria-hidden="true" />
             Verify Updates
           </button>
 
@@ -176,7 +176,7 @@ export const AutoUpdateModule: React.FC<AutoUpdateModuleProps> = ({
             type="button"
             onClick={onSimulateOutdated}
             disabled={phase === 'downloading'}
-            className="inline-flex items-center gap-1 rounded-sm border border-transparent px-2.5 py-1.5 text-[11px] font-medium text-[#A09B8C] transition-colors hover:border-[#1E2837] hover:text-[#F0E6D2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+            className="inline-flex items-center gap-1 rounded-xl border border-transparent px-2.5 py-1.5 text-[11px] font-medium text-[#8E9099] transition-colors hover:border-[#44474F] hover:bg-[#272B33] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
           >
             <Wrench className="h-3 w-3" aria-hidden="true" />
             Simulate Outdated
@@ -186,7 +186,7 @@ export const AutoUpdateModule: React.FC<AutoUpdateModuleProps> = ({
             type="button"
             onClick={onUninstallClient}
             disabled={phase === 'downloading'}
-            className="inline-flex items-center gap-1 rounded-sm border border-transparent px-2.5 py-1.5 text-[11px] font-medium text-[#A09B8C] transition-colors hover:border-red-900/50 hover:text-red-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0AC8B9]"
+            className="inline-flex items-center gap-1 rounded-xl border border-transparent px-2.5 py-1.5 text-[11px] font-medium text-[#8E9099] transition-colors hover:border-[#8C1D18] hover:bg-[#3B171A]/60 hover:text-[#F2B8B5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
           >
             <Trash2 className="h-3 w-3" aria-hidden="true" />
             Uninstall Client
@@ -198,7 +198,7 @@ export const AutoUpdateModule: React.FC<AutoUpdateModuleProps> = ({
             type="button"
             onClick={onRunDeltaUpdate}
             disabled={phase === 'downloading'}
-            className="inline-flex items-center gap-1.5 rounded-sm bg-amber-500 px-3.5 py-1.5 text-[11px] font-bold text-[#010A13] transition-colors hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F0E6D2]"
+            className="gaming-btn-amber inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[11px] font-bold text-[#241A00] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FDD663]"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${phase === 'downloading' ? 'animate-spin' : ''}`}

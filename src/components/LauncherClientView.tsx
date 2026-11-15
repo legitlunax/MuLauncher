@@ -1,13 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Maximize2, Minimize2, MoveDiagonal2 } from 'lucide-react';
 import { apiFetch } from '../lib/apiBase';
 import { getRecentChatMessages, MAX_CHAT_MESSAGES } from '../lib/chatEngine';
 import { computeCrc32Bytes, diffClientManifest } from '../lib/crc32';
 import { generateLauncherIni } from '../lib/launcherIni';
 import { getNextEventCountdown } from '../lib/mainExeEngine';
+import { DEFAULT_MU_CLASS_ID, getMuClassById, type MuClassId } from '../lib/muClasses';
 import { parseRootConfigIni, type RootConfigIni } from '../lib/rootConfigIni';
 import { getActiveServer } from '../lib/seedState';
+import {
+  type ClientConfigFormat,
+  createDefaultSettingsIni,
+  detectClientConfigVersion,
+  parseSettingsIni,
+  type SettingsIniConfig,
+} from '../lib/settingsIni';
 import type {
   AutoUpdateManifest,
   ChatChannel,
@@ -29,6 +37,7 @@ import { LauncherBootstrapScreen } from './launcher/LauncherBootstrapScreen';
 import { LauncherBottomDock } from './launcher/LauncherBottomDock';
 import { LaunchHandshakePanel } from './launcher/LaunchHandshakePanel';
 import { PatchNotesTabPanel } from './launcher/PatchNotesTabPanel';
+import { PlayerProfileModal } from './launcher/PlayerProfileModal';
 import { RealmsEventsTabPanel } from './launcher/RealmsEventsTabPanel';
 import { ServerLibraryRail } from './launcher/ServerLibraryRail';
 
@@ -38,8 +47,17 @@ interface LauncherClientViewProps {
   onSelectServer: (serverId: string) => void;
   clientOptions: ClientOptions;
   rootConfigByServer: Record<string, RootConfigIni>;
+  settingsIniByServer: Record<string, SettingsIniConfig>;
+  configFormatByServer: Record<string, ClientConfigFormat>;
   onSaveServerRootConfig: (serverId: string, cfg: RootConfigIni) => void;
-  onSaveOptions: (nextOpts: ClientOptions, nextRootConfig: RootConfigIni) => void;
+  onSaveServerSettingsIni: (serverId: string, cfg: SettingsIniConfig) => void;
+  onSaveConfigFormat: (serverId: string, fmt: ClientConfigFormat) => void;
+  onSaveOptions: (
+    nextOpts: ClientOptions,
+    nextRootConfig: RootConfigIni,
+    nextSettingsIni?: SettingsIniConfig,
+    nextFormat?: ClientConfigFormat
+  ) => void;
   onOpenOptions: () => void;
   onRefreshState: () => Promise<void>;
 }
@@ -48,6 +66,23 @@ const LOCAL_INSTALLS_STORAGE_KEY = 'mu_hextech_installs_v2';
 const LOCAL_FILES_BY_SERVER_KEY = 'mu_hextech_files_by_srv_v2';
 const LOCAL_INI_STORAGE_KEY = 'mu_hextech_launcher_ini_v2';
 const LAUNCHER_BOOTSTRAPPED_KEY = 'mu_hextech_launcher_bootstrapped_v2';
+const BROWSER_WINDOW_CONFIG_KEY = 'zenda_browser_main_window_v1';
+
+const MIN_WINDOW_WIDTH = 1000;
+const MIN_WINDOW_HEIGHT = 640;
+
+interface BrowserWindowConfig {
+  width: number;
+  height: number;
+  maximized: boolean;
+}
+
+function getDefaultDesktopWindowSize(): BrowserWindowConfig {
+  if (typeof window !== 'undefined' && window.innerWidth >= 1660 && window.innerHeight >= 1090) {
+    return { width: 1600, height: 1000, maximized: false };
+  }
+  return { width: 1280, height: 800, maximized: false };
+}
 
 export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
   state,
@@ -55,18 +90,112 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
   onSelectServer,
   clientOptions,
   rootConfigByServer,
+  settingsIniByServer,
+  configFormatByServer,
   onSaveServerRootConfig,
+  onSaveServerSettingsIni,
+  onSaveConfigFormat,
   onSaveOptions,
   onOpenOptions,
   onRefreshState,
 }) => {
   const srv = getActiveServer(state, selectedServerId);
   const activeRootConfig = rootConfigByServer[srv.id] ?? srv.rootConfigIni;
+  const activeSettingsIni =
+    settingsIniByServer[srv.id] ?? srv.settingsIni ?? createDefaultSettingsIni();
+  const activeConfigFormat: ClientConfigFormat =
+    configFormatByServer[srv.id] ??
+    srv.clientConfigFormat ??
+    (srv.id === 'srv-season6' ? 'settings_ini_s6' : 'config_ini_v4');
 
   const [imgFailedMap, setImgFailedMap] = useState<Record<string, boolean>>({});
   const [lolTab, setLolTab] = useState<LolClientTab>('home');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [iniOpen, setIniOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1440,
+    height: typeof window !== 'undefined' ? window.innerHeight : 900,
+  }));
+
+  const [windowCfg, setWindowCfg] = useState<BrowserWindowConfig>(() => {
+    try {
+      const raw = localStorage.getItem(BROWSER_WINDOW_CONFIG_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<BrowserWindowConfig>;
+        if (typeof parsed.width === 'number' && typeof parsed.height === 'number') {
+          return {
+            width: Math.max(MIN_WINDOW_WIDTH, parsed.width),
+            height: Math.max(MIN_WINDOW_HEIGHT, parsed.height),
+            maximized: Boolean(parsed.maximized),
+          };
+        }
+      }
+    } catch {
+      // Ignore corrupt config
+    }
+    return getDefaultDesktopWindowSize();
+  });
+
+  const dragResizeRef = useRef<{
+    startX: number;
+    startY: number;
+    startW: number;
+    startH: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const onResize = () =>
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BROWSER_WINDOW_CONFIG_KEY, JSON.stringify(windowCfg));
+    } catch {
+      // Ignore storage error
+    }
+  }, [windowCfg]);
+
+  const applyWindowPreset = (width: number, height: number, maximized = false) => {
+    setWindowCfg({
+      width: Math.max(MIN_WINDOW_WIDTH, width),
+      height: Math.max(MIN_WINDOW_HEIGHT, height),
+      maximized,
+    });
+  };
+
+  const handleStartDragResize = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    const startW = windowCfg.maximized ? Math.max(MIN_WINDOW_WIDTH, viewport.width - 32) : windowCfg.width;
+    const startH = windowCfg.maximized ? Math.max(MIN_WINDOW_HEIGHT, viewport.height - 84) : windowCfg.height;
+    dragResizeRef.current = { startX: e.clientX, startY: e.clientY, startW, startH };
+
+    const onMove = (ev: MouseEvent) => {
+      if (!dragResizeRef.current) return;
+      const dx = ev.clientX - dragResizeRef.current.startX;
+      const dy = ev.clientY - dragResizeRef.current.startY;
+      const maxW = Math.max(MIN_WINDOW_WIDTH, window.innerWidth - 24);
+      const maxH = Math.max(MIN_WINDOW_HEIGHT, window.innerHeight - 76);
+      setWindowCfg({
+        width: Math.max(MIN_WINDOW_WIDTH, Math.min(maxW, Math.round(dragResizeRef.current.startW + dx))),
+        height: Math.max(MIN_WINDOW_HEIGHT, Math.min(maxH, Math.round(dragResizeRef.current.startH + dy))),
+        maximized: false,
+      });
+    };
+
+    const onUp = () => {
+      dragResizeRef.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   const [launcherInstalled, setLauncherInstalled] = useState<boolean>(() => {
     try {
@@ -346,6 +475,8 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
       const fileEntries = Object.values(zip.files).filter((f) => !f.dir);
       const nextLocalFiles: LocalFileMap = {};
       let extractedRootCfg: RootConfigIni | null = null;
+      let extractedSettingsIni: SettingsIniConfig | null = null;
+      let detectedFormatFromZip: ClientConfigFormat | null = null;
 
       for (let i = 0; i < fileEntries.length; i++) {
         const zf = fileEntries[i];
@@ -355,9 +486,20 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
           sizeBytes: contentBytes.byteLength,
         };
 
-        if (zf.name.toLowerCase() === 'config.ini') {
+        const baseNameLower = zf.name.split('/').pop()?.toLowerCase() ?? zf.name.toLowerCase();
+        if (baseNameLower === 'config.ini' || baseNameLower === 'settings.ini') {
           const text = new TextDecoder('utf-8').decode(contentBytes);
-          extractedRootCfg = parseRootConfigIni(text);
+          const detected = detectClientConfigVersion(text, zf.name);
+          if (detected.format === 'settings_ini_s6') {
+            detectedFormatFromZip = 'settings_ini_s6';
+            extractedSettingsIni = parseSettingsIni(text);
+          } else if (detected.format === 'config_ini_v4' || baseNameLower === 'config.ini') {
+            detectedFormatFromZip = detectedFormatFromZip ?? 'config_ini_v4';
+            extractedRootCfg = parseRootConfigIni(text);
+          } else if (baseNameLower === 'settings.ini') {
+            detectedFormatFromZip = 'settings_ini_s6';
+            extractedSettingsIni = parseSettingsIni(text);
+          }
         }
 
         const extractPct = Math.round(((i + 1) / Math.max(1, fileEntries.length)) * 100);
@@ -366,8 +508,14 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
         await new Promise((r) => setTimeout(r, 60));
       }
 
+      if (detectedFormatFromZip) {
+        onSaveConfigFormat(targetSrvId, detectedFormatFromZip);
+      }
       if (extractedRootCfg) {
         onSaveServerRootConfig(targetSrvId, extractedRootCfg);
+      }
+      if (extractedSettingsIni) {
+        onSaveServerSettingsIni(targetSrvId, extractedSettingsIni);
       }
 
       setFilesByServer((prev) => ({ ...prev, [targetSrvId]: nextLocalFiles }));
@@ -459,7 +607,9 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
           launcherVersion: srv.config.minLauncherVersion,
           localFiles: effectiveFiles,
           clientOptions,
+          configFormat: activeConfigFormat,
           rootConfigIni: activeRootConfig,
+          settingsIni: activeSettingsIni,
           clientDirectory: currentInstall.installDir || srv.defaultInstallDir,
         }),
       });
@@ -475,16 +625,24 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
   const handleSendChatMessage = async (
     author: string,
     channel: ChatChannel,
-    text: string
+    text: string,
+    characterClassId: MuClassId
   ): Promise<boolean> => {
     setChatError('');
     setDiscordNotice('');
     setSendingChat(true);
+    const cls = getMuClassById(characterClassId);
     try {
       const res = await apiFetch(`/api/servers/${srv.id}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ author, channel, text }),
+        body: JSON.stringify({
+          author,
+          channel,
+          text,
+          characterClassId: cls.id,
+          characterClass: cls.name,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -563,113 +721,224 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     );
   }
 
+  const isDesktopFrame = viewport.width >= 1040;
+  const maxFitW = Math.max(MIN_WINDOW_WIDTH, viewport.width - 32);
+  const maxFitH = Math.max(MIN_WINDOW_HEIGHT, viewport.height - 84);
+  const effectiveWidth = windowCfg.maximized
+    ? maxFitW
+    : Math.max(MIN_WINDOW_WIDTH, Math.min(maxFitW, windowCfg.width));
+  const effectiveHeight = windowCfg.maximized
+    ? maxFitH
+    : Math.max(MIN_WINDOW_HEIGHT, Math.min(maxFitH, windowCfg.height));
+  const isCompactRail = isDesktopFrame && effectiveWidth <= 1060;
+
   return (
-    <div className="mx-auto flex w-full max-w-[870px] flex-col items-center px-3 py-6 sm:px-6">
-      {/* 800x600 Gaming Launcher Window with Two-Colored Glowing Border */}
-      <div className="glow-border-shell relative rounded-[16px] p-[2px]">
+    <div className="mx-auto flex w-full flex-col items-center px-3 py-2.5 sm:px-4">
+      {/* Resizable Battle.net-Style Gaming Launcher Window (Min 1000x640, Default 1280x800–1600x1000, Maximized) */}
+      <div className="glow-border-shell relative w-full max-w-full rounded-[16px] p-[1px] md:w-auto">
         <div
           data-testid="launcher-shell"
-          className="relative z-10 flex w-full max-w-[800px] flex-col overflow-hidden rounded-[14px] bg-[#040B16] md:h-[600px] md:w-[800px] md:flex-row"
+          style={isDesktopFrame ? { width: `${effectiveWidth}px`, height: `${effectiveHeight}px` } : undefined}
+          className="relative z-10 flex w-full flex-col overflow-hidden rounded-[15px] bg-[#111318]"
         >
-        {/* Left/Center Gaming Main Column (~584px on 800px shell) */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <LauncherActionBar
-            lolTab={lolTab}
-            discordEnabled={chatDiscord.enabled}
-            discordInviteUrl={chatDiscord.inviteUrl || srv.config.discordUrl}
-            onSelectLolTab={setLolTab}
-            onOpenOptions={() => setLolTab((prev) => (prev === 'config' ? 'home' : 'config'))}
-            onOpenIni={() => setIniOpen(true)}
-            onReplaySetup={handleReplayLauncherSetup}
-          />
-
-          {srv.config.maintenanceMode && (
-            <div
-              role="alert"
-              className="flex shrink-0 items-start gap-2 border-b border-red-900/50 bg-red-950/45 px-3.5 py-1.5 text-[11px] text-red-200"
-            >
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" aria-hidden="true" />
-              <span className="truncate">{srv.config.maintenanceMessage}</span>
+          {/* Slim Desktop Window Frame Bar: WindowSize readout + Size Presets + Maximize */}
+          <div className="glow-divider-b hidden h-[28px] shrink-0 items-center justify-between bg-[#181B20] px-3 text-[10px] md:flex">
+            <div className="flex items-center gap-2 font-mono text-[#C4C6D0]">
+              <span className="h-2 w-2 rounded-full bg-[#81C995]" aria-hidden="true" />
+              <span className="font-semibold tracking-wider uppercase text-[#E3E2E6]">
+                Zenda MU Launcher
+              </span>
+              <span className="text-[#44474F]">|</span>
+              <span data-testid="window-size-readout" className="tabular-nums text-[#A8C7FA]">
+                {windowCfg.maximized
+                  ? `Maximized (${effectiveWidth}×${effectiveHeight})`
+                  : `${windowCfg.width}×${windowCfg.height}${isCompactRail ? ' · Compact' : ''}`}
+              </span>
             </div>
-          )}
 
-          {/* Center Stage: Home (Merged Servers & Realms), News, Events, Game Chat, or Gaming Configuration */}
-          <div className="min-h-0 flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top,#0C1E38_0%,#040B16_75%)]">
-            {lolTab === 'home' && (
-              <HomeShowcasePanel
-                servers={state.servers}
-                activeServer={srv}
-                installs={installs}
-                onSelectServer={onSelectServer}
-              />
-            )}
-
-            {lolTab === 'news' && <PatchNotesTabPanel news={srv.news} />}
-
-            {lolTab === 'events' && (
-              <RealmsEventsTabPanel
-                events={srv.events}
-                realms={srv.realms}
-                maintenanceMode={srv.config.maintenanceMode}
-                nowMs={nowMs}
-              />
-            )}
-
-            {lolTab === 'chat' && (
-              <GameChatTabPanel
-                server={srv}
-                messages={chatMessages}
-                discord={chatDiscord}
-                defaultAuthor={clientOptions.rememberAccount}
-                sending={sendingChat}
-                chatError={chatError}
-                discordNotice={discordNotice}
-                onSendMessage={handleSendChatMessage}
-              />
-            )}
-
-            {lolTab === 'config' && (
-              <GamingConfigPanel
-                server={srv}
-                installDir={currentInstall.installDir || srv.defaultInstallDir}
-                options={clientOptions}
-                rootConfig={activeRootConfig}
-                mainExe={srv.mainExe}
-                onSave={onSaveOptions}
-                onOpenAdvancedModal={onOpenOptions}
-                onBackHome={() => setLolTab('home')}
-              />
-            )}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="window-preset-compact"
+                onClick={() => applyWindowPreset(1000, 640, false)}
+                className={`art-chip px-2 py-0.5 font-mono text-[9.5px] ${
+                  !windowCfg.maximized && windowCfg.width <= 1060
+                    ? 'art-chip-active text-[#D3E3FD]'
+                    : 'text-[#C4C6D0] hover:text-[#E3E2E6]'
+                }`}
+              >
+                1000×640
+              </button>
+              <button
+                type="button"
+                data-testid="window-preset-standard"
+                onClick={() => applyWindowPreset(1280, 800, false)}
+                className={`art-chip px-2 py-0.5 font-mono text-[9.5px] ${
+                  !windowCfg.maximized && windowCfg.width === 1280
+                    ? 'art-chip-active text-[#D3E3FD]'
+                    : 'text-[#C4C6D0] hover:text-[#E3E2E6]'
+                }`}
+              >
+                1280×800
+              </button>
+              <button
+                type="button"
+                data-testid="window-preset-wide"
+                onClick={() => applyWindowPreset(1600, 1000, false)}
+                className={`art-chip px-2 py-0.5 font-mono text-[9.5px] ${
+                  !windowCfg.maximized && windowCfg.width >= 1500
+                    ? 'art-chip-active text-[#D3E3FD]'
+                    : 'text-[#C4C6D0] hover:text-[#E3E2E6]'
+                }`}
+              >
+                1600×1000
+              </button>
+              <button
+                type="button"
+                data-testid="window-preset-maximize"
+                onClick={() =>
+                  setWindowCfg((prev) => ({ ...prev, maximized: !prev.maximized }))
+                }
+                aria-label={windowCfg.maximized ? 'Restore Window Size' : 'Maximize Window'}
+                title={windowCfg.maximized ? 'Restore Window Size' : 'Maximize Window'}
+                className={`art-chip inline-flex items-center gap-1 px-2 py-0.5 font-mono text-[9.5px] ${
+                  windowCfg.maximized
+                    ? 'art-chip-active text-[#D3E3FD]'
+                    : 'text-[#C4C6D0] hover:text-[#E3E2E6]'
+                }`}
+              >
+                {windowCfg.maximized ? (
+                  <Minimize2 className="h-2.5 w-2.5" aria-hidden="true" />
+                ) : (
+                  <Maximize2 className="h-2.5 w-2.5" aria-hidden="true" />
+                )}
+                <span>{windowCfg.maximized ? 'Restore' : 'Max'}</span>
+              </button>
+            </div>
           </div>
 
-          <LauncherBottomDock
-            servers={state.servers}
-            activeServer={srv}
-            primaryCta={primaryCta}
-            phase={phase}
-            progressPct={progressPct}
-            statusLine={dockStatusLine}
-            onSelectServer={onSelectServer}
-            onOpenPatchNotes={() => setLolTab('news')}
-            onOpenChat={() => setLolTab('chat')}
-          />
-        </div>
+          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+            {/* Left/Center Gaming Main Column (~78–93% depending on compact/expanded rail) */}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <LauncherActionBar
+                lolTab={lolTab}
+                discordEnabled={chatDiscord.enabled}
+                discordInviteUrl={chatDiscord.inviteUrl || srv.config.discordUrl}
+                onSelectLolTab={setLolTab}
+                onOpenOptions={() => setLolTab((prev) => (prev === 'config' ? 'home' : 'config'))}
+                onOpenIni={() => setIniOpen(true)}
+                onReplaySetup={handleReplayLauncherSetup}
+              />
 
-        {/* Right Gaming Sidebar: Profile + Hero Spotlight + News & Event Highlights */}
-        <ServerLibraryRail
-          activeServer={srv}
-          accountId={clientOptions.rememberAccount}
-          rootConfig={activeRootConfig}
-          castleSiegeTimer={castleSiegeTimer}
-          latestChatMessage={chatMessages[chatMessages.length - 1]}
-          heroFailed={Boolean(imgFailedMap[srv.id])}
-          onHeroError={() => setImgFailedMap((p) => ({ ...p, [srv.id]: true }))}
-          onReadMore={() => setLolTab('news')}
-          onOpenEvents={() => setLolTab('events')}
-          onOpenChat={() => setLolTab('chat')}
-          websiteUrl={srv.config.websiteUrl}
-          discordUrl={chatDiscord.inviteUrl || srv.config.discordUrl}
-        />
+              {srv.config.maintenanceMode && (
+                <div
+                  role="alert"
+                  className="flex shrink-0 items-start gap-2 border-b border-red-900/50 bg-[#3B171A] px-3.5 py-1.5 text-[11px] text-[#F2B8B5]"
+                >
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#F28B82]" aria-hidden="true" />
+                  <span className="truncate">{srv.config.maintenanceMessage}</span>
+                </div>
+              )}
+
+              {/* Center Stage: Home (Merged Servers & Realms), News, Events, Game Chat, or Gaming Configuration */}
+              <div className="min-h-0 flex-1 overflow-y-auto bg-[#111318]">
+                {lolTab === 'home' && (
+                  <HomeShowcasePanel
+                    servers={state.servers}
+                    activeServer={srv}
+                    installs={installs}
+                    onSelectServer={onSelectServer}
+                  />
+                )}
+
+                {lolTab === 'news' && <PatchNotesTabPanel news={srv.news} />}
+
+                {lolTab === 'events' && (
+                  <RealmsEventsTabPanel
+                    events={srv.events}
+                    realms={srv.realms}
+                    maintenanceMode={srv.config.maintenanceMode}
+                    nowMs={nowMs}
+                  />
+                )}
+
+                {lolTab === 'chat' && (
+                  <GameChatTabPanel
+                    server={srv}
+                    messages={chatMessages}
+                    discord={chatDiscord}
+                    defaultAuthor={clientOptions.rememberAccount}
+                    selectedClassId={clientOptions.characterClassId ?? DEFAULT_MU_CLASS_ID}
+                    sending={sendingChat}
+                    chatError={chatError}
+                    discordNotice={discordNotice}
+                    onOpenProfilePicker={() => setProfileModalOpen(true)}
+                    onSendMessage={handleSendChatMessage}
+                  />
+                )}
+
+                {lolTab === 'config' && (
+                  <GamingConfigPanel
+                    server={srv}
+                    installDir={currentInstall.installDir || srv.defaultInstallDir}
+                    options={clientOptions}
+                    rootConfig={activeRootConfig}
+                    settingsIni={activeSettingsIni}
+                    configFormat={activeConfigFormat}
+                    mainExe={srv.mainExe}
+                    onChangeConfigFormat={(fmt) => onSaveConfigFormat(srv.id, fmt)}
+                    onSave={onSaveOptions}
+                    onOpenAdvancedModal={onOpenOptions}
+                    onBackHome={() => setLolTab('home')}
+                  />
+                )}
+              </div>
+
+              <LauncherBottomDock
+                activeServer={srv}
+                primaryCta={primaryCta}
+                phase={phase}
+                progressPct={progressPct}
+                statusLine={dockStatusLine}
+                onOpenPatchNotes={() => setLolTab('news')}
+                onOpenChat={() => setLolTab('chat')}
+              />
+            </div>
+
+            {/* Right Gaming Sidebar: Automatically collapses into compact avatar/icons <=1060px */}
+            <ServerLibraryRail
+              activeServer={srv}
+              accountId={clientOptions.rememberAccount}
+              characterClassId={clientOptions.characterClassId ?? DEFAULT_MU_CLASS_ID}
+              rootConfig={activeRootConfig}
+              castleSiegeTimer={castleSiegeTimer}
+              latestChatMessage={chatMessages[chatMessages.length - 1]}
+              heroFailed={Boolean(imgFailedMap[srv.id])}
+              compactRail={isCompactRail}
+              onHeroError={() => setImgFailedMap((p) => ({ ...p, [srv.id]: true }))}
+              onEditProfile={() => setProfileModalOpen(true)}
+              onReadMore={() => setLolTab('news')}
+              onOpenEvents={() => setLolTab('events')}
+              onOpenChat={() => setLolTab('chat')}
+              onExpandRail={() => applyWindowPreset(1280, 800, false)}
+              websiteUrl={srv.config.websiteUrl}
+              discordUrl={chatDiscord.inviteUrl || srv.config.discordUrl}
+            />
+          </div>
+
+          {/* Interactive Bottom-Right Drag-Resize Grip */}
+          {isDesktopFrame && (
+            <button
+              type="button"
+              data-testid="window-resize-grip"
+              aria-label="Drag to resize launcher window"
+              title="Drag to resize window (min 1000×640)"
+              onMouseDown={handleStartDragResize}
+              className="absolute right-0.5 bottom-0.5 z-30 flex h-4 w-4 cursor-nwse-resize items-end justify-end text-[#8E9099] hover:text-[#A8C7FA]"
+            >
+              <MoveDiagonal2 className="h-3 w-3" aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -688,6 +957,23 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
         iniText={clientIniText}
         onClose={() => setIniOpen(false)}
         onSaveIni={handleSaveIni}
+      />
+
+      <PlayerProfileModal
+        open={profileModalOpen}
+        playerName={clientOptions.rememberAccount}
+        characterClassId={clientOptions.characterClassId ?? DEFAULT_MU_CLASS_ID}
+        onClose={() => setProfileModalOpen(false)}
+        onSave={(nextName, nextClassId) => {
+          onSaveOptions(
+            {
+              ...clientOptions,
+              rememberAccount: nextName,
+              characterClassId: nextClassId,
+            },
+            activeRootConfig
+          );
+        }}
       />
     </div>
   );

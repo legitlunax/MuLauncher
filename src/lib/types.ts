@@ -1,4 +1,6 @@
+import type { MuClassId } from './muClasses';
 import type { RootConfigIni } from './rootConfigIni';
+import type { ClientConfigFormat, SettingsIniConfig } from './settingsIni';
 
 export type ResolutionPreset =
   | '640x480'
@@ -24,6 +26,7 @@ export interface ChatMessage {
   author: string;
   role: ChatRole;
   channel: ChatChannel;
+  characterClassId?: MuClassId;
   characterClass?: string;
   text: string;
   timestamp: string;
@@ -149,6 +152,8 @@ export interface ServerProfile {
   events: EventScheduleItem[];
   realms: ServerRealm[];
   rootConfigIni: RootConfigIni;
+  clientConfigFormat?: ClientConfigFormat;
+  settingsIni?: SettingsIniConfig;
   discord: DiscordConfig;
   chatMessages: ChatMessage[];
 }
@@ -162,6 +167,7 @@ export interface ClientOptions {
   volumeLevel: number;
   language: ClientLanguage;
   rememberAccount: string;
+  characterClassId?: MuClassId;
 }
 
 export interface RegistryWriteEntry {
@@ -192,6 +198,8 @@ export interface LaunchHandshakeResponse {
   registryWrites: RegistryWriteEntry[];
   rootConfigSummary?: {
     path: string;
+    configFileName?: string;
+    detectedConfigVersion?: string;
     presetLabel: string;
     fpsTarget: number;
     newEngine: boolean;

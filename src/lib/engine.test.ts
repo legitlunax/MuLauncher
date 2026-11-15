@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeCrc32Text, diffClientManifest, formatBytes } from './crc32';
@@ -51,6 +53,19 @@ import {
   parseRootConfigIni,
   serializeRootConfigIni,
 } from './rootConfigIni';
+import {
+  applySettingsAntiLagPreset,
+  detectClientConfigVersion,
+  getSettingsPresetId,
+  parseSettingsIni,
+  serializeSettingsIni,
+} from './settingsIni';
+import {
+  DEFAULT_MU_CLASS_ID,
+  getMuClassById,
+  MU_CHARACTER_CLASSES,
+  resolveMuClassId,
+} from './muClasses';
 import { createInitialWebServerState, getActiveServer } from './seedState';
 import type { ChatMessage, LocalFileMap, WebServerState } from './types';
 
@@ -259,7 +274,9 @@ test('Launcher.exe C# generator supports multi-server .zip client install + Win7
   assert.match(cs, /SecurityProtocolType\)3072/);
   assert.match(cs, /RegistryView\.Registry32/);
   assert.match(cs, /WIN7RTM/);
-  assert.match(cs, /new Size\(800, 600\)/);
+  assert.match(cs, /MinimumSize = new Size\(1000, 640\)/);
+  assert.match(cs, /BrowserMainWindow/);
+  assert.match(cs, /WindowSize=/);
   assert.match(cs, /AccessibleName/);
 
   const csproj = generateCsproj(state);
@@ -472,11 +489,22 @@ test('Hextech GDI+ WinForms Launcher.cs is strictly C# 5 compatible and supports
   assert.match(cs, /MakeRoundedRectPath/);
   assert.match(cs, /MakeChamferedPath/);
   assert.match(cs, /MakeHexagonPath/);
+  assert.match(cs, /DrawHexGem/);
   assert.match(cs, /DrawTwoToneChamferBorder/);
   assert.match(cs, /DrawDiamondGem/);
   assert.match(cs, /DrawTwoToneGlowBorder/);
   assert.match(cs, /DrawTwoToneGlowLine/);
   assert.match(cs, /DrawTwoToneHexRing/);
+  assert.match(cs, /DrawMaterialBorder/);
+  assert.match(cs, /DrawMaterialLine/);
+  assert.match(cs, /DrawMaterialHexRing/);
+  assert.match(cs, /DrawMaterialCircleRing/);
+  assert.match(cs, /MaterialOutlineVariant/);
+  assert.match(cs, /MaterialBlue/);
+  assert.match(cs, /MaterialOnPrimaryContainer/);
+  assert.match(cs, /FromArgb\(14, 47, 102\)/);
+  assert.match(cs, /FillMode\.Alternate/);
+  assert.match(cs, /AddClosedCurve/);
   assert.match(cs, /CyanGlow/);
   assert.match(cs, /GoldGlow/);
   assert.match(cs, /GAME SERVERS & ACTIVE REALMS/);
@@ -494,6 +522,10 @@ test('Hextech GDI+ WinForms Launcher.cs is strictly C# 5 compatible and supports
   assert.match(cs, /GlowEnabled=/);
   assert.match(cs, /ChromeEnabled=/);
   assert.match(cs, /Borderless=/);
+  assert.match(cs, /ApplyResponsiveLayout/);
+  assert.match(cs, /WM_NCHITTEST/);
+  assert.match(cs, /logo_zendamu\.png/);
+  assert.match(cs, /ZENDA MU/);
   assert.match(cs, /hero_seasonx\.jpg/);
   assert.match(cs, /crest\.jpg/);
   assert.match(cs, /siege\.jpg/);
@@ -606,7 +638,89 @@ test('Hextech GDI+ WinForms Launcher.cs is strictly C# 5 compatible and supports
     );
   }
 
+  assert.match(cs, /OpenPlayerProfileDialog/);
+  assert.match(cs, /MuClassIds/);
+  assert.match(cs, /crusader/);
+  assert.match(cs, /alchemist/);
+  assert.match(cs, /characterClassId/);
+
   const bat = generateBuildBat(state);
   assert.match(bat, /xcopy \/E \/I \/Y \/Q Data dist\\Data/);
 });
+
+test('MU Online Season 1-22 character class catalog contains all 16 classes and resolves legacy labels', () => {
+  assert.equal(MU_CHARACTER_CLASSES.length, 16);
+  assert.equal(DEFAULT_MU_CLASS_ID, 'dark-knight');
+  assert.equal(getMuClassById('alchemist').season, 'Season 20');
+  assert.equal(getMuClassById('crusader').name, 'Crusader');
+  assert.match(getMuClassById('crusader').season, /21/);
+
+  assert.equal(resolveMuClassId('crusader'), 'crusader');
+  assert.equal(resolveMuClassId(undefined, 'Muse Elf', 'AureliaELF'), 'fairy-elf');
+  assert.equal(resolveMuClassId(undefined, 'Blade Master', 'KaelenBK'), 'dark-knight');
+  assert.equal(resolveMuClassId(undefined, 'Game Master', 'GM_Kundun'), 'white-wizard');
+  assert.equal(resolveMuClassId(undefined, 'Discord', 'MorgathSM'), 'dark-wizard');
+  assert.equal(resolveMuClassId(undefined, '', 'UnknownHero'), 'dark-knight');
+});
+
+test('Settings.ini parser, serializer, presets, and client config version detection handle attached Settings_ddd6fd69.ini and config.ini v4', () => {
+  const attachedPath = path.resolve(process.cwd(), 'public/assets/aistudio/Settings_ddd6fd69.ini');
+  const attachedRaw = fs.readFileSync(attachedPath, 'utf8');
+
+  const detectedS6 = detectClientConfigVersion(attachedRaw, 'Settings.ini');
+  assert.equal(detectedS6.format, 'settings_ini_s6');
+  assert.equal(detectedS6.fileName, 'Settings.ini');
+  assert.equal(detectedS6.customInterface, 6);
+  assert.equal(detectedS6.customInterfaceLabel, 'Mu Legend');
+  assert.match(detectedS6.versionLabel, /Mu Legend/);
+
+  const parsed = parseSettingsIni(attachedRaw);
+  assert.equal(parsed.other.CustomInterface, 6);
+  assert.equal(parsed.other.WideScreenMode, 1);
+  assert.equal(parsed.graphics.Anisotropy, 1);
+  assert.equal(parsed.graphics.MaxAnisotropy, 32);
+  assert.equal(parsed.graphics.TronEffects, 1);
+  assert.equal(parsed.antiLag.ReduceMemory, 1);
+  assert.equal(parsed.font.FontEnable, 1);
+  assert.equal(parsed.font.FontName1, 'Tahoma');
+  assert.equal(parsed.options.MoveFavorite, '7,8,');
+  assert.equal(parsed.configuracion.SkyBox, 0);
+  assert.equal(parsed.configuracion.DayNight, 0);
+  assert.equal(parsed.autoLogin.User, 'newbie');
+  assert.equal(parsed.autoLogin.SaveData, 1);
+  assert.equal(parsed.discord.DiscordShowPresence, 1);
+
+  const lowPreset = applySettingsAntiLagPreset(parsed, 0);
+  assert.equal(getSettingsPresetId(lowPreset), 0);
+  assert.equal(lowPreset.antiLag.DisableGlowEffect, 1);
+  assert.equal(lowPreset.antiLag.ReduceMemory, 1);
+
+  const roundTripText = serializeSettingsIni(lowPreset);
+  assert.match(roundTripText, /\[AntiLag\]/);
+  assert.match(roundTripText, /\[Configuracion\]/);
+  assert.match(roundTripText, /CustomInterface = 6 ; 0: Season 6 Default/);
+  assert.equal(parseSettingsIni(roundTripText).antiLag.DisableGlowEffect, 1);
+
+  const rootIni = serializeRootConfigIni(createDefaultRootConfigIni());
+  const detectedV4 = detectClientConfigVersion(rootIni, 'config.ini');
+  assert.equal(detectedV4.format, 'config_ini_v4');
+  assert.equal(detectedV4.fileName, 'config.ini');
+  assert.equal(detectedV4.configVersion, 4);
+
+  const state = makeMockState();
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  assert.match(cs, /DetectClientConfigFormat/);
+  assert.match(cs, /DetectIniSchemaFromText/);
+  assert.match(cs, /ApplySettingsIni/);
+  assert.match(cs, /_configFormatBtn/);
+  assert.match(cs, /_dockRegisterButton/);
+  assert.match(cs, /_dockStoreButton/);
+  assert.match(cs, /_dockRankingsButton/);
+  assert.equal(/_dockServerCombo/.test(cs), false);
+
+  const apiPhp = generateXamppApiPhp(state);
+  assert.match(apiPhp, /serialize_settings_ini/);
+  assert.match(apiPhp, /case 'settings_ini':/);
+});
+
 

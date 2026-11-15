@@ -1,4 +1,5 @@
 import { normalizeCrc32 } from './crc32';
+import { DEFAULT_MU_CLASS_ID } from './muClasses';
 import type {
   ClientOptions,
   LocalFileMap,
@@ -34,6 +35,7 @@ export const DEFAULT_CLIENT_OPTIONS: ClientOptions = {
   volumeLevel: 7,
   language: 'Eng',
   rememberAccount: '',
+  characterClassId: DEFAULT_MU_CLASS_ID,
 };
 
 export function buildMainExeCliArgs(
