@@ -717,6 +717,13 @@ test('Settings.ini parser, serializer, presets, and client config version detect
   assert.match(cs, /_dockStoreButton/);
   assert.match(cs, /_dockRankingsButton/);
   assert.equal(/_dockServerCombo/.test(cs), false);
+  assert.equal(/"""/.test(cs), false, 'Generated C# must not contain broken unescaped triple quotes');
+  assert.match(cs, /"User = \\"" \+ _accountIdBox\.Text\.Trim\(\) \+ "\\""/);
+  assert.match(cs, /"User = \\"" \+ accountUser \+ "\\""/);
+
+  const bat = generateBuildBat(state);
+  assert.match(bat, /:try_dotnet/);
+  assert.equal(/echo \[SUCCESS\].*[()]/.test(bat), false, 'build.bat echo lines must not contain raw parentheses');
 
   const apiPhp = generateXamppApiPhp(state);
   assert.match(apiPhp, /serialize_settings_ini/);

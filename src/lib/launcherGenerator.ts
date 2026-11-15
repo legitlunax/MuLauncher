@@ -120,21 +120,22 @@ echo ============================================================
 if not exist dist mkdir dist
 set "CSC=%SystemRoot%\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe"
 if not exist "%CSC%" set "CSC=%SystemRoot%\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe"
-if exist "%CSC%" (
-  echo [INFO] Compiling natively with built-in Windows .NET 4.x csc.exe...
-  "%CSC%" /nologo /target:winexe /platform:x86 /optimize+ /win32manifest:app.manifest /out:dist\\Launcher.exe ^
-    /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
-    Launcher.cs
-  if %ERRORLEVEL% EQU 0 (
-    if exist Data xcopy /E /I /Y /Q Data dist\\Data >nul
-    echo.
-    echo [SUCCESS] Built dist\\Launcher.exe (Universal 32-bit, runs on Win7/8/10/11)
-    echo Copy dist\\Launcher.exe and Data\\launcher\\ into your MuOnline launcher folder.
-    pause
-    exit /b 0
-  )
+if not exist "%CSC%" goto :try_dotnet
+echo [INFO] Compiling natively with built-in Windows .NET 4.x csc.exe...
+"%CSC%" /nologo /target:winexe /platform:x86 /optimize+ /win32manifest:app.manifest /out:dist\\Launcher.exe ^
+  /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
+  Launcher.cs
+if %ERRORLEVEL% NEQ 0 (
   echo [WARN] Built-in csc.exe exited with code %ERRORLEVEL%. Trying dotnet SDK...
+  goto :try_dotnet
 )
+if exist Data xcopy /E /I /Y /Q Data dist\\Data >nul
+echo.
+echo [SUCCESS] Built dist\\Launcher.exe [Universal 32-bit - Win7/8/10/11]
+echo Copy dist\\Launcher.exe and Data\\launcher\\ into your MuOnline launcher folder.
+pause
+exit /b 0
+:try_dotnet
 where dotnet >nul 2>nul
 if %ERRORLEVEL% NEQ 0 (
   echo [ERROR] Could not compile with csc.exe and dotnet SDK was not found.
@@ -3662,7 +3663,7 @@ ${seedServersCode}
                     + "CustomInterface = 6" + Environment.NewLine
                     + "WideScreenMode = 1" + Environment.NewLine
                     + Environment.NewLine + "[AutoLogin]" + Environment.NewLine
-                    + "User = \"" + _accountIdBox.Text.Trim() + "\"";
+                    + "User = \\"" + _accountIdBox.Text.Trim() + "\\"";
             }
             string rootCfg = Path.Combine(ActiveServer.InstallDir, "config.ini");
             if (File.Exists(rootCfg)) return File.ReadAllText(rootCfg);
@@ -4818,7 +4819,7 @@ ${seedServersCode}
                 else if (string.Equals(sec, "[AutoLogin]", StringComparison.OrdinalIgnoreCase))
                 {
                     if (t.StartsWith("User", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(accountUser))
-                        lines[i] = "User = \"" + accountUser + "\"";
+                        lines[i] = "User = \\"" + accountUser + "\\"";
                 }
             }
             File.WriteAllLines(settingsPath, lines.ToArray());
