@@ -525,7 +525,7 @@ test('Hextech GDI+ WinForms Launcher.cs is strictly C# 5 compatible and supports
   assert.match(cs, /ApplyResponsiveLayout/);
   assert.match(cs, /WM_NCHITTEST/);
   assert.match(cs, /logo_zendamu\.png/);
-  assert.match(cs, /"ZENDA "/);
+  assert.match(cs, /"ZENDA"/);
   assert.match(cs, /"MU"/);
   assert.match(cs, /hero_seasonx\.jpg/);
   assert.match(cs, /crest\.jpg/);
@@ -729,6 +729,17 @@ test('Settings.ini parser, serializer, presets, and client config version detect
 
   assert.match(cs, /DrawDiscordGlyph/);
   assert.match(cs, /DrawExternalArrow/);
+  assert.match(cs, /DrawClampedLines/);
+  assert.match(cs, /ApplyDarkScrollbars/);
+  assert.match(cs, /DarkMode_Explorer/);
+  assert.match(cs, /RunDetectIniFileDialog/);
+  assert.match(cs, /_detectIniBtn/);
+  assert.match(cs, /_settingsRawFrame/);
+  assert.match(cs, /_iniEditorFrame/);
+  assert.match(cs, /_settingsAccountWrap/);
+  assert.match(cs, /ANTI-LAG LOW/);
+  assert.match(cs, /_railNewsHoverIndex/);
+  assert.match(cs, /_toolTip/);
   assert.match(cs, /_railScrollBody/);
   assert.match(cs, /_profileEditBadge/);
   assert.match(cs, /_portalFooterBtn/);
