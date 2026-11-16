@@ -13,11 +13,26 @@ const CRC32_TABLE = (() => {
 })();
 
 export function computeCrc32Bytes(bytes: Uint8Array): string {
+  const stream = createCrc32Stream();
+  stream.update(bytes);
+  return stream.digestHex();
+}
+
+export function createCrc32Stream(): {
+  update: (bytes: Uint8Array) => void;
+  digestHex: () => string;
+} {
   let crc = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) {
-    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
-  }
-  return ((crc ^ 0xffffffff) >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  return {
+    update(bytes: Uint8Array) {
+      for (let i = 0; i < bytes.length; i++) {
+        crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+      }
+    },
+    digestHex() {
+      return ((crc ^ 0xffffffff) >>> 0).toString(16).toUpperCase().padStart(8, '0');
+    },
+  };
 }
 
 export function computeCrc32Text(input: string): string {

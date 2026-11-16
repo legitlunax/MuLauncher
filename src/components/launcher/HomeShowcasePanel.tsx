@@ -1,13 +1,16 @@
 import React from 'react';
-import { CheckCircle2, CircleDot, DownloadCloud, Layers, ShieldAlert, Users } from 'lucide-react';
+import { CheckCircle2, CircleDot, DownloadCloud, Layers, ShieldAlert, Swords, Users } from 'lucide-react';
 import { resolveServerHeroImage } from '../../lib/bundledAssets';
-import type { ClientInstallRecord, ServerProfile } from '../../lib/types';
+import type { CastleSiegeScheduleSummary } from '../../lib/castleSiege';
+import type { ClientInstallRecord, ServerLiveStatus, ServerProfile } from '../../lib/types';
 import { HexagonalAvatarFrame } from './HexagonalFrameArt';
 
 interface HomeShowcasePanelProps {
   servers: ServerProfile[];
   activeServer: ServerProfile;
   installs: Record<string, ClientInstallRecord>;
+  castleSiegeSchedule: CastleSiegeScheduleSummary;
+  liveStatus?: ServerLiveStatus | null;
   onSelectServer: (serverId: string) => void;
 }
 
@@ -15,6 +18,8 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
   servers,
   activeServer,
   installs,
+  castleSiegeSchedule,
+  liveStatus,
   onSelectServer,
 }) => {
   const activeOnlineTotal = activeServer.realms.reduce(
@@ -210,8 +215,8 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
         })}
       </div>
 
-      {/* Bottom Row: Clean 3-Column Live Telemetry Strip for Active Server */}
-      <div className="glow-border-sm grid shrink-0 grid-cols-1 divide-y divide-[#2F333C] rounded-xl bg-[#181B20] px-3 py-1.5 sm:grid-cols-[0.78fr_0.92fr_1.30fr] sm:divide-x sm:divide-y-0">
+      {/* Bottom Row: Clean 4-Column Live Telemetry & Castle Siege Strip */}
+      <div className="glow-border-sm grid shrink-0 grid-cols-1 divide-y divide-[#2F333C] rounded-xl bg-[#181B20] px-3 py-1.5 sm:grid-cols-[0.72fr_0.82fr_1.06fr_1.15fr] sm:divide-x sm:divide-y-0">
         <div className="min-w-0 pb-1 sm:pb-0 sm:pr-2.5">
           <div className="text-[9px] font-semibold tracking-wider uppercase text-[#C4C6D0]">
             Active Players
@@ -237,12 +242,63 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
           </div>
         </div>
 
-        <div className="min-w-0 pt-1 sm:pl-2.5 sm:pt-0">
-          <div className="text-[9px] font-semibold tracking-wider uppercase text-[#C4C6D0]">
-            ConnectServer
+        <div className="min-w-0 py-1 sm:px-2.5 sm:py-0" data-testid="home-connectserver-telemetry">
+          <div className="flex items-center justify-between gap-1 text-[9px] font-semibold tracking-wider uppercase text-[#C4C6D0]">
+            <span>ConnectServer</span>
+            {liveStatus && liveStatus.serverId === activeServer.id && (
+              <span
+                className={`inline-flex items-center gap-1 font-mono text-[8.5px] ${
+                  liveStatus.maintenanceMode
+                    ? 'text-[#FDD663]'
+                    : liveStatus.connectServer.online
+                      ? 'text-[#81C995]'
+                      : 'text-[#F28B82]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    liveStatus.maintenanceMode
+                      ? 'bg-[#FDD663]'
+                      : liveStatus.connectServer.online
+                        ? 'bg-[#81C995]'
+                        : 'bg-[#F28B82]'
+                  }`}
+                />
+                {liveStatus.maintenanceMode
+                  ? 'Maint'
+                  : liveStatus.connectServer.online
+                    ? `Online ${liveStatus.connectServer.latencyMs ?? 1}ms`
+                    : 'Offline'}
+              </span>
+            )}
           </div>
           <div className="mt-0.5 truncate font-mono text-[11px] font-bold tracking-tight tabular-nums text-[#A8C7FA]">
             {activeServer.config.connectServerHost}:{activeServer.config.connectServerPort}
+          </div>
+        </div>
+
+        <div
+          data-testid="home-castle-siege-telemetry"
+          className="min-w-0 pt-1 sm:pl-2.5 sm:pt-0"
+          title={`${castleSiegeSchedule.stateLabel} — ${castleSiegeSchedule.formattedSchedule}`}
+        >
+          <div className="flex items-center gap-1 text-[9px] font-semibold tracking-wider uppercase text-[#FDD663]">
+            <Swords className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Castle Siege · {castleSiegeSchedule.stateLabel}</span>
+          </div>
+          <div
+            className={`mt-0.5 truncate font-mono text-[11px] font-bold tracking-tight tabular-nums ${
+              !castleSiegeSchedule.enabled
+                ? 'text-[#9AA0A6]'
+                : castleSiegeSchedule.isLive
+                  ? 'text-[#81C995]'
+                  : 'text-[#FDD663]'
+            }`}
+          >
+            {castleSiegeSchedule.enabled
+              ? `${castleSiegeSchedule.formattedCountdown} · ${castleSiegeSchedule.formattedSchedule}`
+              : 'Disabled'}
           </div>
         </div>
       </div>

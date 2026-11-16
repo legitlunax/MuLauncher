@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download } from 'lucide-react';
+import { Download, Lock } from 'lucide-react';
 import { ArtisticButtonFlourish } from './launcher/HexagonalFrameArt';
 
 export type ActiveTab = 'launcher' | 'manifest' | 'mainexe' | 'admin';
@@ -9,6 +9,7 @@ interface TopBarProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
   onOpenExport: () => void;
+  onLockWebServer?: () => void;
 }
 
 const NAV_ITEMS: Array<{ id: ActiveTab; label: string }> = [
@@ -23,6 +24,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   activeTab,
   onSelectTab,
   onOpenExport,
+  onLockWebServer,
 }) => {
   return (
     <header className="glow-divider-b sticky top-0 z-30 bg-[#181B20]/95 backdrop-blur-md">
@@ -70,7 +72,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
 
-        <div className="flex items-center shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenExport}
@@ -81,6 +83,18 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className="sm:hidden">Export .exe</span>
             <span className="hidden sm:inline">Export Launcher.exe</span>
           </button>
+          {onLockWebServer && (
+            <button
+              type="button"
+              onClick={onLockWebServer}
+              aria-label="Lock WebServer"
+              title="Lock WebServer session"
+              className="gaming-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 font-display text-[11px] font-bold tracking-wider uppercase text-[#C4C6D0] hover:text-[#FDD663] transition-all whitespace-nowrap shrink-0 sm:py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+            >
+              <Lock className="h-3.5 w-3.5 text-[#FDD663]" aria-hidden="true" />
+              <span className="hidden sm:inline">Lock</span>
+            </button>
+          )}
         </div>
       </div>
 

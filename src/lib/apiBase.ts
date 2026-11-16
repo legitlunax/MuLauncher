@@ -8,6 +8,30 @@
 let phpRewriteBypassed = false;
 let phpEndpointPrefix = '';
 
+const ADMIN_KEY_STORAGE = 'mu_webserver_admin_key_v1';
+
+export function getStoredAdminKey(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.sessionStorage.getItem(ADMIN_KEY_STORAGE) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredAdminKey(key: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (key.trim()) {
+      window.sessionStorage.setItem(ADMIN_KEY_STORAGE, key.trim());
+    } else {
+      window.sessionStorage.removeItem(ADMIN_KEY_STORAGE);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function isPhpFallbackActive(): boolean {
   return phpRewriteBypassed;
 }
@@ -44,6 +68,10 @@ export function mapApiPathToPhpQuery(apiPath: string, prefix: string = ''): stri
 
   if (pathname === '/api/state') {
     route = 'state';
+  } else if (pathname === '/api/auth/admin-status') {
+    route = 'auth_status';
+  } else if (pathname === '/api/auth/login') {
+    route = 'auth_login';
   } else if (pathname === '/api/launcher-config') {
     route = 'launcher_config';
   } else if (pathname === '/api/launcher-update') {
@@ -60,6 +88,8 @@ export function mapApiPathToPhpQuery(apiPath: string, prefix: string = ''): stri
     route = 'manifest';
   } else if (pathname === '/api/patchlist.txt') {
     route = 'patchlist';
+  } else if (pathname === '/api/status') {
+    route = 'server_status';
   } else if (pathname === '/api/launch-handshake') {
     route = 'handshake';
   } else if (pathname === '/api/export-xampp-package') {
@@ -80,8 +110,20 @@ export function mapApiPathToPhpQuery(apiPath: string, prefix: string = ''): stri
   } else if ((m = pathname.match(/^\/api\/admin\/servers\/([^/]+)\/config$/))) {
     route = 'admin_config';
     pushParam('serverId', decodeURIComponent(m[1]));
+  } else if ((m = pathname.match(/^\/api\/admin\/servers\/([^/]+)\/probe$/))) {
+    route = 'admin_probe';
+    pushParam('serverId', decodeURIComponent(m[1]));
+  } else if ((m = pathname.match(/^\/api\/admin\/servers\/([^/]+)\/telemetry$/))) {
+    route = 'admin_telemetry';
+    pushParam('serverId', decodeURIComponent(m[1]));
   } else if ((m = pathname.match(/^\/api\/admin\/servers\/([^/]+)\/full-client-zip$/))) {
     route = 'admin_full_client_zip';
+    pushParam('serverId', decodeURIComponent(m[1]));
+  } else if ((m = pathname.match(/^\/api\/admin\/servers\/([^/]+)\/client-package-upload$/))) {
+    route = 'admin_upload_client_zip';
+    pushParam('serverId', decodeURIComponent(m[1]));
+  } else if ((m = pathname.match(/^\/api\/admin\/servers\/([^/]+)\/castle-siege$/))) {
+    route = 'admin_castle_siege';
     pushParam('serverId', decodeURIComponent(m[1]));
   } else if ((m = pathname.match(/^\/api\/admin\/servers\/([^/]+)\/main-exe$/))) {
     route = 'admin_main_exe';
@@ -116,6 +158,12 @@ export function mapApiPathToPhpQuery(apiPath: string, prefix: string = ''): stri
   } else if ((m = pathname.match(/^\/api\/admin\/servers\/([^/]+)\/scan-updates$/))) {
     route = 'admin_scan';
     pushParam('serverId', decodeURIComponent(m[1]));
+  } else if ((m = pathname.match(/^\/api\/servers\/([^/]+)\/status$/))) {
+    route = 'server_status';
+    pushParam('serverId', decodeURIComponent(m[1]));
+  } else if ((m = pathname.match(/^\/api\/servers\/([^/]+)\/telemetry$/))) {
+    route = 'admin_telemetry';
+    pushParam('serverId', decodeURIComponent(m[1]));
   } else if ((m = pathname.match(/^\/api\/servers\/([^/]+)\/manifest$/))) {
     route = 'manifest';
     pushParam('serverId', decodeURIComponent(m[1]));
@@ -124,6 +172,9 @@ export function mapApiPathToPhpQuery(apiPath: string, prefix: string = ''): stri
     pushParam('serverId', decodeURIComponent(m[1]));
   } else if ((m = pathname.match(/^\/api\/servers\/([^/]+)\/config\.ini$/))) {
     route = 'config_ini';
+    pushParam('serverId', decodeURIComponent(m[1]));
+  } else if ((m = pathname.match(/^\/api\/servers\/([^/]+)\/event\.dat$/))) {
+    route = 'event_dat';
     pushParam('serverId', decodeURIComponent(m[1]));
   } else if ((m = pathname.match(/^\/api\/servers\/([^/]+)\/client-package\.zip$/))) {
     route = 'client_zip';
@@ -171,13 +222,52 @@ export function apiDownloadHref(apiPath: string): string {
     : resolveApiUrl(apiPath);
 }
 
+export async function apiDownloadFile(
+  apiPath: string,
+  fallbackFilename: string
+): Promise<void> {
+  const res = await apiFetch(apiPath);
+  if (!res.ok) {
+    let msg = `Download failed (HTTP ${res.status}).`;
+    try {
+      const payload = (await res.json()) as { error?: string };
+      if (payload?.error) msg = payload.error;
+    } catch {
+      // Non-JSON error response
+    }
+    throw new Error(msg);
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const fileName = match?.[1]?.trim() || fallbackFilename;
+  const url = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
 export async function apiFetch(apiPath: string, init?: RequestInit): Promise<Response> {
+  const adminKey = getStoredAdminKey();
+  const headers = new Headers(init?.headers || {});
+  if (adminKey && !headers.has('X-Admin-Key')) {
+    headers.set('X-Admin-Key', adminKey);
+  }
+  const reqInit: RequestInit = { ...init, headers };
+
   if (phpRewriteBypassed) {
-    return fetch(mapApiPathToPhpQuery(apiPath, phpEndpointPrefix), init);
+    return fetch(mapApiPathToPhpQuery(apiPath, phpEndpointPrefix), reqInit);
   }
 
   const primaryUrl = resolveApiUrl(apiPath);
-  const res = await fetch(primaryUrl, init);
+  const res = await fetch(primaryUrl, reqInit);
   const contentType = res.headers.get('content-type') || '';
 
   // Detect XAMPP when mod_rewrite / .htaccess is missing/disabled OR missing trailing slash
@@ -191,7 +281,7 @@ export async function apiFetch(apiPath: string, init?: RequestInit): Promise<Res
     for (const prefix of prefixes) {
       const phpUrl = mapApiPathToPhpQuery(apiPath, prefix);
       try {
-        const phpRes = await fetch(phpUrl, init);
+        const phpRes = await fetch(phpUrl, reqInit);
         const phpCt = phpRes.headers.get('content-type') || '';
         if (phpRes.status !== 404 && !phpCt.includes('text/html')) {
           phpRewriteBypassed = true;

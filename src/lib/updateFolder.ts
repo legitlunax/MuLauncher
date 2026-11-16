@@ -153,3 +153,24 @@ export function mergeDiskFilesIntoPatches(
     changed: added > 0 || updated > 0 || removed > 0,
   };
 }
+
+export function sanitizeClientZipFilename(rawName: string, serverId: string): string {
+  const base = rawName.replace(/\\/g, '/').split('/').pop() ?? '';
+  const cleaned = base.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+  const safeServer = serverId.replace(/[^a-zA-Z0-9._-]+/g, '') || 'server';
+  const fallback = `${safeServer}-FullClient.zip`;
+  if (!cleaned) return fallback;
+  const withExt = cleaned.toLowerCase().endsWith('.zip') ? cleaned : `${cleaned}.zip`;
+  return withExt.slice(0, 120);
+}
+
+export function isValidZipMagicBytes(bytes: Uint8Array): boolean {
+  if (bytes.length < 4) return false;
+  return (
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    ((bytes[2] === 0x03 && bytes[3] === 0x04) ||
+      (bytes[2] === 0x05 && bytes[3] === 0x06) ||
+      (bytes[2] === 0x07 && bytes[3] === 0x08))
+  );
+}

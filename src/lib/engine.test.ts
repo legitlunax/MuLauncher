@@ -24,8 +24,10 @@ import {
 } from './chatEngine';
 import {
   getCandidatePhpPrefixes,
+  getStoredAdminKey,
   mapApiPathToPhpQuery,
   resolveApiUrl,
+  setStoredAdminKey,
 } from './apiBase';
 import { buildLauncherKitFiles } from './clientZipExport';
 import {
@@ -478,8 +480,12 @@ test('Hextech GDI+ WinForms Launcher.cs is strictly C# 5 compatible and supports
   assert.match(cs, /public sealed class HextechIconButton/);
   assert.match(cs, /public sealed class HextechPromoCard/);
   assert.match(cs, /public sealed class HextechProgressBar/);
-  assert.match(cs, /IN-GAME EVENT SCHEDULE/);
-  assert.match(cs, /SUB-SERVER REALMS/);
+  assert.doesNotMatch(cs, /IN-GAME EVENT SCHEDULE/);
+  assert.doesNotMatch(cs, /SUB-SERVER REALMS/);
+  assert.doesNotMatch(cs, /_eventsModule/);
+  assert.match(cs, /CASTLE SIEGE/);
+  assert.match(cs, /ComputeCastleSiegeSummary/);
+  assert.match(cs, /CastleSiegeCycleStartYear/);
   assert.match(cs, /CreateCircularBitmap/);
   assert.match(cs, /RefreshLiveServerStateAsync/);
   assert.match(cs, /BuildMaintenanceBanner/);
@@ -738,7 +744,9 @@ test('Settings.ini parser, serializer, presets, and client config version detect
   assert.match(cs, /RunDetectIniFileDialog/);
   assert.match(cs, /_detectIniBtn/);
   assert.match(cs, /_settingsRawFrame/);
-  assert.match(cs, /_iniEditorFrame/);
+  assert.doesNotMatch(cs, /_iniEditorFrame/);
+  assert.doesNotMatch(cs, /_iniTopButton/);
+  assert.doesNotMatch(cs, /_iniModule/);
   assert.match(cs, /_settingsAccountWrap/);
   assert.match(cs, /ANTI-LAG LOW/);
   assert.match(cs, /_railNewsHoverIndex/);
@@ -1042,6 +1050,148 @@ test('Compilable Launcher.exe icon (app.ico) and embedded ZendaMU emblem logo ac
 
   const apiPhp = generateXamppApiPhp(state);
   assert.match(apiPhp, /'image\/x-icon'/);
+  assert.doesNotMatch(embeddedPng.subarray(0, 4).toString('hex'), /^00000100$/);
+
+  // Verify every ICO entry uses classic Win32 BI_RGB DIB (size 40 = 0x28), never PNG-compressed chunk that breaks csc.exe v4.0.30319
+  for (let i = 0; i < imgCount; i++) {
+    const dirOff = 6 + i * 16;
+    const dataOffset = icoBuf.readUInt32LE(dirOff + 12);
+    assert.equal(icoBuf.readUInt32LE(dataOffset), 40, `ICO entry ${i} must start with 40-byte BITMAPINFOHEADER for csc.exe compatibility`);
+  }
+  assert.match(cs, /EmbeddedAppIcoBase64/);
+  assert.match(cs, /LoadEmbeddedWindowIcon/);
+  assert.match(bat, /EmbeddedAppIcoBase64/);
 });
+
+test('Task A-D: client.zip helpers, Lexend TTF embedding, CastleSiege Event.dat, TCP ConnectServer probe, Lucide icons, unclipped ONLINE & ProfileModal', async () => {
+  const { createCrc32Stream } = await import('./crc32');
+  const { isValidZipMagicBytes, sanitizeClientZipFilename } = await import('./updateFolder');
+  const {
+    computeCastleSiegeSchedule,
+    normalizeCastleSiegeConfig,
+    parseCastleSiegeEventDat,
+    serializeCastleSiegeEventDat,
+  } = await import('./castleSiege');
+  const {
+    EMBEDDED_LEXEND_BOLD_TTF_BASE64,
+    EMBEDDED_LEXEND_REGULAR_TTF_BASE64,
+  } = await import('./lexendFontAsset');
+
+  // Task A: ZIP magic, filename sanitization, streaming CRC32
+  assert.equal(isValidZipMagicBytes(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00])), true);
+  assert.equal(isValidZipMagicBytes(Buffer.from('NOTAZIP')), false);
+  assert.equal(sanitizeClientZipFilename('../../Evil\\Client (S6).zip', 'srv-s6'), 'Client-S6-.zip');
+  assert.equal(sanitizeClientZipFilename('my-client', 'srv-s6'), 'my-client.zip');
+  const crcStream = createCrc32Stream();
+  crcStream.update(Buffer.from('123456789'));
+  assert.equal(crcStream.digestHex(), 'CBF43926');
+
+  // Task B: Lexend TTF font assets + C# PrivateFontCollection + AddFontMemResourceEx
+  const regFont = Buffer.from(EMBEDDED_LEXEND_REGULAR_TTF_BASE64, 'base64');
+  const boldFont = Buffer.from(EMBEDDED_LEXEND_BOLD_TTF_BASE64, 'base64');
+  assert.equal(regFont.subarray(0, 4).toString('hex'), '00010000', 'Lexend-Regular.ttf must be TrueType');
+  assert.equal(boldFont.subarray(0, 4).toString('hex'), '00010000', 'Lexend-Bold.ttf must be TrueType');
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), 'public/assets/fonts/Lexend-Regular.ttf')), true);
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), 'public/assets/fonts/Lexend-Bold.ttf')), true);
+
+  // Task C: Castle Siege Event.dat 9-line config roundtrip + scheduler + php routing
+  const rawDat = [
+    'CastleSiegeCycleStartYear =2026',
+    'CastleSiegeCycleStartMonth =12',
+    'CastleSiegeCycleStartDay =1',
+    'CastleSiegeSpecificState =7',
+    'CastleSiegeStateStartYear =2026',
+    'CastleSiegeStateStartMonth =12',
+    'CastleSiegeStateStartDay =6',
+    'CastleSiegeStateStartHour =20',
+    'CastleSiegeStateStartMinute =0',
+  ].join('\n');
+  const parsedCs = normalizeCastleSiegeConfig(parseCastleSiegeEventDat(rawDat));
+  assert.equal(parsedCs.CastleSiegeCycleStartYear, 2026);
+  assert.equal(parsedCs.CastleSiegeSpecificState, 7);
+  assert.equal(parsedCs.CastleSiegeStateStartHour, 20);
+  const serializedDat = serializeCastleSiegeEventDat(parsedCs);
+  assert.match(serializedDat, /CastleSiegeCycleStartYear =2026/);
+  assert.match(serializedDat, /CastleSiegeStateStartHour =20/);
+  const sched = computeCastleSiegeSchedule(parsedCs, new Date('2026-12-06T20:15:00').getTime());
+  assert.equal(sched.isLive, true);
+  assert.equal(sched.stateCode, 7);
+
+  // PHP routes & XAMPP helpers
+  assert.equal(mapApiPathToPhpQuery('/api/admin/servers/srv-x/client-package-upload'), 'api.php?route=admin_upload_client_zip&serverId=srv-x');
+  assert.equal(mapApiPathToPhpQuery('/api/admin/servers/srv-x/castle-siege'), 'api.php?route=admin_castle_siege&serverId=srv-x');
+  assert.equal(mapApiPathToPhpQuery('/api/servers/srv-x/event.dat'), 'api.php?route=event_dat&serverId=srv-x');
+
+  const state = makeMockState();
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  assert.match(cs, /AddFontMemResourceEx/);
+  assert.match(cs, /internal static class HextechFonts/);
+  assert.match(cs, /CreateMono\(/);
+  assert.match(cs, /cogPoints/);
+  assert.match(cs, /Lucide RotateCcw/);
+  assert.match(cs, /Lucide Maximize2/);
+  assert.match(cs, /Crossed swords matching Lucide Swords/);
+  assert.match(cs, /ProbeConnectServerAsync/);
+  assert.match(cs, /new TcpClient\(\)/);
+  assert.match(cs, /_connectServerOnline/);
+  assert.match(cs, /remote\["castleSiege"\]/);
+  assert.match(cs, /SetBounds\(Math\.Max\(618, mainW - 180\), 32, 166, 26\)/);
+  assert.match(cs, /_dockOnlineText = "ONLINE"/);
+  assert.match(cs, /dlg\.ClientSize = new Size\(648, 558\)/);
+  assert.match(cs, /Width = 142, Height = 96/);
+  assert.equal(/[^\x00-\x7F]/.test(cs), false, 'Launcher.cs must remain pure ASCII');
+  assert.equal(cs.includes('$"'), false);
+  assert.equal(cs.includes('?.'), false);
+
+  const apiPhp = generateXamppApiPhp(state);
+  const adminPhp = generateXamppAdminPhp(state);
+  assert.match(apiPhp, /case 'admin_castle_siege':/);
+  assert.match(apiPhp, /case 'event_dat':/);
+  assert.match(apiPhp, /case 'admin_upload_client_zip':/);
+  assert.match(adminPhp, /CastleSiegeCycleStartYear/);
+  assert.match(adminPhp, /upload_client_zip/);
+});
+
+test('Production hardening: TCP ConnectServer status/probe, telemetry ingestion, webhook preservation, and PHP parity', () => {
+  const state = makeMockState();
+  assert.equal(mapApiPathToPhpQuery('/api/status'), 'api.php?route=server_status');
+  assert.equal(
+    mapApiPathToPhpQuery('/api/servers/srv-seasonx/status'),
+    'api.php?route=server_status&serverId=srv-seasonx'
+  );
+  assert.equal(
+    mapApiPathToPhpQuery('/api/admin/servers/srv-seasonx/probe'),
+    'api.php?route=admin_probe&serverId=srv-seasonx'
+  );
+  assert.equal(
+    mapApiPathToPhpQuery('/api/servers/srv-seasonx/telemetry'),
+    'api.php?route=admin_telemetry&serverId=srv-seasonx'
+  );
+  assert.equal(
+    mapApiPathToPhpQuery('/api/admin/servers/srv-seasonx/telemetry'),
+    'api.php?route=admin_telemetry&serverId=srv-seasonx'
+  );
+
+  assert.equal(getStoredAdminKey(), '');
+  setStoredAdminKey('non-browser-noop');
+  assert.equal(getStoredAdminKey(), '');
+
+  const htaccess = generateXamppHtaccess('/mu-launcher');
+  assert.match(htaccess, /X-Admin-Key, X-Telemetry-Key/);
+  assert.match(htaccess, /api\.php\?route=server_status&serverId=\$1/);
+  assert.match(htaccess, /api\.php\?route=admin_probe&serverId=\$1/);
+  assert.match(htaccess, /api\.php\?route=admin_telemetry&serverId=\$1/);
+
+  const apiPhp = generateXamppApiPhp(state);
+  assert.match(apiPhp, /function probe_tcp_port/);
+  assert.match(apiPhp, /@fsockopen/);
+  assert.match(apiPhp, /case 'server_status':/);
+  assert.match(apiPhp, /case 'admin_probe':/);
+  assert.match(apiPhp, /case 'admin_telemetry':/);
+  assert.match(apiPhp, /\*\*\*CONFIGURED\*\*\*/);
+  assert.equal(apiPhp.includes('str_ends_with'), false);
+});
+
+
 
 

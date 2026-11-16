@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import express from 'express';
 import JSZip from 'jszip';
@@ -11,7 +12,7 @@ import {
   MAX_CHAT_MESSAGES,
   validateChatInput,
 } from './src/lib/chatEngine';
-import { computeCrc32Bytes } from './src/lib/crc32';
+import { computeCrc32Bytes, createCrc32Stream, formatBytes } from './src/lib/crc32';
 import {
   generateAppManifest,
   generateBuildBat,
@@ -63,11 +64,20 @@ import {
   generateXamppSetupMd,
 } from './src/lib/xamppGenerator';
 import {
+  type CastleSiegeConfig,
+  createDefaultCastleSiegeConfig,
+  normalizeCastleSiegeConfig,
+  parseCastleSiegeEventDat,
+  serializeCastleSiegeEventDat,
+} from './src/lib/castleSiege';
+import {
   compareVersions,
   type DiskUpdateFileInfo,
   inferPatchCategory,
+  isValidZipMagicBytes,
   mergeDiskFilesIntoPatches,
   normalizeRelativePatchPath,
+  sanitizeClientZipFilename,
   shouldIgnoreUpdateFile,
 } from './src/lib/updateFolder';
 import type {
@@ -93,9 +103,305 @@ const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.join(DATA_DIR, 'webserver-state.json');
 const UPDATES_DIR = path.resolve(process.cwd(), 'updates');
 const LAUNCHER_UPDATE_DIR = path.join(UPDATES_DIR, 'launcher');
+const CLIENTS_DIR = path.resolve(process.cwd(), 'clients');
+const MAX_XAMPP_EMBED_ZIP_BYTES = 64 * 1024 * 1024;
+const DEFAULT_WEBSERVER_PASSWORD = 'LegitServer2026-';
+const WEBSERVER_PASSWORD = (
+  process.env.WEBSERVER_PASSWORD ||
+  process.env.ADMIN_API_KEY ||
+  DEFAULT_WEBSERVER_PASSWORD
+).trim();
+const TELEMETRY_API_KEY = (process.env.TELEMETRY_API_KEY || '').trim();
 
 function computeSha256(buf: Buffer): string {
   return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function verifySecretToken(provided: string, expected: string): boolean {
+  if (!expected) return true;
+  if (!provided) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function extractRequestToken(req: express.Request, extraHeaderName?: string): string {
+  if (extraHeaderName) {
+    const custom = req.get(extraHeaderName);
+    if (custom && custom.trim()) return custom.trim();
+  }
+  const adminHdr = req.get('x-admin-key');
+  if (adminHdr && adminHdr.trim()) return adminHdr.trim();
+  const auth = req.get('authorization');
+  if (auth && /^Bearer\s+/i.test(auth)) {
+    return auth.replace(/^Bearer\s+/i, '').trim();
+  }
+  return '';
+}
+
+function hasValidAdminAuth(req: express.Request): boolean {
+  return verifySecretToken(extractRequestToken(req), WEBSERVER_PASSWORD);
+}
+
+function hasValidTelemetryAuth(req: express.Request): boolean {
+  const token = extractRequestToken(req, 'x-telemetry-key');
+  if (TELEMETRY_API_KEY && verifySecretToken(token, TELEMETRY_API_KEY)) return true;
+  if (verifySecretToken(token, WEBSERVER_PASSWORD)) return true;
+  return false;
+}
+
+function sanitizeStateForClient(targetState: WebServerState): WebServerState {
+  return {
+    ...targetState,
+    servers: targetState.servers.map((s) => ({
+      ...s,
+      discord: {
+        ...s.discord,
+        webhookUrl: s.discord.webhookUrl ? '***CONFIGURED***' : '',
+      },
+    })),
+  };
+}
+
+interface TcpProbeResult {
+  host: string;
+  port: number;
+  online: boolean;
+  latencyMs: number | null;
+  error?: string;
+  checkedAt: string;
+}
+
+const tcpProbeCache = new Map<string, { expiresAt: number; result: TcpProbeResult }>();
+
+function probeTcpHostPort(
+  host: string,
+  port: number,
+  timeoutMs: number = 1500
+): Promise<TcpProbeResult> {
+  const cleanHost = (host || '').trim();
+  const cleanPort = Number(port) || 44405;
+  const checkedAt = new Date().toISOString();
+  if (!cleanHost || !Number.isInteger(cleanPort) || cleanPort < 1 || cleanPort > 65535) {
+    return Promise.resolve({
+      host: cleanHost,
+      port: cleanPort,
+      online: false,
+      latencyMs: null,
+      error: 'Invalid host or port',
+      checkedAt,
+    });
+  }
+  return new Promise((resolve) => {
+    const started = Date.now();
+    let settled = false;
+    const socket = new net.Socket();
+    const finish = (online: boolean, error?: string) => {
+      if (settled) return;
+      settled = true;
+      try {
+        socket.destroy();
+      } catch {
+        // Ignore socket cleanup error
+      }
+      resolve({
+        host: cleanHost,
+        port: cleanPort,
+        online,
+        latencyMs: online ? Math.max(1, Date.now() - started) : null,
+        ...(error ? { error } : {}),
+        checkedAt: new Date().toISOString(),
+      });
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false, 'Connection timed out'));
+    socket.once('error', (err) => finish(false, err.message || 'Unreachable'));
+    try {
+      socket.connect(cleanPort, cleanHost);
+    } catch (err) {
+      finish(false, err instanceof Error ? err.message : 'Connect failed');
+    }
+  });
+}
+
+async function getCachedTcpProbe(
+  host: string,
+  port: number,
+  forceRefresh: boolean = false
+): Promise<TcpProbeResult> {
+  const key = `${host.trim().toLowerCase()}:${Number(port) || 44405}`;
+  const now = Date.now();
+  const cached = tcpProbeCache.get(key);
+  if (!forceRefresh && cached && cached.expiresAt > now) {
+    return cached.result;
+  }
+  const result = await probeTcpHostPort(host, port, 1500);
+  tcpProbeCache.set(key, { expiresAt: now + 15_000, result });
+  return result;
+}
+
+function getServerClientsDir(serverId: string): string | null {
+  const safeId = path.basename(serverId.replace(/[^a-zA-Z0-9._-]/g, ''));
+  if (!safeId) return null;
+  const resolved = path.resolve(CLIENTS_DIR, safeId);
+  if (!resolved.startsWith(CLIENTS_DIR + path.sep)) return null;
+  return resolved;
+}
+
+function ensureClientsFoldersExist(targetState: WebServerState): void {
+  fs.mkdirSync(CLIENTS_DIR, { recursive: true });
+  const readmePath = path.join(CLIENTS_DIR, 'README.txt');
+  if (!fs.existsSync(readmePath)) {
+    fs.writeFileSync(
+      readmePath,
+      [
+        'MuOnline Per-Server Full Client .zip Hosting Folder',
+        '==================================================',
+        'Upload client.zip through Server Admin UI, or drop archives inside clients/<serverId>/<Name>.zip.',
+        'When present, /api/servers/<serverId>/client-package.zip streams the hosted archive directly.',
+      ].join('\n') + '\n',
+      'utf8'
+    );
+  }
+  for (const srv of targetState.servers) {
+    const dir = getServerClientsDir(srv.id);
+    if (dir) fs.mkdirSync(dir, { recursive: true });
+  }
+}
+
+function resolveUploadedClientZipPath(
+  srv: ServerProfile
+): { filePath: string; fileName: string; isIsolated: boolean } | null {
+  const srvDir = getServerClientsDir(srv.id);
+  if (srvDir && fs.existsSync(srvDir)) {
+    const preferredName = srv.fullClientZip.uploadedFileName
+      ? path.basename(srv.fullClientZip.uploadedFileName)
+      : '';
+    if (preferredName) {
+      const preferredPath = path.resolve(srvDir, preferredName);
+      if (
+        preferredPath.startsWith(srvDir + path.sep) &&
+        fs.existsSync(preferredPath) &&
+        fs.statSync(preferredPath).isFile()
+      ) {
+        return { filePath: preferredPath, fileName: preferredName, isIsolated: true };
+      }
+    }
+    try {
+      const entries = fs.readdirSync(srvDir, { withFileTypes: true });
+      const zipEntry = entries.find(
+        (e) => e.isFile() && e.name.toLowerCase().endsWith('.zip')
+      );
+      if (zipEntry) {
+        return {
+          filePath: path.join(srvDir, zipEntry.name),
+          fileName: zipEntry.name,
+          isIsolated: true,
+        };
+      }
+    } catch {
+      // Ignore unreadable dir
+    }
+  }
+
+  const pkgBase = path.basename((srv.fullClientZip.packageName || '').trim());
+  if (pkgBase && pkgBase.toLowerCase().endsWith('.zip')) {
+    const sharedPath = path.resolve(CLIENTS_DIR, pkgBase);
+    if (
+      sharedPath.startsWith(CLIENTS_DIR + path.sep) &&
+      fs.existsSync(sharedPath) &&
+      fs.statSync(sharedPath).isFile()
+    ) {
+      return { filePath: sharedPath, fileName: pkgBase, isIsolated: false };
+    }
+  }
+  return null;
+}
+
+async function computeFileHashesStreaming(
+  filePath: string
+): Promise<{ sizeBytes: number; crc32: string; sha256: string }> {
+  return new Promise((resolve, reject) => {
+    const crc = createCrc32Stream();
+    const sha = crypto.createHash('sha256');
+    let sizeBytes = 0;
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk: Buffer | string) => {
+      const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+      sizeBytes += buf.byteLength;
+      crc.update(buf);
+      sha.update(buf);
+    });
+    stream.on('error', reject);
+    stream.on('end', () => {
+      resolve({
+        sizeBytes,
+        crc32: crc.digestHex(),
+        sha256: sha.digest('hex'),
+      });
+    });
+  });
+}
+
+async function syncUploadedClientZipsAsync(
+  currentState: WebServerState
+): Promise<{ state: WebServerState; changed: boolean }> {
+  ensureClientsFoldersExist(currentState);
+  let changed = false;
+  const nextServers = await Promise.all(
+    currentState.servers.map(async (srv) => {
+      const found = resolveUploadedClientZipPath(srv);
+      if (!found) {
+        if (
+          srv.fullClientZip.uploadedFileName ||
+          srv.fullClientZip.uploadedSizeBytes ||
+          srv.fullClientZip.uploadedCrc32 ||
+          srv.fullClientZip.uploadedSha256 ||
+          srv.fullClientZip.uploadedAt
+        ) {
+          changed = true;
+          const nextZip = { ...srv.fullClientZip };
+          delete nextZip.uploadedFileName;
+          delete nextZip.uploadedSizeBytes;
+          delete nextZip.uploadedCrc32;
+          delete nextZip.uploadedSha256;
+          delete nextZip.uploadedAt;
+          return { ...srv, fullClientZip: nextZip };
+        }
+        return srv;
+      }
+
+      const stat = fs.statSync(found.filePath);
+      const alreadySynced =
+        srv.fullClientZip.uploadedFileName === found.fileName &&
+        srv.fullClientZip.uploadedSizeBytes === stat.size &&
+        Boolean(srv.fullClientZip.uploadedCrc32);
+      if (alreadySynced) return srv;
+
+      const hashes = await computeFileHashesStreaming(found.filePath);
+      changed = true;
+      return {
+        ...srv,
+        fullClientZip: {
+          ...srv.fullClientZip,
+          packageName: found.fileName,
+          displayArchiveSize: formatBytes(hashes.sizeBytes),
+          uploadedFileName: found.fileName,
+          uploadedSizeBytes: hashes.sizeBytes,
+          uploadedCrc32: hashes.crc32,
+          uploadedSha256: hashes.sha256,
+          uploadedAt: stat.mtime.toISOString(),
+        },
+      };
+    })
+  );
+
+  return {
+    state: changed ? { ...currentState, servers: nextServers } : currentState,
+    changed,
+  };
 }
 
 function resolveDiskPatchPath(serverId: string, relativePath: string): string | null {
@@ -376,6 +682,18 @@ const ASSET_DISK_FILES: Record<string, string> = {
     process.cwd(),
     'public/assets/aistudio/launcher_app.ico'
   ),
+  'Lexend-Regular.ttf': path.resolve(
+    process.cwd(),
+    'public/assets/fonts/Lexend-Regular.ttf'
+  ),
+  'Lexend-SemiBold.ttf': path.resolve(
+    process.cwd(),
+    'public/assets/fonts/Lexend-SemiBold.ttf'
+  ),
+  'Lexend-Bold.ttf': path.resolve(
+    process.cwd(),
+    'public/assets/fonts/Lexend-Bold.ttf'
+  ),
   ...Object.fromEntries(
     MU_CHARACTER_CLASSES.map((cls) => [
       cls.assetName,
@@ -455,15 +773,9 @@ function loadState(): WebServerState {
     const mergedServers: ServerProfile[] = parsed.servers.map((savedSrv) => {
       const seedSrv =
         defaultSeed.servers.find((s) => s.id === savedSrv.id) ?? defaultSeed.servers[0];
-      const existingPaths = new Set((savedSrv.patches ?? []).map((p) => p.relativePath.toLowerCase()));
-      const patches = [...(savedSrv.patches ?? [])];
-      if (defaultSrvExists(defaultSeed.servers, savedSrv.id)) {
-        for (const sp of seedSrv.patches) {
-          if (!existingPaths.has(sp.relativePath.toLowerCase())) {
-            patches.push(sp);
-          }
-        }
-      }
+      const patches = Array.isArray(savedSrv.patches)
+        ? [...savedSrv.patches]
+        : [...seedSrv.patches];
       return {
         ...seedSrv,
         ...savedSrv,
@@ -518,6 +830,11 @@ function loadState(): WebServerState {
               discord: { ...createDefaultSettingsIni().discord, ...savedSrv.settingsIni.discord },
             }
           : seedSrv.settingsIni ?? createDefaultSettingsIni(),
+        castleSiege: normalizeCastleSiegeConfig(
+          savedSrv.castleSiege
+            ? { ...(seedSrv.castleSiege ?? createDefaultCastleSiegeConfig()), ...savedSrv.castleSiege }
+            : seedSrv.castleSiege
+        ),
       };
     });
 
@@ -595,12 +912,21 @@ function updateServerInState(
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
   app.use(express.json({ limit: '50mb' }));
 
   let state = loadState();
   const bootScan = scanAndSyncAllUpdateFolders(state, { autoBumpOnChange: false });
   state = bootScan.state;
-  if (bootScan.changed) saveState(state);
+  const bootClients = await syncUploadedClientZipsAsync(state);
+  state = bootClients.state;
+  if (bootScan.changed || bootClients.changed) saveState(state);
 
   let lastDiskScanMs = Date.now();
   let lastDiskScanAt = new Date().toISOString();
@@ -643,11 +969,199 @@ async function startServer() {
     return state.servers.find((s) => s.id === serverId);
   };
 
-  // Full Multi-Server WebServer state
-  app.get('/api/state', (_req, res) => {
-    runDiskRescan(false);
-    res.json(state);
+  // WebServer password & API key authentication gate
+  const requireAdminAuth = (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ) => {
+    if (hasValidAdminAuth(req)) {
+      next();
+      return;
+    }
+    res.status(401).json({
+      error: 'WebServer password required. Unlock the WebServer dashboard to continue.',
+      requiresAdminKey: true,
+    });
+  };
+
+  app.get('/api/auth/admin-status', (req, res) => {
+    res.json({
+      requiresAdminKey: true,
+      authorized: hasValidAdminAuth(req),
+      requiresTelemetryKey: true,
+    });
   });
+
+  app.post('/api/auth/login', (req, res) => {
+    const body = (req.body || {}) as { password?: string; key?: string };
+    const candidate = String(body.password ?? body.key ?? '').trim();
+    if (!verifySecretToken(candidate, WEBSERVER_PASSWORD)) {
+      res.status(401).json({
+        ok: false,
+        authorized: false,
+        requiresAdminKey: true,
+        error: 'Invalid WebServer password.',
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      authorized: true,
+      requiresAdminKey: true,
+    });
+  });
+
+  app.use('/api/admin', requireAdminAuth);
+
+  // Full Multi-Server WebServer state (requires WebServer password; sanitizes webhookUrl)
+  app.get('/api/state', requireAdminAuth, (_req, res) => {
+    runDiskRescan(false);
+    res.json(sanitizeStateForClient(state));
+  });
+
+  const buildServerLiveStatus = async (srv: ServerProfile, forceRefresh: boolean) => {
+    const probe = await getCachedTcpProbe(
+      srv.config.connectServerHost,
+      srv.config.connectServerPort,
+      forceRefresh
+    );
+    const playersOnline = srv.realms.reduce(
+      (sum, r) => sum + (r.online && !srv.config.maintenanceMode ? r.playersOnline : 0),
+      0
+    );
+    const maxPlayers = srv.realms.reduce((sum, r) => sum + r.maxPlayers, 0);
+    return {
+      serverId: srv.id,
+      serverName: srv.config.serverName,
+      shortCode: srv.shortCode,
+      maintenanceMode: srv.config.maintenanceMode,
+      online: !srv.config.maintenanceMode && probe.online,
+      playersOnline,
+      maxPlayers,
+      connectServer: probe,
+      realms: srv.realms,
+    };
+  };
+
+  // Live ConnectServer TCP health probe & realm telemetry endpoints
+  app.get('/api/status', async (req, res) => {
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const servers = await Promise.all(
+      state.servers.map((s) => buildServerLiveStatus(s, forceRefresh))
+    );
+    res.json({
+      activeServerId: state.activeServerId,
+      checkedAt: new Date().toISOString(),
+      servers,
+    });
+  });
+
+  app.get('/api/servers/:serverId/status', async (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    res.json(await buildServerLiveStatus(srv, forceRefresh));
+  });
+
+  app.post('/api/admin/servers/:serverId/probe', async (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const body = (req.body || {}) as { host?: string; port?: number };
+    const host = (body.host ?? srv.config.connectServerHost).trim();
+    const port = Number(body.port ?? srv.config.connectServerPort) || 44405;
+    const probe = await getCachedTcpProbe(host, port, true);
+    res.json({
+      serverId: srv.id,
+      maintenanceMode: srv.config.maintenanceMode,
+      connectServer: probe,
+    });
+  });
+
+  const handleTelemetryIngest = (req: express.Request, res: express.Response) => {
+    if (!hasValidTelemetryAuth(req)) {
+      res.status(401).json({
+        error: 'Telemetry API key required (X-Telemetry-Key or X-Admin-Key).',
+      });
+      return;
+    }
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      maintenanceMode?: boolean;
+      realms?: Array<{
+        id?: string;
+        subCode?: number;
+        name?: string;
+        online?: boolean;
+        playersOnline?: number;
+        maxPlayers?: number;
+      }>;
+    };
+
+    const incomingRealms = Array.isArray(body.realms) ? body.realms : [];
+    state = updateServerInState(state, srv.id, (cur) => {
+      const nextRealms = cur.realms.map((r) => {
+        const match = incomingRealms.find(
+          (inc) =>
+            (inc.id && inc.id === r.id) ||
+            (typeof inc.subCode === 'number' && inc.subCode === r.subCode) ||
+            (inc.name && inc.name.toLowerCase() === r.name.toLowerCase())
+        );
+        if (!match) return r;
+        const maxPlayers =
+          typeof match.maxPlayers === 'number' && Number.isFinite(match.maxPlayers)
+            ? Math.max(1, Math.round(match.maxPlayers))
+            : r.maxPlayers;
+        const playersOnline =
+          typeof match.playersOnline === 'number' && Number.isFinite(match.playersOnline)
+            ? Math.max(0, Math.min(maxPlayers, Math.round(match.playersOnline)))
+            : r.playersOnline;
+        return {
+          ...r,
+          online: typeof match.online === 'boolean' ? match.online : r.online,
+          playersOnline,
+          maxPlayers,
+        };
+      });
+      return {
+        ...cur,
+        config:
+          typeof body.maintenanceMode === 'boolean'
+            ? { ...cur.config, maintenanceMode: body.maintenanceMode }
+            : cur.config,
+        realms: nextRealms,
+      };
+    });
+    saveState(state);
+    const updatedSrv = resolveServer(srv.id)!;
+    const playersOnline = updatedSrv.realms.reduce(
+      (sum, r) => sum + (r.online && !updatedSrv.config.maintenanceMode ? r.playersOnline : 0),
+      0
+    );
+    const maxPlayers = updatedSrv.realms.reduce((sum, r) => sum + r.maxPlayers, 0);
+    res.json({
+      ok: true,
+      serverId: updatedSrv.id,
+      playersOnline,
+      maxPlayers,
+      realms: updatedSrv.realms,
+      updatedAt: new Date().toISOString(),
+      state: sanitizeStateForClient(state),
+    });
+  };
+
+  app.post('/api/servers/:serverId/telemetry', handleTelemetryIngest);
+  app.post('/api/admin/servers/:serverId/telemetry', handleTelemetryIngest);
 
   // Dedicated Launcher Self-Update endpoint & binary stream
   app.get('/api/launcher-update', (req, res) => {
@@ -758,7 +1272,7 @@ async function startServer() {
       launcherUpdate: nextInfo,
     };
     saveState(state);
-    res.json({ launcherUpdate: nextInfo, state });
+    res.json({ launcherUpdate: nextInfo, state: sanitizeStateForClient(state) });
   });
 
   app.get('/api/admin/update-folders', (_req, res) => {
@@ -784,7 +1298,7 @@ async function startServer() {
 
   app.post('/api/admin/scan-all-updates', (_req, res) => {
     const stats = runDiskRescan(true, undefined, true);
-    res.json({ ok: true, lastScannedAt: lastDiskScanAt, stats, state });
+    res.json({ ok: true, lastScannedAt: lastDiskScanAt, stats, state: sanitizeStateForClient(state) });
   });
 
   app.post('/api/admin/servers/:serverId/scan-updates', (req, res) => {
@@ -800,7 +1314,7 @@ async function startServer() {
       folderPath: path.join(UPDATES_DIR, srv.id),
       lastScannedAt: lastDiskScanAt,
       stats,
-      state,
+      state: sanitizeStateForClient(state),
     });
   });
 
@@ -863,7 +1377,9 @@ async function startServer() {
       ? 'image/x-icon'
       : lowerName.endsWith('.png')
         ? 'image/png'
-        : 'image/jpeg';
+        : lowerName.endsWith('.ttf')
+          ? 'font/ttf'
+          : 'image/jpeg';
     res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Length', String(buf.byteLength));
     res.setHeader('X-Mu-CRC32', computeCrc32Bytes(buf));
@@ -880,7 +1396,7 @@ async function startServer() {
     }
     state = { ...state, activeServerId: found.id };
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
   });
 
   // Add a new Game Server profile to the multi-server network
@@ -963,6 +1479,7 @@ async function startServer() {
           publishedAt: new Date().toISOString().slice(0, 10),
         },
       ],
+      castleSiege: createDefaultCastleSiegeConfig(),
     };
 
     state = {
@@ -972,7 +1489,7 @@ async function startServer() {
     };
     ensureUpdateFoldersExist(state);
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
   });
 
   app.delete('/api/admin/servers/:serverId', (req, res) => {
@@ -993,7 +1510,7 @@ async function startServer() {
         : nextServers[0].id,
     };
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
   });
 
   // Public AutoUpdate manifests (per-server and active alias)
@@ -1082,13 +1599,55 @@ async function startServer() {
     res.send(serializeSettingsIni(srv.settingsIni ?? createDefaultSettingsIni()));
   });
 
+  app.get('/api/servers/:serverId/event.dat', (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).send('Server not found');
+      return;
+    }
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="Event.dat"');
+    res.send(serializeCastleSiegeEventDat(srv.castleSiege) + '\r\n');
+  });
+
+  app.get('/api/event.dat', (req, res) => {
+    const srv = resolveServer(req.query.serverId as string | undefined) ?? getActiveServer(state);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="Event.dat"');
+    res.send(serializeCastleSiegeEventDat(srv.castleSiege) + '\r\n');
+  });
+
   // FULL CLIENT .ZIP ARCHIVE ENDPOINT (Distinct from incremental AutoUpdates!)
-  // Builds and streams a real .zip archive per server containing base client, main.exe, DLLs, Data/, config.ini or Settings.ini, and Data/launcher/
+  // Streams uploaded pre-packaged client .zip directly from disk when present; falls back to JSZip synthesis
   app.get('/api/servers/:serverId/client-package.zip', async (req, res) => {
     runDiskRescan(false, req.params.serverId);
     const srv = resolveServer(req.params.serverId);
     if (!srv) {
       res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+
+    const uploadedDiskZip = resolveUploadedClientZipPath(srv);
+    if (uploadedDiskZip) {
+      const stat = fs.statSync(uploadedDiskZip.filePath);
+      const downloadName = srv.fullClientZip.packageName || uploadedDiskZip.fileName;
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Length', String(stat.size));
+      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+      res.setHeader('X-Mu-Server-Id', srv.id);
+      res.setHeader('X-Mu-Client-Source', 'uploaded');
+      if (srv.fullClientZip.uploadedCrc32) {
+        res.setHeader('X-Mu-CRC32', srv.fullClientZip.uploadedCrc32);
+      }
+      const stream = fs.createReadStream(uploadedDiskZip.filePath);
+      stream.on('error', () => {
+        if (!res.headersSent) {
+          res.status(500).json({ error: 'Failed to read uploaded client .zip archive.' });
+        } else {
+          res.end();
+        }
+      });
+      stream.pipe(res);
       return;
     }
 
@@ -1102,19 +1661,21 @@ async function startServer() {
       zip.file(cleanRel, getPatchBuffer(patch, srv.id));
     }
 
-    // Standard MuOnline base client directories included inside the .zip installation archive
-    zip.file(
-      'Data/Terrain/Lorencia.att',
-      Buffer.from(`MU_TERRAIN_MAP_${srv.shortCode}_LORENCIA_V${srv.fullClientZip.clientArchiveVersion}`, 'utf8')
-    );
-    zip.file(
-      'Data/Sound/mBgm_Lorencia.ogg',
-      Buffer.from(`MU_AUDIO_BGM_${srv.id}_LORENCIA_ARCHIVE_STREAM`, 'utf8')
-    );
-    zip.file(
-      'Data/Object/Lorencia_Gate.bmd',
-      Buffer.from(`MU_3D_OBJECT_${srv.shortCode}_ARCHIVE_V1`, 'utf8')
-    );
+    // Include demo client directory placeholders only when real disk files have not been hosted yet
+    if (!srv.patches.some((p) => p.source === 'disk')) {
+      zip.file(
+        'Data/Terrain/Lorencia.att',
+        Buffer.from(`MU_TERRAIN_MAP_${srv.shortCode}_LORENCIA_V${srv.fullClientZip.clientArchiveVersion}`, 'utf8')
+      );
+      zip.file(
+        'Data/Sound/mBgm_Lorencia.ogg',
+        Buffer.from(`MU_AUDIO_BGM_${srv.id}_LORENCIA_ARCHIVE_STREAM`, 'utf8')
+      );
+      zip.file(
+        'Data/Object/Lorencia_Gate.bmd',
+        Buffer.from(`MU_3D_OBJECT_${srv.shortCode}_ARCHIVE_V1`, 'utf8')
+      );
+    }
     const cfgFmt: ClientConfigFormat =
       srv.clientConfigFormat ?? (srv.id === 'srv-season6' ? 'settings_ini_s6' : 'config_ini_v4');
     if (cfgFmt === 'settings_ini_s6') {
@@ -1136,6 +1697,7 @@ async function startServer() {
       `attachment; filename="${srv.fullClientZip.packageName || `${srv.id}-FullClient.zip`}"`
     );
     res.setHeader('X-Mu-Server-Id', srv.id);
+    res.setHeader('X-Mu-Client-Source', 'generated');
     res.send(archiveBuf);
   });
 
@@ -1268,7 +1830,7 @@ async function startServer() {
       };
     });
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
   };
 
   app.put('/api/admin/servers/:serverId/config', (req, res) => {
@@ -1296,7 +1858,192 @@ async function startServer() {
       },
     }));
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
+  });
+
+  // Admin: streaming upload of a real full client .zip archive directly to clients/<serverId>/ (zero RAM buffering)
+  const handleUploadClientZip = (req: express.Request, res: express.Response) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const ct = String(req.headers['content-type'] || '').toLowerCase();
+    if (ct.includes('application/json')) {
+      res.status(400).json({ error: 'Stream raw .zip binary bytes instead of JSON.' });
+      return;
+    }
+
+    const srvClientsDir = getServerClientsDir(srv.id);
+    if (!srvClientsDir) {
+      res.status(400).json({ error: 'Invalid server identifier.' });
+      return;
+    }
+    fs.mkdirSync(srvClientsDir, { recursive: true });
+
+    const rawFileName =
+      (typeof req.query.filename === 'string' && req.query.filename) ||
+      (typeof req.headers['x-file-name'] === 'string' && req.headers['x-file-name']) ||
+      srv.fullClientZip.packageName ||
+      `${srv.id}-FullClient.zip`;
+    const safeName = sanitizeClientZipFilename(rawFileName, srv.id);
+    const tempPartPath = path.join(srvClientsDir, `.upload-${crypto.randomUUID()}.part`);
+    const finalPath = path.join(srvClientsDir, safeName);
+
+    const writeStream = fs.createWriteStream(tempPartPath);
+    const crcStream = createCrc32Stream();
+    const shaHash = crypto.createHash('sha256');
+    const headChunks: Buffer[] = [];
+    let headBytesLen = 0;
+    let totalBytes = 0;
+    let settled = false;
+    let rejected = false;
+
+    const cleanupTemp = () => {
+      try {
+        if (fs.existsSync(tempPartPath)) fs.unlinkSync(tempPartPath);
+      } catch {
+        // Ignore cleanup failure
+      }
+    };
+
+    const fail = (status: number, message: string) => {
+      if (settled) return;
+      settled = true;
+      rejected = true;
+      req.unpipe?.();
+      writeStream.destroy();
+      cleanupTemp();
+      if (!res.headersSent) {
+        res.status(status).json({ error: message });
+      }
+    };
+
+    req.on('aborted', () => {
+      fail(499, 'Client .zip upload cancelled.');
+    });
+
+    writeStream.on('error', (err) => {
+      fail(500, `Failed to write client archive to disk: ${err.message}`);
+    });
+
+    req.on('data', (chunk: Buffer) => {
+      if (settled || rejected) return;
+      if (headBytesLen < 4) {
+        headChunks.push(chunk);
+        headBytesLen += chunk.byteLength;
+        if (headBytesLen >= 4) {
+          const head = Buffer.concat(headChunks, headBytesLen);
+          if (!isValidZipMagicBytes(head)) {
+            fail(400, 'Invalid archive: uploaded file must be a valid .zip archive (missing PK signature).');
+            return;
+          }
+        }
+      }
+      totalBytes += chunk.byteLength;
+      crcStream.update(chunk);
+      shaHash.update(chunk);
+      if (!writeStream.write(chunk)) {
+        req.pause();
+      }
+    });
+
+    writeStream.on('drain', () => {
+      if (!settled && !rejected) req.resume();
+    });
+
+    req.on('end', () => {
+      if (settled || rejected) return;
+      if (totalBytes < 4) {
+        fail(400, 'Uploaded .zip archive is empty or incomplete.');
+        return;
+      }
+      const head = Buffer.concat(headChunks, Math.min(headBytesLen, 16));
+      if (!isValidZipMagicBytes(head)) {
+        fail(400, 'Invalid archive: uploaded file must be a valid .zip archive.');
+        return;
+      }
+      writeStream.end();
+    });
+
+    writeStream.on('finish', () => {
+      if (settled || rejected) return;
+      settled = true;
+      try {
+        // Remove previous uploaded .zip archives inside this server's isolated folder
+        for (const entry of fs.readdirSync(srvClientsDir, { withFileTypes: true })) {
+          if (entry.isFile() && entry.name.toLowerCase().endsWith('.zip')) {
+            try {
+              fs.unlinkSync(path.join(srvClientsDir, entry.name));
+            } catch {
+              // Ignore old zip deletion failure
+            }
+          }
+        }
+        fs.renameSync(tempPartPath, finalPath);
+      } catch (err) {
+        cleanupTemp();
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Unable to finalize uploaded client .zip.',
+        });
+        return;
+      }
+
+      const uploadedCrc32 = crcStream.digestHex();
+      const uploadedSha256 = shaHash.digest('hex');
+      const uploadedAt = new Date().toISOString();
+      const nextEntry: FullClientZipPackage = {
+        ...srv.fullClientZip,
+        packageName: safeName,
+        displayArchiveSize: formatBytes(totalBytes),
+        uploadedFileName: safeName,
+        uploadedSizeBytes: totalBytes,
+        uploadedCrc32,
+        uploadedSha256,
+        uploadedAt,
+      };
+      state = updateServerInState(state, srv.id, (cur) => ({
+        ...cur,
+        fullClientZip: nextEntry,
+      }));
+      saveState(state);
+      res.json({ ok: true, entry: nextEntry, state: sanitizeStateForClient(state) });
+    });
+  };
+
+  app.post('/api/admin/servers/:serverId/client-package-upload', handleUploadClientZip);
+  app.put('/api/admin/servers/:serverId/client-package-upload', handleUploadClientZip);
+
+  app.delete('/api/admin/servers/:serverId/client-package-upload', (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const srvClientsDir = getServerClientsDir(srv.id);
+    if (srvClientsDir && fs.existsSync(srvClientsDir)) {
+      for (const entry of fs.readdirSync(srvClientsDir, { withFileTypes: true })) {
+        if (entry.isFile() && entry.name.toLowerCase().endsWith('.zip')) {
+          try {
+            fs.unlinkSync(path.join(srvClientsDir, entry.name));
+          } catch {
+            // Ignore unlink error
+          }
+        }
+      }
+    }
+    const nextZip: FullClientZipPackage = { ...srv.fullClientZip };
+    delete nextZip.uploadedFileName;
+    delete nextZip.uploadedSizeBytes;
+    delete nextZip.uploadedCrc32;
+    delete nextZip.uploadedSha256;
+    delete nextZip.uploadedAt;
+    state = updateServerInState(state, srv.id, (cur) => ({
+      ...cur,
+      fullClientZip: nextZip,
+    }));
+    saveState(state);
+    res.json({ ok: true, state: sanitizeStateForClient(state) });
   });
 
   // Admin: update main.exe special launch requirements
@@ -1322,7 +2069,7 @@ async function startServer() {
     }
     state = updateServerInState(state, srv.id, (cur) => ({ ...cur, mainExe: nextReq }));
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
   };
 
   app.put('/api/admin/servers/:serverId/main-exe', (req, res) => {
@@ -1352,7 +2099,37 @@ async function startServer() {
       },
     }));
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
+  });
+
+  // Admin: update GameServerCastleSiege Event.dat configuration per server
+  app.put('/api/admin/servers/:serverId/castle-siege', (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const body = req.body as Partial<CastleSiegeConfig> & { rawEventDat?: string };
+    const mergedBase = normalizeCastleSiegeConfig({
+      ...(srv.castleSiege ?? createDefaultCastleSiegeConfig()),
+      ...body,
+    });
+    const nextSiege =
+      typeof body.rawEventDat === 'string' && body.rawEventDat.trim().length > 0
+        ? parseCastleSiegeEventDat(body.rawEventDat, mergedBase)
+        : mergedBase;
+
+    state = updateServerInState(state, srv.id, (cur) => ({
+      ...cur,
+      castleSiege: nextSiege,
+    }));
+    saveState(state);
+    res.json({
+      ok: true,
+      castleSiege: nextSiege,
+      eventDat: serializeCastleSiegeEventDat(nextSiege),
+      state: sanitizeStateForClient(state),
+    });
   });
 
   // Admin: add/update patch file in a server's AutoUpdate manifest & disk drop folder
@@ -1431,7 +2208,7 @@ async function startServer() {
 
     state = updateServerInState(state, srv.id, (cur) => ({ ...cur, patches: nextPatches }));
     saveState(state);
-    res.json({ entry, state });
+    res.json({ entry, state: sanitizeStateForClient(state) });
   };
 
   app.post('/api/admin/servers/:serverId/patches', (req, res) => {
@@ -1466,7 +2243,7 @@ async function startServer() {
     const nextPatches = srv.patches.filter((p) => p.id !== req.params.id);
     state = updateServerInState(state, srv.id, (cur) => ({ ...cur, patches: nextPatches }));
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
   });
 
   app.post('/api/admin/servers/:serverId/bump-version', (req, res) => {
@@ -1480,7 +2257,7 @@ async function startServer() {
       config: { ...cur.config, clientVersion: bumpPatchVersion(cur.config.clientVersion) },
     }));
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
   });
 
   app.post('/api/admin/servers/:serverId/news', (req, res) => {
@@ -1503,7 +2280,7 @@ async function startServer() {
     };
     state = updateServerInState(state, srv.id, (cur) => ({ ...cur, news: [item, ...cur.news] }));
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
   });
 
   app.delete('/api/admin/servers/:serverId/news/:id', (req, res) => {
@@ -1517,7 +2294,7 @@ async function startServer() {
       news: cur.news.filter((n) => n.id !== req.params.id),
     }));
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
   });
 
   app.put('/api/admin/servers/:serverId/realms/:id', (req, res) => {
@@ -1532,7 +2309,7 @@ async function startServer() {
       realms: cur.realms.map((r) => (r.id === req.params.id ? { ...r, ...patch } : r)),
     }));
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
   });
 
   // Launch Handshake per server
@@ -1806,6 +2583,11 @@ async function startServer() {
       typeof incoming.inviteUrl === 'string'
         ? sanitizeExternalLinkInput(incoming.inviteUrl)
         : undefined;
+    const nextWebhookUrl =
+      typeof incoming.webhookUrl === 'string' &&
+      incoming.webhookUrl.trim() !== '***CONFIGURED***'
+        ? incoming.webhookUrl.trim()
+        : undefined;
     state = updateServerInState(state, srv.id, (cur) => ({
       ...cur,
       config: {
@@ -1815,11 +2597,12 @@ async function startServer() {
       discord: {
         ...cur.discord,
         ...incoming,
+        webhookUrl: nextWebhookUrl !== undefined ? nextWebhookUrl : cur.discord.webhookUrl,
         ...(cleanInvite !== undefined ? { inviteUrl: cleanInvite } : {}),
       },
     }));
     saveState(state);
-    res.json(state);
+    res.json(sanitizeStateForClient(state));
   });
 
   app.post('/api/admin/servers/:serverId/discord/test', async (req, res) => {
@@ -1862,7 +2645,7 @@ async function startServer() {
       const nextMessages = appendChatMessage(srv.chatMessages ?? [], testMsg, MAX_CHAT_MESSAGES);
       state = updateServerInState(state, srv.id, (cur) => ({ ...cur, chatMessages: nextMessages }));
       saveState(state);
-      res.json({ ok: true, state });
+      res.json({ ok: true, state: sanitizeStateForClient(state) });
     } catch (err) {
       res.status(502).json({
         error: err instanceof Error ? err.message : 'Unable to reach Discord webhook endpoint.',
@@ -1871,7 +2654,7 @@ async function startServer() {
   });
 
   // Export Lightweight Launcher-First Windows Build Kit (.zip)
-  app.get('/api/export-launcher-kit', async (req, res) => {
+  app.get('/api/export-launcher-kit', requireAdminAuth, async (req, res) => {
     const origin = getRequestOrigin(req);
     const primary = getActiveServer(state);
     const assetsDir = normalizeAssetsDir(primary.config.launcherAssetsDir);
@@ -1889,7 +2672,11 @@ async function startServer() {
 
     for (const [assetName, diskPath] of Object.entries(ASSET_DISK_FILES)) {
       if (fs.existsSync(diskPath)) {
-        zip.file(`${assetsDir}/assets/${assetName}`, fs.readFileSync(diskPath));
+        const assetBuf = fs.readFileSync(diskPath);
+        zip.file(`${assetsDir}/assets/${assetName}`, assetBuf);
+        if (assetName.toLowerCase() === 'app.ico') {
+          zip.file('app.ico', assetBuf);
+        }
       }
     }
 
@@ -1901,7 +2688,7 @@ async function startServer() {
   });
 
   // Export Complete XAMPP (Apache + PHP) Deployment Package (.zip) for C:\xampp\htdocs\
-  app.get('/api/export-xampp-package', async (_req, res) => {
+  app.get('/api/export-xampp-package', requireAdminAuth, async (_req, res) => {
     const primary = getActiveServer(state);
     const basePath = primary.config.launcherWebBasePath || '/mu-launcher';
     const zip = new JSZip();
@@ -1938,7 +2725,7 @@ async function startServer() {
     zip.file('data/webserver-state.json', JSON.stringify(state, null, 2));
     zip.file(
       'clients/README.txt',
-      'Drop your pre-packaged full client .zip files here (e.g. Aethelgard-SeasonX-FullClient.zip), or let api.php generate them dynamically.\n'
+      'Upload per-server full client .zip archives via Server Admin / admin.php or place inside clients/<serverId>/<Name>.zip.\n'
     );
 
     for (const srv of state.servers) {
@@ -1949,6 +2736,20 @@ async function startServer() {
       for (const patch of srv.patches) {
         const cleanRel = patch.relativePath.replace(/^\/+/, '');
         zip.file(`updates/${srv.id}/${cleanRel}`, getPatchBuffer(patch, srv.id));
+      }
+
+      const uploadedZip = resolveUploadedClientZipPath(srv);
+      if (uploadedZip) {
+        const stat = fs.statSync(uploadedZip.filePath);
+        if (stat.size <= MAX_XAMPP_EMBED_ZIP_BYTES) {
+          zip.file(`clients/${srv.id}/${uploadedZip.fileName}`, fs.readFileSync(uploadedZip.filePath));
+        } else {
+          zip.file(
+            `clients/${srv.id}/COPY-LARGE-ZIP-HERE.txt`,
+            `Hosted archive "${uploadedZip.fileName}" (${formatBytes(stat.size)}) exceeds the 64 MB combined export limit.\n` +
+              `Copy clients/${srv.id}/${uploadedZip.fileName} directly into C:\\xampp\\htdocs\\<folder>\\clients\\${srv.id}\\ or upload via admin.php.\n`
+          );
+        }
       }
     }
 

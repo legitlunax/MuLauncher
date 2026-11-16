@@ -469,6 +469,22 @@
           "DiscordShowPresence": 1
         }
       },
+      "castleSiege": {
+        "enabled": true,
+        "CastleSiegeCycleStartYear": 0,
+        "CastleSiegeCycleStartMonth": 0,
+        "CastleSiegeCycleStartDay": 0,
+        "CastleSiegeSpecificState": 0,
+        "CastleSiegeStateStartYear": 0,
+        "CastleSiegeStateStartMonth": 0,
+        "CastleSiegeStateStartDay": 0,
+        "CastleSiegeStateStartHour": 0,
+        "CastleSiegeStateStartMinute": 0,
+        "siegeDurationMinutes": 120,
+        "defaultDayOfWeek": 0,
+        "defaultStartHour": 20,
+        "defaultStartMinute": 0
+      },
       "discord": {
         "enabled": true,
         "inviteUrl": "https://discord.gg/aethelgardmu",
@@ -589,10 +605,10 @@
       "defaultInstallDir": "C:\\Games\\AethelgardMU\\Classic99b",
       "installedByDefault": false,
       "fullClientZip": {
-        "packageName": "Lorencia-99b-FullClient.zip",
+        "packageName": "dummy-client.zip",
         "archiveUrl": "",
         "clientArchiveVersion": "0.99.62",
-        "displayArchiveSize": "214 MB",
+        "displayArchiveSize": "269 B",
         "displayExtractedSize": "390 MB",
         "includesConfigIni": true,
         "includesMainExe": true
@@ -987,6 +1003,22 @@
         "discord": {
           "DiscordShowPresence": 1
         }
+      },
+      "castleSiege": {
+        "enabled": true,
+        "CastleSiegeCycleStartYear": 0,
+        "CastleSiegeCycleStartMonth": 0,
+        "CastleSiegeCycleStartDay": 0,
+        "CastleSiegeSpecificState": 0,
+        "CastleSiegeStateStartYear": 0,
+        "CastleSiegeStateStartMonth": 0,
+        "CastleSiegeStateStartDay": 0,
+        "CastleSiegeStateStartHour": 0,
+        "CastleSiegeStateStartMinute": 0,
+        "siegeDurationMinutes": 90,
+        "defaultDayOfWeek": 0,
+        "defaultStartHour": 19,
+        "defaultStartMinute": 0
       },
       "discord": {
         "enabled": true,
@@ -1413,6 +1445,22 @@
         "discord": {
           "DiscordShowPresence": 1
         }
+      },
+      "castleSiege": {
+        "enabled": true,
+        "CastleSiegeCycleStartYear": 0,
+        "CastleSiegeCycleStartMonth": 0,
+        "CastleSiegeCycleStartDay": 0,
+        "CastleSiegeSpecificState": 0,
+        "CastleSiegeStateStartYear": 0,
+        "CastleSiegeStateStartMonth": 0,
+        "CastleSiegeStateStartDay": 0,
+        "CastleSiegeStateStartHour": 0,
+        "CastleSiegeStateStartMinute": 0,
+        "siegeDurationMinutes": 120,
+        "defaultDayOfWeek": 6,
+        "defaultStartHour": 21,
+        "defaultStartMinute": 0
       },
       "discord": {
         "enabled": true,

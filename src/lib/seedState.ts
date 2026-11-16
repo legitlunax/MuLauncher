@@ -1,6 +1,7 @@
 import { computeCrc32Bytes } from './crc32';
 import { applyGraphicsPreset, createDefaultRootConfigIni } from './rootConfigIni';
 import { createDefaultSettingsIni } from './settingsIni';
+import { createDefaultCastleSiegeConfig } from './castleSiege';
 import type { ChatMessage, PatchEntry, ServerProfile, WebServerState } from './types';
 
 function makeSeedPatch(
@@ -217,6 +218,12 @@ export function createInitialWebServerState(): WebServerState {
     rootConfigIni: createDefaultRootConfigIni(),
     clientConfigFormat: 'config_ini_v4',
     settingsIni: createDefaultSettingsIni(),
+    castleSiege: createDefaultCastleSiegeConfig({
+      defaultDayOfWeek: 0,
+      defaultStartHour: 20,
+      defaultStartMinute: 0,
+      siegeDurationMinutes: 120,
+    }),
     discord: {
       enabled: true,
       inviteUrl: 'https://discord.gg/aethelgardmu',
@@ -440,6 +447,12 @@ export function createInitialWebServerState(): WebServerState {
     rootConfigIni: classic99bRootCfg,
     clientConfigFormat: 'config_ini_v4',
     settingsIni: createDefaultSettingsIni(),
+    castleSiege: createDefaultCastleSiegeConfig({
+      defaultDayOfWeek: 0,
+      defaultStartHour: 19,
+      defaultStartMinute: 0,
+      siegeDurationMinutes: 90,
+    }),
     discord: {
       enabled: true,
       inviteUrl: 'https://discord.gg/aethelgardmu',
@@ -609,6 +622,12 @@ export function createInitialWebServerState(): WebServerState {
     rootConfigIni: season6RootCfg,
     clientConfigFormat: 'settings_ini_s6',
     settingsIni: createDefaultSettingsIni(),
+    castleSiege: createDefaultCastleSiegeConfig({
+      defaultDayOfWeek: 6,
+      defaultStartHour: 21,
+      defaultStartMinute: 0,
+      siegeDurationMinutes: 120,
+    }),
     discord: {
       enabled: true,
       inviteUrl: 'https://discord.gg/aethelgardmu',

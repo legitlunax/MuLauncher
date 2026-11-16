@@ -1,22 +1,46 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Archive,
   CheckCircle2,
   Download,
+  FileText,
   Globe,
   Megaphone,
   Plus,
   Save,
   Send,
   Server,
+  Swords,
   Trash2,
+  UploadCloud,
+  X,
 } from 'lucide-react';
-import { apiDownloadHref, apiFetch } from '../lib/apiBase';
+import {
+  apiDownloadFile,
+  apiDownloadHref,
+  apiFetch,
+  getStoredAdminKey,
+  isPhpFallbackActive,
+  mapApiPathToPhpQuery,
+  resolveApiUrl,
+} from '../lib/apiBase';
+import {
+  CASTLE_SIEGE_DAY_NAMES,
+  CASTLE_SIEGE_STATE_LABELS,
+  type CastleSiegeConfig,
+  computeCastleSiegeSchedule,
+  createDefaultCastleSiegeConfig,
+  parseCastleSiegeEventDat,
+  serializeCastleSiegeEventDat,
+} from '../lib/castleSiege';
+import { formatBytes } from '../lib/crc32';
 import { resolveServerLinks } from '../lib/launcherIni';
 import { DiscordIcon } from './launcher/DiscordIcon';
 import { getActiveServer } from '../lib/seedState';
 import type {
+  ConnectServerProbeResult,
   DiscordConfig,
   FullClientZipPackage,
   NewsItem,
@@ -47,9 +71,21 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
     defaultInstallDir: srv.defaultInstallDir,
   });
   const [discordDraft, setDiscordDraft] = useState<DiscordConfig>(srv.discord);
+  const [siegeDraft, setSiegeDraft] = useState<CastleSiegeConfig>(
+    srv.castleSiege ?? createDefaultCastleSiegeConfig()
+  );
+  const [rawEventDat, setRawEventDat] = useState<string>(() =>
+    serializeCastleSiegeEventDat(srv.castleSiege)
+  );
   const [savingConfig, setSavingConfig] = useState(false);
   const [savingDiscord, setSavingDiscord] = useState(false);
+  const [savingSiege, setSavingSiege] = useState(false);
+  const [probingConnectServer, setProbingConnectServer] = useState(false);
+  const [probeResult, setProbeResult] = useState<ConnectServerProbeResult | null>(null);
   const [discordFeedback, setDiscordFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+  const [siegeFeedback, setSiegeFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
   const [inboundAuthor, setInboundAuthor] = useState('DiscordMod');
@@ -57,6 +93,15 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
   const [configFeedback, setConfigFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
+
+  const [zipUploading, setZipUploading] = useState(false);
+  const [zipUploadPct, setZipUploadPct] = useState(0);
+  const [zipUploadBytes, setZipUploadBytes] = useState<{ loaded: number; total: number } | null>(null);
+  const [zipFeedback, setZipFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [zipDragOver, setZipDragOver] = useState(false);
+  const zipXhrRef = useRef<XMLHttpRequest | null>(null);
+  const zipFileInputRef = useRef<HTMLInputElement | null>(null);
+  const eventDatInputRef = useRef<HTMLInputElement | null>(null);
 
   const [newSrvName, setNewSrvName] = useState('');
   const [newSrvCode, setNewSrvCode] = useState('');
@@ -68,13 +113,26 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
   const [newsSummary, setNewsSummary] = useState('');
   const [newsError, setNewsError] = useState('');
 
+  // Reset per-server transient banners ONLY when switching selected server
+  useEffect(() => {
+    setConfigFeedback(null);
+    setDiscordFeedback(null);
+    setZipFeedback(null);
+    setSiegeFeedback(null);
+    setProbeResult(null);
+  }, [srv.id]);
+
+  // Keep form drafts synchronized with latest server state
   useEffect(() => {
     setConfigDraft(srv.config);
     setZipDraft({ ...srv.fullClientZip, defaultInstallDir: srv.defaultInstallDir });
     setDiscordDraft(srv.discord);
-    setConfigFeedback(null);
-    setDiscordFeedback(null);
-  }, [srv.id, srv.config, srv.fullClientZip, srv.defaultInstallDir, srv.discord]);
+    const cs = srv.castleSiege ?? createDefaultCastleSiegeConfig();
+    setSiegeDraft(cs);
+    setRawEventDat(serializeCastleSiegeEventDat(cs));
+  }, [srv.id, srv.config, srv.fullClientZip, srv.defaultInstallDir, srv.discord, srv.castleSiege]);
+
+  const liveSiegePreview = useMemo(() => computeCastleSiegeSchedule(siegeDraft), [siegeDraft]);
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,6 +168,44 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
       });
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handleProbeConnectServer = async () => {
+    setProbingConnectServer(true);
+    try {
+      const res = await apiFetch(`/api/admin/servers/${encodeURIComponent(srv.id)}/probe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          host: configDraft.connectServerHost,
+          port: configDraft.connectServerPort,
+        }),
+      });
+      const data = await res.json();
+      if (data.connectServer) {
+        setProbeResult(data.connectServer as ConnectServerProbeResult);
+      } else {
+        setProbeResult({
+          host: configDraft.connectServerHost,
+          port: configDraft.connectServerPort,
+          online: false,
+          latencyMs: null,
+          error: data.error || `HTTP ${res.status}`,
+          checkedAt: new Date().toISOString(),
+        });
+      }
+    } catch (err) {
+      setProbeResult({
+        host: configDraft.connectServerHost,
+        port: configDraft.connectServerPort,
+        online: false,
+        latencyMs: null,
+        error: err instanceof Error ? err.message : 'Probe request failed',
+        checkedAt: new Date().toISOString(),
+      });
+    } finally {
+      setProbingConnectServer(false);
     }
   };
 
@@ -267,6 +363,172 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
     }
   };
 
+  const handleUploadClientZipFile = (file: File | null | undefined) => {
+    if (!file) return;
+    setZipFeedback(null);
+    const apiPath = `/api/admin/servers/${encodeURIComponent(srv.id)}/client-package-upload?filename=${encodeURIComponent(file.name)}`;
+    const targetUrl = isPhpFallbackActive()
+      ? mapApiPathToPhpQuery(apiPath)
+      : resolveApiUrl(apiPath);
+
+    const xhr = new XMLHttpRequest();
+    zipXhrRef.current = xhr;
+    setZipUploading(true);
+    setZipUploadPct(0);
+    setZipUploadBytes({ loaded: 0, total: file.size });
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        setZipUploadPct(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+        setZipUploadBytes({ loaded: ev.loaded, total: ev.total });
+      }
+    };
+
+    xhr.onload = () => {
+      setZipUploading(false);
+      zipXhrRef.current = null;
+      if (zipFileInputRef.current) zipFileInputRef.current.value = '';
+      try {
+        const parsed = JSON.parse(xhr.responseText || '{}');
+        if (xhr.status >= 200 && xhr.status < 300 && parsed.state) {
+          onStateChange(parsed.state as WebServerState);
+          const uploadedName = parsed.entry?.uploadedFileName || file.name;
+          setZipFeedback({
+            type: 'ok',
+            text: `Uploaded ${uploadedName} (${formatBytes(parsed.entry?.uploadedSizeBytes ?? file.size)}) · CRC32 ${parsed.entry?.uploadedCrc32 ?? ''}`,
+          });
+        } else {
+          setZipFeedback({
+            type: 'err',
+            text: parsed.error || `Client .zip upload failed (HTTP ${xhr.status}).`,
+          });
+        }
+      } catch {
+        setZipFeedback({
+          type: 'err',
+          text: `Client .zip upload failed (HTTP ${xhr.status}).`,
+        });
+      }
+    };
+
+    xhr.onerror = () => {
+      setZipUploading(false);
+      zipXhrRef.current = null;
+      if (zipFileInputRef.current) zipFileInputRef.current.value = '';
+      setZipFeedback({ type: 'err', text: 'Network error while streaming client .zip archive.' });
+    };
+
+    xhr.onabort = () => {
+      setZipUploading(false);
+      zipXhrRef.current = null;
+      if (zipFileInputRef.current) zipFileInputRef.current.value = '';
+      setZipFeedback({ type: 'err', text: 'Client .zip upload cancelled.' });
+    };
+
+    xhr.open('POST', targetUrl, true);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader('X-File-Name', file.name);
+    const adminKey = getStoredAdminKey();
+    if (adminKey) {
+      xhr.setRequestHeader('X-Admin-Key', adminKey);
+    }
+    xhr.send(file);
+  };
+
+  const handleCancelClientZipUpload = () => {
+    if (zipXhrRef.current) {
+      zipXhrRef.current.abort();
+    }
+  };
+
+  const handleDeleteUploadedClientZip = async () => {
+    setZipFeedback(null);
+    try {
+      const res = await apiFetch(`/api/admin/servers/${encodeURIComponent(srv.id)}/client-package-upload`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setZipFeedback({ type: 'err', text: data.error || 'Failed to remove uploaded .zip archive.' });
+        return;
+      }
+      if (data.state) onStateChange(data.state as WebServerState);
+      setZipFeedback({
+        type: 'ok',
+        text: `Removed hosted .zip for ${srv.shortCode}; reverted to dynamic package synthesis.`,
+      });
+    } catch (err) {
+      setZipFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Network error removing client .zip.',
+      });
+    }
+  };
+
+  const updateSiegeField = <K extends keyof CastleSiegeConfig>(
+    key: K,
+    val: CastleSiegeConfig[K]
+  ) => {
+    setSiegeDraft((prev) => {
+      const next = { ...prev, [key]: val };
+      setRawEventDat(serializeCastleSiegeEventDat(next));
+      return next;
+    });
+  };
+
+  const handleApplyRawEventDat = () => {
+    const parsed = parseCastleSiegeEventDat(rawEventDat, siegeDraft);
+    setSiegeDraft(parsed);
+    setRawEventDat(serializeCastleSiegeEventDat(parsed));
+    setSiegeFeedback({
+      type: 'ok',
+      text: 'Parsed Event.dat lines into fields below. Click Save Castle Siege to persist.',
+    });
+  };
+
+  const handleImportEventDatFile = async (file: File | null | undefined) => {
+    if (!file) return;
+    const text = await file.text();
+    const parsed = parseCastleSiegeEventDat(text, siegeDraft);
+    setSiegeDraft(parsed);
+    setRawEventDat(serializeCastleSiegeEventDat(parsed));
+    setSiegeFeedback({
+      type: 'ok',
+      text: `Loaded ${file.name}. Click Save Castle Siege to publish to launcher.`,
+    });
+    if (eventDatInputRef.current) eventDatInputRef.current.value = '';
+  };
+
+  const handleSaveCastleSiege = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSiegeFeedback(null);
+    setSavingSiege(true);
+    try {
+      const res = await apiFetch(`/api/admin/servers/${encodeURIComponent(srv.id)}/castle-siege`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(siegeDraft),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setSiegeFeedback({ type: 'err', text: data.error || 'Failed to save Castle Siege config.' });
+        return;
+      }
+      if (data.state) onStateChange(data.state as WebServerState);
+      setSiegeFeedback({
+        type: 'ok',
+        text: `Saved Castle Siege Event.dat schedule for ${srv.shortCode}.`,
+      });
+    } catch (err) {
+      setSiegeFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Network error saving Castle Siege.',
+      });
+    } finally {
+      setSavingSiege(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#1E2837] pb-5">
@@ -408,6 +670,42 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                 }
                 className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-sm tabular-nums text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
               />
+            </div>
+
+            <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2">
+              <div className="min-w-0 text-xs" data-testid="probe-connectserver-result">
+                {probeResult ? (
+                  <span
+                    className={`inline-flex items-center gap-1.5 font-mono ${
+                      probeResult.online ? 'text-[#81C995]' : 'text-[#F28B82]'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 rounded-full ${
+                        probeResult.online ? 'bg-[#81C995]' : 'bg-[#F28B82]'
+                      }`}
+                    />
+                    {probeResult.online
+                      ? `TCP Reachable · ${probeResult.host}:${probeResult.port} (${probeResult.latencyMs ?? 1}ms)`
+                      : `TCP Unreachable · ${probeResult.host}:${probeResult.port}${probeResult.error ? ` (${probeResult.error})` : ''}`}
+                  </span>
+                ) : (
+                  <span className="font-mono text-[#A09B8C]">
+                    TCP probe checks real ConnectServer socket availability ({configDraft.connectServerHost}:{configDraft.connectServerPort}).
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                data-testid="probe-connectserver-btn"
+                onClick={handleProbeConnectServer}
+                disabled={probingConnectServer}
+                className="gaming-btn-secondary inline-flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#A8C7FA] hover:text-white disabled:opacity-60"
+              >
+                <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                {probingConnectServer ? 'Probing TCP...' : 'Test ConnectServer TCP'}
+              </button>
             </div>
           </div>
 
@@ -573,6 +871,149 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                   className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-xs text-[#F0E6D2] placeholder:text-[#6B7280]"
                 />
               </div>
+
+              {/* Per-server Full Client .zip Uploader & Hosted Archive Card */}
+              <div className="sm:col-span-2 rounded-sm border border-[#1E2837] bg-[#010A13] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      data-testid="client-zip-source-badge"
+                      className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                        srv.fullClientZip.uploadedFileName
+                          ? 'border border-[#0AC8B9]/40 bg-[#0AC8B9]/15 text-[#0AC8B9]'
+                          : 'border border-[#44474F] bg-[#181B20] text-[#A09B8C]'
+                      }`}
+                    >
+                      {srv.fullClientZip.uploadedFileName
+                        ? 'Hosted Uploaded .zip'
+                        : 'Dynamic Fallback .zip'}
+                    </span>
+                    <span className="font-mono text-[11px] text-[#A09B8C]">
+                      clients/{srv.id}/
+                    </span>
+                  </div>
+
+                  {srv.fullClientZip.uploadedFileName && (
+                    <button
+                      type="button"
+                      data-testid="remove-client-zip-btn"
+                      onClick={handleDeleteUploadedClientZip}
+                      className="inline-flex items-center gap-1 rounded border border-red-900/60 bg-red-950/35 px-2.5 py-1 text-[11px] font-medium text-red-300 hover:bg-red-950/60"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      Remove Uploaded .zip
+                    </button>
+                  )}
+                </div>
+
+                {srv.fullClientZip.uploadedFileName && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-[#E3E2E6]">
+                    <span>File: {srv.fullClientZip.uploadedFileName}</span>
+                    <span>
+                      Size: {formatBytes(srv.fullClientZip.uploadedSizeBytes ?? 0)}
+                    </span>
+                    {srv.fullClientZip.uploadedCrc32 && (
+                      <span className="text-[#0AC8B9]">
+                        CRC32: {srv.fullClientZip.uploadedCrc32}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {zipFeedback && (
+                  <div
+                    role={zipFeedback.type === 'err' ? 'alert' : 'status'}
+                    className={`rounded border px-3 py-2 text-xs ${
+                      zipFeedback.type === 'ok'
+                        ? 'border-[#0AC8B9]/45 bg-[#0AC8B9]/10 text-[#E3E2E6]'
+                        : 'border-red-900/60 bg-red-950/40 text-red-200'
+                    }`}
+                  >
+                    {zipFeedback.text}
+                  </div>
+                )}
+
+                <div
+                  data-testid="upload-client-zip-zone"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setZipDragOver(true);
+                  }}
+                  onDragLeave={() => setZipDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setZipDragOver(false);
+                    const dropped = e.dataTransfer.files?.[0];
+                    if (dropped) handleUploadClientZipFile(dropped);
+                  }}
+                  className={`flex flex-col items-center justify-between gap-2.5 rounded border border-dashed px-4 py-3 text-center transition-colors sm:flex-row sm:text-left ${
+                    zipDragOver
+                      ? 'border-[#0AC8B9] bg-[#0AC8B9]/10'
+                      : 'border-[#2D3646] bg-[#091428]/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <UploadCloud className="h-5 w-5 shrink-0 text-[#0AC8B9]" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-[#F0E6D2]">
+                        Upload {srv.shortCode} Full Client <span className="font-mono text-[#0AC8B9]">client.zip</span>
+                      </div>
+                      <div className="text-[11px] text-[#A09B8C]">
+                        Drop a real compressed .zip archive or choose from disk (streamed directly to disk)
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <input
+                      ref={zipFileInputRef}
+                      data-testid="upload-client-zip-input"
+                      type="file"
+                      accept=".zip,application/zip"
+                      onChange={(e) => handleUploadClientZipFile(e.target.files?.[0])}
+                      className="sr-only"
+                      id="adm-upload-client-zip-input"
+                    />
+                    <label
+                      htmlFor="adm-upload-client-zip-input"
+                      className="gaming-btn-secondary cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#A8C7FA] hover:text-white"
+                    >
+                      <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
+                      Choose .zip
+                    </label>
+                    {zipUploading && (
+                      <button
+                        type="button"
+                        onClick={handleCancelClientZipUpload}
+                        className="inline-flex items-center gap-1 rounded border border-red-900/60 bg-red-950/40 px-2.5 py-1.5 text-xs text-red-200 hover:bg-red-950/70"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {zipUploading && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between font-mono text-[11px] text-[#0AC8B9]">
+                      <span>Uploading archive to clients/{srv.id}/...</span>
+                      <span>
+                        {zipUploadPct}%{' '}
+                        {zipUploadBytes
+                          ? `(${formatBytes(zipUploadBytes.loaded)} / ${formatBytes(zipUploadBytes.total)})`
+                          : ''}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1E2837]">
+                      <div
+                        className="h-full bg-[#0AC8B9] transition-all duration-150"
+                        style={{ width: `${zipUploadPct}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -590,14 +1031,23 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                 >
                   Apply XAMPP Localhost Preset
                 </button>
-                <a
-                  href={apiDownloadHref('/api/export-xampp-package')}
-                  download
+                <button
+                  type="button"
+                  onClick={() => {
+                    const safeName =
+                      state.networkName.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') ||
+                      'MuOnline';
+                    void apiDownloadFile('/api/export-xampp-package', `${safeName}-XAMPP-htdocs.zip`).catch(
+                      (err) => {
+                        setError(err instanceof Error ? err.message : 'Unable to export XAMPP zip.');
+                      }
+                    );
+                  }}
                   className="inline-flex items-center gap-1 text-xs font-medium text-[#0AC8B9] hover:underline"
                 >
                   <Download className="h-3 w-3" aria-hidden="true" />
                   XAMPP htdocs (.zip)
-                </a>
+                </button>
                 <a
                   href={apiDownloadHref(`/api/launcher.ini?serverId=${encodeURIComponent(srv.id)}`)}
                   download="launcher.ini"
@@ -784,6 +1234,345 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Register Server &amp; Generate .zip Client Slot
               </button>
+            </form>
+          </section>
+
+          {/* GameServerCastleSiege Event.dat Configurator */}
+          <section
+            data-testid="adm-castle-siege-section"
+            className="rounded-sm border border-[#1E2837] bg-[#091428] p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Swords className="h-4 w-4 text-[#FDD663]" aria-hidden="true" />
+                <h2 className="font-display text-base font-semibold text-[#F0E6D2]">
+                  Castle Siege · Event.dat ({srv.shortCode})
+                </h2>
+              </div>
+              <div className="flex items-center gap-3">
+                <a
+                  href={apiDownloadHref(`/api/servers/${srv.id}/event.dat`)}
+                  download="Event.dat"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#0AC8B9] hover:underline"
+                >
+                  <Download className="h-3 w-3" aria-hidden="true" />
+                  Event.dat
+                </a>
+                <label className="inline-flex items-center gap-1.5 text-xs text-[#F0E6D2] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={siegeDraft.enabled}
+                    onChange={(e) => updateSiegeField('enabled', e.target.checked)}
+                    className="h-4 w-4 accent-[#C8AA6E]"
+                  />
+                  Enabled
+                </label>
+              </div>
+            </div>
+
+            <div className="rounded-sm border border-[#2F333C] bg-[#010A13] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#A09B8C]">
+                  Computed Launcher Readout
+                </div>
+                <div className="font-mono text-xs font-bold text-[#FDD663]">
+                  S{liveSiegePreview.stateCode}: {liveSiegePreview.stateLabel} · {liveSiegePreview.formattedCountdown}
+                </div>
+              </div>
+              <div className="font-mono text-[11px] text-[#A8C7FA]">
+                {liveSiegePreview.formattedSchedule}
+              </div>
+            </div>
+
+            {siegeFeedback && (
+              <div
+                role={siegeFeedback.type === 'err' ? 'alert' : 'status'}
+                className={`rounded-sm border px-3 py-2 text-xs ${
+                  siegeFeedback.type === 'ok'
+                    ? 'border-[#0AC8B9]/40 bg-[#0AC8B9]/10 text-[#F0E6D2]'
+                    : 'border-red-900/50 bg-red-950/35 text-red-200'
+                }`}
+              >
+                {siegeFeedback.text}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveCastleSiege} className="space-y-3">
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label htmlFor="cs-cycle-year" className="mb-1 block font-mono text-[10px] text-[#C4C6D0]">
+                    CycleStartYear
+                  </label>
+                  <input
+                    id="cs-cycle-year"
+                    type="number"
+                    min={0}
+                    max={2999}
+                    value={siegeDraft.CastleSiegeCycleStartYear}
+                    onChange={(e) =>
+                      updateSiegeField('CastleSiegeCycleStartYear', Number(e.target.value) || 0)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cs-cycle-month" className="mb-1 block font-mono text-[10px] text-[#C4C6D0]">
+                    CycleStartMonth
+                  </label>
+                  <input
+                    id="cs-cycle-month"
+                    type="number"
+                    min={0}
+                    max={12}
+                    value={siegeDraft.CastleSiegeCycleStartMonth}
+                    onChange={(e) =>
+                      updateSiegeField('CastleSiegeCycleStartMonth', Number(e.target.value) || 0)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cs-cycle-day" className="mb-1 block font-mono text-[10px] text-[#C4C6D0]">
+                    CycleStartDay
+                  </label>
+                  <input
+                    id="cs-cycle-day"
+                    type="number"
+                    min={0}
+                    max={31}
+                    value={siegeDraft.CastleSiegeCycleStartDay}
+                    onChange={(e) =>
+                      updateSiegeField('CastleSiegeCycleStartDay', Number(e.target.value) || 0)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+
+                <div className="col-span-3">
+                  <label htmlFor="cs-spec-state" className="mb-1 block font-mono text-[10px] text-[#C4C6D0]">
+                    CastleSiegeSpecificState (0..9)
+                  </label>
+                  <select
+                    id="cs-spec-state"
+                    value={siegeDraft.CastleSiegeSpecificState}
+                    onChange={(e) =>
+                      updateSiegeField('CastleSiegeSpecificState', Number(e.target.value) || 0)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2.5 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  >
+                    {Object.entries(CASTLE_SIEGE_STATE_LABELS).map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {code} — {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="cs-state-year" className="mb-1 block font-mono text-[10px] text-[#C4C6D0]">
+                    StateStartYear
+                  </label>
+                  <input
+                    id="cs-state-year"
+                    type="number"
+                    min={0}
+                    max={2999}
+                    value={siegeDraft.CastleSiegeStateStartYear}
+                    onChange={(e) =>
+                      updateSiegeField('CastleSiegeStateStartYear', Number(e.target.value) || 0)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cs-state-month" className="mb-1 block font-mono text-[10px] text-[#C4C6D0]">
+                    StateStartMonth
+                  </label>
+                  <input
+                    id="cs-state-month"
+                    type="number"
+                    min={0}
+                    max={12}
+                    value={siegeDraft.CastleSiegeStateStartMonth}
+                    onChange={(e) =>
+                      updateSiegeField('CastleSiegeStateStartMonth', Number(e.target.value) || 0)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cs-state-day" className="mb-1 block font-mono text-[10px] text-[#C4C6D0]">
+                    StateStartDay
+                  </label>
+                  <input
+                    id="cs-state-day"
+                    type="number"
+                    min={0}
+                    max={31}
+                    value={siegeDraft.CastleSiegeStateStartDay}
+                    onChange={(e) =>
+                      updateSiegeField('CastleSiegeStateStartDay', Number(e.target.value) || 0)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="cs-state-hour" className="mb-1 block font-mono text-[10px] text-[#C4C6D0]">
+                    StateStartHour
+                  </label>
+                  <input
+                    id="cs-state-hour"
+                    type="number"
+                    min={0}
+                    max={23}
+                    value={siegeDraft.CastleSiegeStateStartHour}
+                    onChange={(e) =>
+                      updateSiegeField('CastleSiegeStateStartHour', Number(e.target.value) || 0)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cs-state-min" className="mb-1 block font-mono text-[10px] text-[#C4C6D0]">
+                    StateStartMinute
+                  </label>
+                  <input
+                    id="cs-state-min"
+                    type="number"
+                    min={0}
+                    max={59}
+                    value={siegeDraft.CastleSiegeStateStartMinute}
+                    onChange={(e) =>
+                      updateSiegeField('CastleSiegeStateStartMinute', Number(e.target.value) || 0)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cs-duration" className="mb-1 block font-mono text-[10px] text-[#C4C6D0]">
+                    Battle Mins
+                  </label>
+                  <input
+                    id="cs-duration"
+                    type="number"
+                    min={15}
+                    max={360}
+                    value={siegeDraft.siegeDurationMinutes}
+                    onChange={(e) =>
+                      updateSiegeField('siegeDurationMinutes', Number(e.target.value) || 120)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 border-t border-[#1E2837] pt-2.5">
+                <div>
+                  <label htmlFor="cs-default-day" className="mb-1 block font-mono text-[10px] text-[#A09B8C]">
+                    Auto Weekly Day
+                  </label>
+                  <select
+                    id="cs-default-day"
+                    value={siegeDraft.defaultDayOfWeek}
+                    onChange={(e) =>
+                      updateSiegeField('defaultDayOfWeek', Number(e.target.value) || 0)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  >
+                    {CASTLE_SIEGE_DAY_NAMES.map((dn, idx) => (
+                      <option key={dn} value={idx}>
+                        {dn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="cs-default-hour" className="mb-1 block font-mono text-[10px] text-[#A09B8C]">
+                    Auto Hour
+                  </label>
+                  <input
+                    id="cs-default-hour"
+                    type="number"
+                    min={0}
+                    max={23}
+                    value={siegeDraft.defaultStartHour}
+                    onChange={(e) =>
+                      updateSiegeField('defaultStartHour', Number(e.target.value) || 0)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cs-default-min" className="mb-1 block font-mono text-[10px] text-[#A09B8C]">
+                    Auto Minute
+                  </label>
+                  <input
+                    id="cs-default-min"
+                    type="number"
+                    min={0}
+                    max={59}
+                    value={siegeDraft.defaultStartMinute}
+                    onChange={(e) =>
+                      updateSiegeField('defaultStartMinute', Number(e.target.value) || 0)
+                    }
+                    className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2 py-1.5 font-mono text-xs text-[#F0E6D2]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="cs-raw-event-dat" className="font-mono text-[10px] text-[#C4C6D0]">
+                    GameServerCS Event.dat Config Lines
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={eventDatInputRef}
+                      type="file"
+                      accept=".dat,.txt,.ini"
+                      onChange={(e) => handleImportEventDatFile(e.target.files?.[0])}
+                      className="sr-only"
+                      id="adm-import-event-dat"
+                    />
+                    <label
+                      htmlFor="adm-import-event-dat"
+                      className="cursor-pointer inline-flex items-center gap-1 text-[11px] text-[#0AC8B9] hover:underline"
+                    >
+                      <FileText className="h-3 w-3" aria-hidden="true" />
+                      Import Event.dat
+                    </label>
+                  </div>
+                </div>
+                <textarea
+                  id="cs-raw-event-dat"
+                  data-testid="castle-siege-raw-input"
+                  rows={5}
+                  value={rawEventDat}
+                  onChange={(e) => setRawEventDat(e.target.value)}
+                  className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-2.5 py-2 font-mono text-[11px] leading-relaxed text-[#E3E2E6] focus:border-[#C8AA6E] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  data-testid="save-castle-siege-btn"
+                  disabled={savingSiege}
+                  className="gaming-btn-gold inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#062E6F] disabled:opacity-60"
+                >
+                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                  {savingSiege ? 'Saving...' : 'Save Castle Siege'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="apply-event-dat-btn"
+                  onClick={handleApplyRawEventDat}
+                  className="gaming-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#A8C7FA]"
+                >
+                  Apply Event.dat Lines
+                </button>
+              </div>
             </form>
           </section>
 

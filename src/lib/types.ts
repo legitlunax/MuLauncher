@@ -1,6 +1,7 @@
 import type { MuClassId } from './muClasses';
 import type { RootConfigIni } from './rootConfigIni';
 import type { ClientConfigFormat, SettingsIniConfig } from './settingsIni';
+import type { CastleSiegeConfig } from './castleSiege';
 
 export type ResolutionPreset =
   | '640x480'
@@ -99,6 +100,11 @@ export interface FullClientZipPackage {
   displayExtractedSize: string;
   includesConfigIni: boolean;
   includesMainExe: boolean;
+  uploadedFileName?: string;
+  uploadedSizeBytes?: number;
+  uploadedCrc32?: string;
+  uploadedSha256?: string;
+  uploadedAt?: string;
 }
 
 export interface PatchEntry {
@@ -170,6 +176,7 @@ export interface ServerProfile {
   rootConfigIni: RootConfigIni;
   clientConfigFormat?: ClientConfigFormat;
   settingsIni?: SettingsIniConfig;
+  castleSiege?: CastleSiegeConfig;
   discord: DiscordConfig;
   chatMessages: ChatMessage[];
 }
@@ -259,3 +266,25 @@ export interface ClientInstallRecord {
   archiveFileName?: string;
   extractedFilesCount?: number;
 }
+
+export interface ConnectServerProbeResult {
+  host: string;
+  port: number;
+  online: boolean;
+  latencyMs: number | null;
+  error?: string;
+  checkedAt: string;
+}
+
+export interface ServerLiveStatus {
+  serverId: string;
+  serverName: string;
+  shortCode: string;
+  maintenanceMode: boolean;
+  online: boolean;
+  playersOnline: number;
+  maxPlayers: number;
+  connectServer: ConnectServerProbeResult;
+  realms: ServerRealm[];
+}
+

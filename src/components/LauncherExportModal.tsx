@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Download, FileCode2, Server, Terminal, X } from 'lucide-react';
-import { apiDownloadHref, getBrowserAppBaseUrl } from '../lib/apiBase';
+import { apiDownloadFile, getBrowserAppBaseUrl } from '../lib/apiBase';
 import { downloadLauncherKitZip, downloadTextBlob } from '../lib/clientZipExport';
 import {
   generateAppManifest,
@@ -54,6 +54,8 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
   const [selectedFile, setSelectedFile] = useState<KitFileId>('Data/launcher/launcher.ini');
   const [copied, setCopied] = useState(false);
   const [downloadingKit, setDownloadingKit] = useState(false);
+  const [downloadingXampp, setDownloadingXampp] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -103,10 +105,24 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
 
   const handleDownloadKit = async () => {
     setDownloadingKit(true);
+    setDownloadError('');
     try {
       await downloadLauncherKitZip(state, origin, activeSrv.id);
     } finally {
       setDownloadingKit(false);
+    }
+  };
+
+  const handleDownloadXampp = async () => {
+    setDownloadingXampp(true);
+    setDownloadError('');
+    try {
+      const safeName = state.networkName.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'MuOnline';
+      await apiDownloadFile('/api/export-xampp-package', `${safeName}-XAMPP-htdocs.zip`);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'Unable to download XAMPP package.');
+    } finally {
+      setDownloadingXampp(false);
     }
   };
 
@@ -190,7 +206,12 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
 
         <div className="glow-divider-t flex shrink-0 flex-wrap items-center justify-between gap-4 bg-[#181B20] px-6 py-4">
           <div className="text-xs text-[#C4C6D0]">
-            Active preview: <span className="font-mono text-[#E3E2E6]">{activeSrv.config.serverName}</span> ({activeSrv.shortCode})
+            <span>
+              Active preview: <span className="font-mono text-[#E3E2E6]">{activeSrv.config.serverName}</span> ({activeSrv.shortCode})
+            </span>
+            {downloadError && (
+              <span className="ml-3 text-red-300">{downloadError}</span>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <a
@@ -214,14 +235,15 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
               <Download className="h-3.5 w-3.5 text-[#A8C7FA]" aria-hidden="true" />
               launcher.ini
             </button>
-            <a
-              href={apiDownloadHref('/api/export-xampp-package')}
-              download
-              className="gaming-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-[#A8C7FA]"
+            <button
+              type="button"
+              onClick={handleDownloadXampp}
+              disabled={downloadingXampp}
+              className="gaming-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-[#A8C7FA] disabled:opacity-60"
             >
               <Server className="h-3.5 w-3.5" aria-hidden="true" />
-              Download XAMPP htdocs (.zip)
-            </a>
+              {downloadingXampp ? 'Packing XAMPP...' : 'Download XAMPP htdocs (.zip)'}
+            </button>
             <button
               type="button"
               onClick={handleDownloadKit}

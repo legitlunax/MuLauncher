@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import siegeBannerImg from '../../assets/images/mu_siege_banner_1794593915627.jpg';
 import { resolveServerHeroImage } from '../../lib/bundledAssets';
+import type { CastleSiegeScheduleSummary } from '../../lib/castleSiege';
 import { getMuClassAvatar } from '../../lib/muClassAvatars';
 import { getMuClassById, type MuClassId } from '../../lib/muClasses';
 import { GRAPHICS_PRESET_LABELS, type RootConfigIni } from '../../lib/rootConfigIni';
@@ -24,14 +25,14 @@ interface ServerLibraryRailProps {
   accountId: string;
   characterClassId?: MuClassId;
   rootConfig: RootConfigIni;
-  castleSiegeTimer: string;
+  castleSiegeSchedule: CastleSiegeScheduleSummary;
   latestChatMessage?: ChatMessage;
   heroFailed: boolean;
   compactRail?: boolean;
   onHeroError: () => void;
   onEditProfile: () => void;
   onReadMore: () => void;
-  onOpenEvents: () => void;
+  onSelectHome: () => void;
   onOpenChat: () => void;
   onExpandRail?: () => void;
   websiteUrl: string;
@@ -43,14 +44,14 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
   accountId,
   characterClassId,
   rootConfig,
-  castleSiegeTimer,
+  castleSiegeSchedule,
   latestChatMessage,
   heroFailed,
   compactRail = false,
   onHeroError,
   onEditProfile,
   onReadMore,
-  onOpenEvents,
+  onSelectHome,
   onOpenChat,
   onExpandRail,
   websiteUrl,
@@ -110,9 +111,9 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
 
           <button
             type="button"
-            onClick={onOpenEvents}
-            title={`Castle Siege · Next: ${castleSiegeTimer}`}
-            aria-label="Open Castle Siege & Events"
+            onClick={onSelectHome}
+            title={`Castle Siege (${castleSiegeSchedule.stateLabel}) · ${castleSiegeSchedule.formattedCountdown} · ${castleSiegeSchedule.formattedSchedule}`}
+            aria-label="Castle Siege Schedule"
             className="gaming-btn-secondary inline-flex h-9 w-9 items-center justify-center text-[#FDD663] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
           >
             <Swords className="h-4 w-4" aria-hidden="true" />
@@ -274,7 +275,8 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
         <div className="mt-auto grid grid-cols-1 gap-2 pt-0.5">
           <button
             type="button"
-            onClick={onOpenEvents}
+            onClick={onSelectHome}
+            data-testid="rail-castle-siege-card"
             className="glow-border-sm group relative flex items-center justify-between gap-2 overflow-hidden rounded-lg bg-[#1D2026] px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
           >
             <img
@@ -290,11 +292,18 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
             <div className="relative z-10 min-w-0">
               <div className="inline-flex items-center gap-1 font-display text-[10px] font-bold uppercase text-[#E3E2E6]">
                 <Swords className="h-3 w-3 shrink-0 text-[#FDD663]" aria-hidden="true" />
-                Castle Siege
+                <span>Castle Siege · S{castleSiegeSchedule.stateCode}</span>
               </div>
-              <div className="truncate font-mono text-[9.5px] tabular-nums text-[#FDD663]">
-                Next: {castleSiegeTimer}
+              <div className="truncate font-mono text-[9.5px] font-semibold tabular-nums text-[#FDD663]">
+                {castleSiegeSchedule.enabled
+                  ? `${castleSiegeSchedule.stateLabel} · ${castleSiegeSchedule.formattedCountdown}`
+                  : 'Disabled'}
               </div>
+              {castleSiegeSchedule.enabled && (
+                <div className="truncate font-mono text-[8.5px] text-[#C4C6D0]">
+                  {castleSiegeSchedule.formattedSchedule}
+                </div>
+              )}
             </div>
             <ChevronRight className="relative z-10 h-3.5 w-3.5 shrink-0 text-[#C4C6D0]" aria-hidden="true" />
           </button>

@@ -60,7 +60,7 @@ export async function downloadLauncherKitZip(
     zip.file(filePath, fileContent);
   }
 
-  // Embed compiled Windows .ico icon at kit root + Data/launcher/assets/app.ico
+  // Embed compiled Windows .ico icon + Lexend TTF fonts at kit Data/launcher/assets/
   try {
     const { LAUNCHER_ICON_ASSET_URL } = await import('./launcherBranding');
     const icoResp = await fetch(LAUNCHER_ICON_ASSET_URL);
@@ -68,6 +68,17 @@ export async function downloadLauncherKitZip(
       const icoBuf = await icoResp.arrayBuffer();
       zip.file('app.ico', icoBuf);
       zip.file(`${assetsDir}/assets/app.ico`, icoBuf);
+    }
+    const { LEXEND_REGULAR_ASSET_URL, LEXEND_BOLD_ASSET_URL } = await import('./lexendFontAsset');
+    const [regResp, boldResp] = await Promise.all([
+      fetch(LEXEND_REGULAR_ASSET_URL),
+      fetch(LEXEND_BOLD_ASSET_URL),
+    ]);
+    if (regResp.ok) {
+      zip.file(`${assetsDir}/assets/Lexend-Regular.ttf`, await regResp.arrayBuffer());
+    }
+    if (boldResp.ok) {
+      zip.file(`${assetsDir}/assets/Lexend-Bold.ttf`, await boldResp.arrayBuffer());
     }
   } catch {
     // Non-browser environment skips fetch

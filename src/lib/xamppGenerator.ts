@@ -20,7 +20,7 @@ DirectoryIndex index.php index.html
 <IfModule mod_headers.c>
   Header set Access-Control-Allow-Origin "*"
   Header set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
-  Header set Access-Control-Allow-Headers "Content-Type, Authorization"
+  Header set Access-Control-Allow-Headers "Content-Type, Authorization, X-Admin-Key, X-Telemetry-Key"
 </IfModule>
 
 # Proper MIME types for MuOnline client binaries & configs
@@ -39,6 +39,8 @@ DirectoryIndex index.php index.html
   RewriteRule ^(.*)$ api.php [QSA,L]
 
   # Map REST api/* routes seamlessly to api.php (relative to current folder)
+  RewriteRule ^api/auth/admin-status$ api.php?route=auth_status [QSA,L]
+  RewriteRule ^api/auth/login$ api.php?route=auth_login [QSA,L]
   RewriteRule ^api/state$ api.php?route=state [QSA,L]
   RewriteRule ^api/launcher-config$ api.php?route=launcher_config [QSA,L]
   RewriteRule ^api/launcher-update$ api.php?route=launcher_update [QSA,L]
@@ -50,14 +52,18 @@ DirectoryIndex index.php index.html
   RewriteRule ^api/settings\\.ini$ api.php?route=settings_ini [QSA,L]
   RewriteRule ^api/manifest$ api.php?route=manifest [QSA,L]
   RewriteRule ^api/patchlist\\.txt$ api.php?route=patchlist [QSA,L]
+  RewriteRule ^api/status$ api.php?route=server_status [QSA,L]
   RewriteRule ^api/launch-handshake$ api.php?route=handshake [QSA,L]
   RewriteRule ^api/export-launcher-kit$ api.php?route=export_launcher_kit [QSA,L]
   RewriteRule ^api/export-xampp-package$ api.php?route=export_xampp_package [QSA,L]
 
+  RewriteRule ^api/servers/([^/]+)/status$ api.php?route=server_status&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/telemetry$ api.php?route=admin_telemetry&serverId=$1 [QSA,L]
   RewriteRule ^api/servers/([^/]+)/manifest$ api.php?route=manifest&serverId=$1 [QSA,L]
   RewriteRule ^api/servers/([^/]+)/patchlist\\.txt$ api.php?route=patchlist&serverId=$1 [QSA,L]
   RewriteRule ^api/servers/([^/]+)/config\\.ini$ api.php?route=config_ini&serverId=$1 [QSA,L]
   RewriteRule ^api/servers/([^/]+)/settings\\.ini$ api.php?route=settings_ini&serverId=$1 [QSA,L]
+  RewriteRule ^api/servers/([^/]+)/event\\.dat$ api.php?route=event_dat&serverId=$1 [QSA,L]
   RewriteRule ^api/servers/([^/]+)/client-package\\.zip$ api.php?route=client_zip&serverId=$1 [QSA,L]
   RewriteRule ^api/servers/([^/]+)/launch-handshake$ api.php?route=handshake&serverId=$1 [QSA,L]
   RewriteRule ^api/servers/([^/]+)/chat$ api.php?route=chat&serverId=$1 [QSA,L]
@@ -72,7 +78,11 @@ DirectoryIndex index.php index.html
   RewriteRule ^api/admin/launcher-update$ api.php?route=admin_launcher_update [QSA,L]
   RewriteRule ^api/admin/servers/([^/]+)$ api.php?route=admin_delete_server&serverId=$1 [QSA,L]
   RewriteRule ^api/admin/servers/([^/]+)/config$ api.php?route=admin_config&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/probe$ api.php?route=admin_probe&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/telemetry$ api.php?route=admin_telemetry&serverId=$1 [QSA,L]
   RewriteRule ^api/admin/servers/([^/]+)/full-client-zip$ api.php?route=admin_full_client_zip&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/client-package-upload$ api.php?route=admin_upload_client_zip&serverId=$1 [QSA,L]
+  RewriteRule ^api/admin/servers/([^/]+)/castle-siege$ api.php?route=admin_castle_siege&serverId=$1 [QSA,L]
   RewriteRule ^api/admin/servers/([^/]+)/main-exe$ api.php?route=admin_main_exe&serverId=$1 [QSA,L]
   RewriteRule ^api/admin/servers/([^/]+)/patches$ api.php?route=admin_patches&serverId=$1 [QSA,L]
   RewriteRule ^api/admin/servers/([^/]+)/patches/([^/]+)$ api.php?route=admin_patch_item&serverId=$1&itemId=$2 [QSA,L]
@@ -122,16 +132,61 @@ define('LAUNCHER_UPDATES_DIR', __DIR__ . '/updates/launcher');
 define('CLIENTS_DIR', __DIR__ . '/clients');
 define('LAUNCHER_ASSETS_DIR', __DIR__ . '/launcher-assets');
 define('MAX_CHAT_MESSAGES', 30);
+define('WEBSERVER_PASSWORD', getenv('WEBSERVER_PASSWORD') ?: (getenv('ADMIN_API_KEY') ?: 'LegitServer2026-'));
+define('TELEMETRY_API_KEY', getenv('TELEMETRY_API_KEY') ?: '');
 define('DEFAULT_STATE_B64', '${seedB64}');
 define('LAUNCHER_KIT_B64', '${kitB64}');
 
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Admin-Key, X-Telemetry-Key');
+header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: SAMEORIGIN');
+header('Referrer-Policy: same-origin');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
     exit;
+}
+
+function extract_request_token(string $extraHeader = ''): string {
+    if ($extraHeader !== '' && !empty($_SERVER[$extraHeader])) {
+        return trim((string)$_SERVER[$extraHeader]);
+    }
+    if (!empty($_SERVER['HTTP_X_ADMIN_KEY'])) {
+        return trim((string)$_SERVER['HTTP_X_ADMIN_KEY']);
+    }
+    $auth = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+    if (stripos($auth, 'Bearer ') === 0) {
+        return trim(substr($auth, 7));
+    }
+    return '';
+}
+
+function has_valid_admin_auth(): bool {
+    $token = extract_request_token();
+    if ($token === '') return false;
+    return hash_equals((string)WEBSERVER_PASSWORD, $token);
+}
+
+function require_admin_auth(): void {
+    if (!has_valid_admin_auth()) {
+        json_out([
+            'error' => 'WebServer password required. Unlock the WebServer dashboard to continue.',
+            'requiresAdminKey' => true,
+        ], 401);
+    }
+}
+
+function require_telemetry_auth(): void {
+    $token = extract_request_token('HTTP_X_TELEMETRY_KEY');
+    if (TELEMETRY_API_KEY !== '' && $token !== '' && hash_equals((string)TELEMETRY_API_KEY, $token)) {
+        return;
+    }
+    if ($token !== '' && hash_equals((string)WEBSERVER_PASSWORD, $token)) {
+        return;
+    }
+    json_out(['error' => 'Invalid or missing TELEMETRY_API_KEY / WebServer password.'], 401);
 }
 
 function json_out($payload, int $status = 200): void {
@@ -181,6 +236,45 @@ function base_url(): string {
 
 function compute_crc32_hex(string $filePath): string {
     return strtoupper(hash_file('crc32b', $filePath));
+}
+
+function probe_tcp_port(string $host, int $port, float $timeoutSec = 1.5): array {
+    $cleanHost = trim($host);
+    $cleanPort = $port > 0 ? $port : 44405;
+    $checkedAt = gmdate('c');
+    if ($cleanHost === '' || $cleanPort < 1 || $cleanPort > 65535) {
+        return [
+            'host' => $cleanHost,
+            'port' => $cleanPort,
+            'online' => false,
+            'latencyMs' => null,
+            'error' => 'Invalid host or port',
+            'checkedAt' => $checkedAt,
+        ];
+    }
+    $started = microtime(true);
+    $errno = 0;
+    $errstr = '';
+    $sock = @fsockopen($cleanHost, $cleanPort, $errno, $errstr, $timeoutSec);
+    $elapsedMs = (int)max(1, round((microtime(true) - $started) * 1000));
+    if ($sock) {
+        @fclose($sock);
+        return [
+            'host' => $cleanHost,
+            'port' => $cleanPort,
+            'online' => true,
+            'latencyMs' => $elapsedMs,
+            'checkedAt' => gmdate('c'),
+        ];
+    }
+    return [
+        'host' => $cleanHost,
+        'port' => $cleanPort,
+        'online' => false,
+        'latencyMs' => null,
+        'error' => $errstr !== '' ? $errstr : 'Unreachable',
+        'checkedAt' => gmdate('c'),
+    ];
 }
 
 function post_discord_webhook(string $webhookUrl, array $payload): array {
@@ -569,6 +663,7 @@ function build_launcher_ini_text(array $state, array $srv, string $base): string
         $out .= "ManifestUrl={$base}/api/servers/{$item['id']}/manifest\\r\\n";
         $out .= "HandshakeUrl={$base}/api/servers/{$item['id']}/launch-handshake\\r\\n";
         $out .= "ChatUrl={$base}/api/servers/{$item['id']}/chat\\r\\n";
+        $out .= "EventDatUrl={$base}/api/servers/{$item['id']}/event.dat\\r\\n";
         $out .= "UpdateBaseUrl=" . (!empty($c['updateBaseUrl']) ? $c['updateBaseUrl'] : "{$base}/api/servers/{$item['id']}/updates") . "\\r\\n";
         $out .= "Executable=" . ($item['mainExe']['executableName'] ?? 'main.exe') . "\\r\\n";
         $out .= "ConnectServerHost=" . ($c['connectServerHost'] ?? '') . "\\r\\n";
@@ -581,6 +676,21 @@ function build_launcher_ini_text(array $state, array $srv, string $base): string
         $out .= "StoreUrl={$sStore}\\r\\n";
         $out .= "RankingsUrl={$sRank}\\r\\n";
         $out .= "DiscordInvite={$sDisc}\\r\\n";
+        $cs = $item['castleSiege'] ?? [];
+        $out .= "CastleSiegeEnabled=" . ((isset($cs['enabled']) && !$cs['enabled']) ? '0' : '1') . "\\r\\n";
+        $out .= "CastleSiegeDurationMin=" . (int)($cs['siegeDurationMinutes'] ?? 120) . "\\r\\n";
+        $out .= "CastleSiegeDefaultDay=" . (int)($cs['defaultDayOfWeek'] ?? 0) . "\\r\\n";
+        $out .= "CastleSiegeDefaultHour=" . (int)($cs['defaultStartHour'] ?? 20) . "\\r\\n";
+        $out .= "CastleSiegeDefaultMin=" . (int)($cs['defaultStartMinute'] ?? 0) . "\\r\\n";
+        $out .= "CastleSiegeCycleStartYear=" . (int)($cs['CastleSiegeCycleStartYear'] ?? 0) . "\\r\\n";
+        $out .= "CastleSiegeCycleStartMonth=" . (int)($cs['CastleSiegeCycleStartMonth'] ?? 0) . "\\r\\n";
+        $out .= "CastleSiegeCycleStartDay=" . (int)($cs['CastleSiegeCycleStartDay'] ?? 0) . "\\r\\n";
+        $out .= "CastleSiegeSpecificState=" . (int)($cs['CastleSiegeSpecificState'] ?? 0) . "\\r\\n";
+        $out .= "CastleSiegeStateStartYear=" . (int)($cs['CastleSiegeStateStartYear'] ?? 0) . "\\r\\n";
+        $out .= "CastleSiegeStateStartMonth=" . (int)($cs['CastleSiegeStateStartMonth'] ?? 0) . "\\r\\n";
+        $out .= "CastleSiegeStateStartDay=" . (int)($cs['CastleSiegeStateStartDay'] ?? 0) . "\\r\\n";
+        $out .= "CastleSiegeStateStartHour=" . (int)($cs['CastleSiegeStateStartHour'] ?? 0) . "\\r\\n";
+        $out .= "CastleSiegeStateStartMinute=" . (int)($cs['CastleSiegeStateStartMinute'] ?? 0) . "\\r\\n";
     }
     return $out;
 }
@@ -588,16 +698,46 @@ function build_launcher_ini_text(array $state, array $srv, string $base): string
 $route = $_GET['route'] ?? '';
 $serverId = $_GET['serverId'] ?? ($_POST['serverId'] ?? null);
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$bodyRaw = file_get_contents('php://input');
+$bodyRaw = ($route === 'admin_upload_client_zip') ? '' : (string)file_get_contents('php://input');
 $body = json_decode($bodyRaw ?: '{}', true) ?: [];
 
 $state = load_state();
 $srv = find_server($state, $serverId);
 
+if (strpos($route, 'admin_') === 0 && $route !== 'admin_telemetry') {
+    require_admin_auth();
+}
+
 switch ($route) {
+    case 'auth_status':
+        json_out([
+            'requiresAdminKey' => true,
+            'authorized' => has_valid_admin_auth(),
+            'requiresTelemetryKey' => true,
+        ]);
+        break;
+
+    case 'auth_login':
+        $candidate = trim((string)($body['password'] ?? ($body['key'] ?? '')));
+        if ($candidate === '' || !hash_equals((string)WEBSERVER_PASSWORD, $candidate)) {
+            json_out([
+                'ok' => false,
+                'authorized' => false,
+                'requiresAdminKey' => true,
+                'error' => 'Invalid WebServer password.',
+            ], 401);
+        }
+        json_out([
+            'ok' => true,
+            'authorized' => true,
+            'requiresAdminKey' => true,
+        ]);
+        break;
+
     case 'state':
+        require_admin_auth();
         sync_server_updates_dir($state, null, false);
-        // Strip private webhookUrl from public state response
+        // Strip private webhookUrl from state response
         $safe = $state;
         foreach ($safe['servers'] as &$s) {
             if (!empty($s['discord']['webhookUrl'])) {
@@ -694,7 +834,9 @@ switch ($route) {
         }
         $assetContentType = ends_with_ci($fileName, '.ico')
             ? 'image/x-icon'
-            : (ends_with_ci($fileName, '.png') ? 'image/png' : 'image/jpeg');
+            : (ends_with_ci($fileName, '.png')
+                ? 'image/png'
+                : (ends_with_ci($fileName, '.ttf') ? 'font/ttf' : 'image/jpeg'));
         header('Content-Type: ' . $assetContentType);
         header('Content-Length: ' . filesize($disk));
         header('X-Mu-CRC32: ' . compute_crc32_hex($disk));
@@ -781,11 +923,31 @@ switch ($route) {
     case 'client_zip':
         if (!$srv) json_out(['error' => 'Server not found.'], 404);
         $pkgName = $srv['fullClientZip']['packageName'] ?: ($srv['id'] . '-FullClient.zip');
-        $preBuilt = CLIENTS_DIR . '/' . basename($pkgName);
-        if (is_file($preBuilt)) {
+        $srvClientsDir = CLIENTS_DIR . '/' . basename((string)$srv['id']);
+        $preBuilt = '';
+        $prefUpload = basename((string)($srv['fullClientZip']['uploadedFileName'] ?? $pkgName));
+        if ($prefUpload !== '' && is_file($srvClientsDir . '/' . $prefUpload)) {
+            $preBuilt = $srvClientsDir . '/' . $prefUpload;
+        } elseif (is_dir($srvClientsDir)) {
+            foreach (scandir($srvClientsDir) ?: [] as $zf) {
+                if ($zf !== '.' && $zf !== '..' && ends_with_ci($zf, '.zip') && is_file($srvClientsDir . '/' . $zf)) {
+                    $preBuilt = $srvClientsDir . '/' . $zf;
+                    break;
+                }
+            }
+        }
+        if ($preBuilt === '' && is_file(CLIENTS_DIR . '/' . basename($pkgName))) {
+            $preBuilt = CLIENTS_DIR . '/' . basename($pkgName);
+        }
+        if ($preBuilt !== '' && is_file($preBuilt)) {
             header('Content-Type: application/zip');
             header('Content-Length: ' . filesize($preBuilt));
             header('Content-Disposition: attachment; filename="' . basename($pkgName) . '"');
+            header('X-Mu-Server-Id: ' . $srv['id']);
+            header('X-Mu-Client-Source: uploaded');
+            if (!empty($srv['fullClientZip']['uploadedCrc32'])) {
+                header('X-Mu-CRC32: ' . $srv['fullClientZip']['uploadedCrc32']);
+            }
             readfile($preBuilt);
             exit;
         }
@@ -811,6 +973,8 @@ switch ($route) {
         header('Content-Type: application/zip');
         header('Content-Length: ' . filesize($tmp));
         header('Content-Disposition: attachment; filename="' . basename($pkgName) . '"');
+        header('X-Mu-Server-Id: ' . $srv['id']);
+        header('X-Mu-Client-Source: generated');
         readfile($tmp);
         @unlink($tmp);
         exit;
@@ -829,6 +993,25 @@ switch ($route) {
         echo serialize_settings_ini($srv['settingsIni'] ?? []);
         exit;
 
+    case 'event_dat':
+        if (!$srv) { http_response_code(404); exit('Server not found'); }
+        $cs = $srv['castleSiege'] ?? [];
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Content-Disposition: attachment; filename="Event.dat"');
+        $lines = [
+            'CastleSiegeCycleStartYear =' . (int)($cs['CastleSiegeCycleStartYear'] ?? 0),
+            'CastleSiegeCycleStartMonth =' . (int)($cs['CastleSiegeCycleStartMonth'] ?? 0),
+            'CastleSiegeCycleStartDay =' . (int)($cs['CastleSiegeCycleStartDay'] ?? 0),
+            'CastleSiegeSpecificState =' . (int)($cs['CastleSiegeSpecificState'] ?? 0),
+            'CastleSiegeStateStartYear =' . (int)($cs['CastleSiegeStateStartYear'] ?? 0),
+            'CastleSiegeStateStartMonth =' . (int)($cs['CastleSiegeStateStartMonth'] ?? 0),
+            'CastleSiegeStateStartDay =' . (int)($cs['CastleSiegeStateStartDay'] ?? 0),
+            'CastleSiegeStateStartHour =' . (int)($cs['CastleSiegeStateStartHour'] ?? 0),
+            'CastleSiegeStateStartMinute =' . (int)($cs['CastleSiegeStateStartMinute'] ?? 0),
+        ];
+        echo implode("\\r\\n", $lines) . "\\r\\n";
+        exit;
+
     case 'launcher_ini':
         if (!$srv) { http_response_code(404); exit('Server not found'); }
         header('Content-Type: text/plain; charset=utf-8');
@@ -837,6 +1020,7 @@ switch ($route) {
         exit;
 
     case 'export_launcher_kit':
+        require_admin_auth();
         $entries = json_decode(base64_decode(LAUNCHER_KIT_B64) ?: '{}', true);
         if (!is_array($entries) || empty($entries)) {
             json_out(['error' => 'Launcher kit template missing.'], 500);
@@ -851,6 +1035,7 @@ switch ($route) {
         break;
 
     case 'export_xampp_package':
+        require_admin_auth();
         $entries = [];
         foreach (['index.php', '.htaccess', 'api.php', 'admin.php', 'XAMPP-SETUP.md', 'index.html'] as $rootFile) {
             $fp = __DIR__ . '/' . $rootFile;
@@ -1139,6 +1324,9 @@ switch ($route) {
 
     case 'admin_discord':
         if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        if (isset($body['webhookUrl']) && trim((string)$body['webhookUrl']) === '***CONFIGURED***') {
+            unset($body['webhookUrl']);
+        }
         foreach ($state['servers'] as &$item) {
             if ($item['id'] === $srv['id']) {
                 $item['discord'] = array_merge($item['discord'] ?? [], $body);
@@ -1297,6 +1485,100 @@ switch ($route) {
         json_out(['launcherUpdate' => $lu, 'state' => $state]);
         break;
 
+    case 'admin_upload_client_zip':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $srvClientsDir = CLIENTS_DIR . '/' . basename((string)$srv['id']);
+        if (!is_dir($srvClientsDir)) @mkdir($srvClientsDir, 0775, true);
+        if ($method === 'DELETE' || (($_GET['action'] ?? '') === 'delete')) {
+            foreach (scandir($srvClientsDir) ?: [] as $zf) {
+                if ($zf !== '.' && $zf !== '..' && ends_with_ci($zf, '.zip') && is_file($srvClientsDir . '/' . $zf)) {
+                    @unlink($srvClientsDir . '/' . $zf);
+                }
+            }
+            foreach ($state['servers'] as &$item) {
+                if ($item['id'] === $srv['id']) {
+                    unset(
+                        $item['fullClientZip']['uploadedFileName'],
+                        $item['fullClientZip']['uploadedSizeBytes'],
+                        $item['fullClientZip']['uploadedCrc32'],
+                        $item['fullClientZip']['uploadedSha256'],
+                        $item['fullClientZip']['uploadedAt']
+                    );
+                    break;
+                }
+            }
+            unset($item);
+            save_state($state);
+            json_out(['ok' => true, 'state' => $state]);
+        }
+        $rawName = (string)($_GET['filename'] ?? ($_SERVER['HTTP_X_FILE_NAME'] ?? ($srv['fullClientZip']['packageName'] ?? ($srv['id'] . '-FullClient.zip'))));
+        if (!empty($_FILES['client_zip']['name'])) {
+            $rawName = (string)$_FILES['client_zip']['name'];
+        }
+        $baseName = basename(str_replace('\\\\', '/', $rawName));
+        $safeName = trim((string)preg_replace('/[^a-zA-Z0-9._-]+/', '-', $baseName), '-');
+        if ($safeName === '') $safeName = $srv['id'] . '-FullClient.zip';
+        if (!ends_with_ci($safeName, '.zip')) $safeName .= '.zip';
+        $tmpPart = $srvClientsDir . '/.upload-' . bin2hex(random_bytes(6)) . '.part';
+        if (!empty($_FILES['client_zip']['tmp_name']) && is_uploaded_file($_FILES['client_zip']['tmp_name'])) {
+            move_uploaded_file($_FILES['client_zip']['tmp_name'], $tmpPart);
+        } else {
+            $inFp = fopen('php://input', 'rb');
+            $outFp = fopen($tmpPart, 'wb');
+            if (!$inFp || !$outFp) {
+                if ($inFp) fclose($inFp);
+                if ($outFp) fclose($outFp);
+                @unlink($tmpPart);
+                json_out(['error' => 'Unable to open upload stream.'], 500);
+            }
+            while (!feof($inFp)) {
+                $chunk = fread($inFp, 65536);
+                if ($chunk === false) break;
+                fwrite($outFp, $chunk);
+            }
+            fclose($inFp);
+            fclose($outFp);
+        }
+        $fh = @fopen($tmpPart, 'rb');
+        $magic = $fh ? fread($fh, 4) : '';
+        if ($fh) fclose($fh);
+        $validMagic = ($magic === "PK\\x03\\x04" || $magic === "PK\\x05\\x06" || $magic === "PK\\x07\\x08");
+        if (!$validMagic || !is_file($tmpPart) || filesize($tmpPart) < 4) {
+            @unlink($tmpPart);
+            json_out(['error' => 'Invalid archive: file must be a valid .zip archive.'], 400);
+        }
+        foreach (scandir($srvClientsDir) ?: [] as $zf) {
+            if ($zf !== '.' && $zf !== '..' && ends_with_ci($zf, '.zip') && is_file($srvClientsDir . '/' . $zf)) {
+                @unlink($srvClientsDir . '/' . $zf);
+            }
+        }
+        $destPath = $srvClientsDir . '/' . $safeName;
+        rename($tmpPart, $destPath);
+        $sizeBytes = (int)filesize($destPath);
+        $crc32 = compute_crc32_hex($destPath);
+        $sha256 = hash_file('sha256', $destPath);
+        $sizeLabel = $sizeBytes >= 1073741824
+            ? number_format($sizeBytes / 1073741824, 2) . ' GB'
+            : ($sizeBytes >= 1048576 ? number_format($sizeBytes / 1048576, 2) . ' MB' : number_format($sizeBytes / 1024, 1) . ' KB');
+        $entry = null;
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                $item['fullClientZip']['packageName'] = $safeName;
+                $item['fullClientZip']['displayArchiveSize'] = $sizeLabel;
+                $item['fullClientZip']['uploadedFileName'] = $safeName;
+                $item['fullClientZip']['uploadedSizeBytes'] = $sizeBytes;
+                $item['fullClientZip']['uploadedCrc32'] = $crc32;
+                $item['fullClientZip']['uploadedSha256'] = $sha256;
+                $item['fullClientZip']['uploadedAt'] = gmdate('c');
+                $entry = $item['fullClientZip'];
+                break;
+            }
+        }
+        unset($item);
+        save_state($state);
+        json_out(['ok' => true, 'entry' => $entry, 'state' => $state]);
+        break;
+
     case 'admin_discord_test':
         if (!$srv) json_out(['error' => 'Server not found.'], 404);
         $hook = (string)($srv['discord']['webhookUrl'] ?? '');
@@ -1305,6 +1587,143 @@ switch ($route) {
             'content' => "XAMPP Discord Bridge test ping from **{$srv['config']['serverName']}** ({$srv['shortCode']})!",
         ]);
         json_out($res, $res['ok'] ? 200 : 400);
+        break;
+
+    case 'admin_castle_siege':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $keys = [
+            'CastleSiegeCycleStartYear',
+            'CastleSiegeCycleStartMonth',
+            'CastleSiegeCycleStartDay',
+            'CastleSiegeSpecificState',
+            'CastleSiegeStateStartYear',
+            'CastleSiegeStateStartMonth',
+            'CastleSiegeStateStartDay',
+            'CastleSiegeStateStartHour',
+            'CastleSiegeStateStartMinute',
+            'siegeDurationMinutes',
+            'defaultDayOfWeek',
+            'defaultStartHour',
+            'defaultStartMinute',
+        ];
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                $cur = $item['castleSiege'] ?? [];
+                if (isset($body['enabled'])) $cur['enabled'] = (bool)$body['enabled'];
+                foreach ($keys as $k) {
+                    if (isset($body[$k])) $cur[$k] = (int)$body[$k];
+                }
+                if (!empty($body['rawEventDat']) && is_string($body['rawEventDat'])) {
+                    foreach (preg_split('/\\r?\\n/', $body['rawEventDat']) as $line) {
+                        $line = trim((string)preg_replace('/(\\/\\/|;|#).*$/', '', (string)$line));
+                        if ($line === '' || strpos($line, '=') === false) continue;
+                        list($ek, $ev) = array_map('trim', explode('=', $line, 2));
+                        if (in_array($ek, $keys, true) && is_numeric($ev)) {
+                            $cur[$ek] = (int)$ev;
+                        }
+                    }
+                }
+                $item['castleSiege'] = $cur;
+                $updatedSiege = $cur;
+                break;
+            }
+        }
+        unset($item);
+        save_state($state);
+        json_out(['ok' => true, 'castleSiege' => ($updatedSiege ?? []), 'state' => $state]);
+        break;
+
+    case 'server_status':
+        $requestedId = $_GET['serverId'] ?? null;
+        if ($requestedId) {
+            if (!$srv) json_out(['error' => 'Server not found.'], 404);
+            $probe = probe_tcp_port((string)$srv['config']['connectServerHost'], (int)$srv['config']['connectServerPort'], 1.5);
+            $maint = !empty($srv['config']['maintenanceMode']);
+            $pOnline = 0; $pMax = 0;
+            foreach (($srv['realms'] ?? []) as $r) {
+                $pMax += (int)($r['maxPlayers'] ?? 0);
+                if (!empty($r['online']) && !$maint) $pOnline += (int)($r['playersOnline'] ?? 0);
+            }
+            json_out([
+                'serverId' => $srv['id'],
+                'serverName' => $srv['config']['serverName'],
+                'shortCode' => $srv['shortCode'],
+                'maintenanceMode' => $maint,
+                'online' => !$maint && !empty($probe['online']),
+                'playersOnline' => $pOnline,
+                'maxPlayers' => $pMax,
+                'connectServer' => $probe,
+                'realms' => $srv['realms'] ?? [],
+            ]);
+        }
+        $list = [];
+        foreach (($state['servers'] ?? []) as $s) {
+            $probe = probe_tcp_port((string)$s['config']['connectServerHost'], (int)$s['config']['connectServerPort'], 1.5);
+            $maint = !empty($s['config']['maintenanceMode']);
+            $pOnline = 0; $pMax = 0;
+            foreach (($s['realms'] ?? []) as $r) {
+                $pMax += (int)($r['maxPlayers'] ?? 0);
+                if (!empty($r['online']) && !$maint) $pOnline += (int)($r['playersOnline'] ?? 0);
+            }
+            $list[] = [
+                'serverId' => $s['id'],
+                'serverName' => $s['config']['serverName'],
+                'shortCode' => $s['shortCode'],
+                'maintenanceMode' => $maint,
+                'online' => !$maint && !empty($probe['online']),
+                'playersOnline' => $pOnline,
+                'maxPlayers' => $pMax,
+                'connectServer' => $probe,
+                'realms' => $s['realms'] ?? [],
+            ];
+        }
+        json_out(['activeServerId' => $state['activeServerId'] ?? '', 'checkedAt' => gmdate('c'), 'servers' => $list]);
+        break;
+
+    case 'admin_probe':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $probeHost = trim((string)($body['host'] ?? ($srv['config']['connectServerHost'] ?? '')));
+        $probePort = (int)($body['port'] ?? ($srv['config']['connectServerPort'] ?? 44405));
+        $probe = probe_tcp_port($probeHost, $probePort, 1.5);
+        json_out([
+            'serverId' => $srv['id'],
+            'maintenanceMode' => !empty($srv['config']['maintenanceMode']),
+            'connectServer' => $probe,
+        ]);
+        break;
+
+    case 'admin_telemetry':
+        require_telemetry_auth();
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $incomingRealms = is_array($body['realms'] ?? null) ? $body['realms'] : [];
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                if (isset($body['maintenanceMode'])) {
+                    $item['config']['maintenanceMode'] = (bool)$body['maintenanceMode'];
+                }
+                foreach (($item['realms'] ?? []) as &$realm) {
+                    foreach ($incomingRealms as $inc) {
+                        $matched = (!empty($inc['id']) && $inc['id'] === $realm['id'])
+                            || (isset($inc['subCode']) && (int)$inc['subCode'] === (int)$realm['subCode'])
+                            || (!empty($inc['name']) && strcasecmp((string)$inc['name'], (string)$realm['name']) === 0);
+                        if ($matched) {
+                            $rmax = isset($inc['maxPlayers']) ? max(1, (int)$inc['maxPlayers']) : (int)($realm['maxPlayers'] ?? 100);
+                            $rpon = isset($inc['playersOnline']) ? max(0, min($rmax, (int)$inc['playersOnline'])) : (int)($realm['playersOnline'] ?? 0);
+                            $realm['maxPlayers'] = $rmax;
+                            $realm['playersOnline'] = $rpon;
+                            if (isset($inc['online'])) $realm['online'] = (bool)$inc['online'];
+                            break;
+                        }
+                    }
+                }
+                unset($realm);
+                $updatedRealms = $item['realms'];
+                break;
+            }
+        }
+        unset($item);
+        save_state($state);
+        json_out(['ok' => true, 'serverId' => $srv['id'], 'realms' => ($updatedRealms ?? []), 'updatedAt' => gmdate('c'), 'state' => $state]);
         break;
 
     default:
@@ -1376,7 +1795,7 @@ $servers = is_array($state['servers'] ?? null) ? $state['servers'] : [];
         <code>npm run build</code> (or extract the <strong>XAMPP htdocs (.zip)</strong> download into this folder so the compiled <code>index.html</code> + <code>assets/</code> are present).
       </p>
       <a class="btn btn-cyan" href="admin.php">Open PHP Control Panel (admin.php)</a>
-      <a class="btn" href="api.php?route=state">Inspect JSON API (api.php?route=state)</a>
+      <a class="btn" href="api.php?route=launcher_config">Inspect Public Launcher Config (api.php?route=launcher_config)</a>
     </div>
     <?php if (!empty($servers)): ?>
     <div class="panel">
@@ -1407,6 +1826,62 @@ export function generateXamppAdminPhp(state: WebServerState): string {
  * Standalone XAMPP Apache + PHP Admin Console for ${state.networkName}
  * Open: http://localhost/<your-folder>/admin.php
  */
+session_start();
+define('WEBSERVER_PASSWORD', getenv('WEBSERVER_PASSWORD') ?: (getenv('ADMIN_API_KEY') ?: 'LegitServer2026-'));
+
+if (isset($_GET['logout'])) {
+    $_SESSION['mu_admin_unlocked'] = false;
+    session_destroy();
+    header('Location: admin.php');
+    exit;
+}
+
+$loginError = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'login') {
+    $candidate = trim((string)($_POST['password'] ?? ''));
+    if ($candidate !== '' && hash_equals((string)WEBSERVER_PASSWORD, $candidate)) {
+        $_SESSION['mu_admin_unlocked'] = true;
+        header('Location: admin.php');
+        exit;
+    }
+    $loginError = 'Invalid WebServer password.';
+}
+
+if (empty($_SESSION['mu_admin_unlocked'])) {
+?>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${state.networkName} — WebServer Login</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #010A13; color: #F0E6D2; margin: 0; padding: 48px 16px; display: flex; justify-content: center; align-items: center; min-height: 100vh; box-sizing: border-box; }
+    .card { width: 100%; max-width: 420px; background: #091428; border: 1px solid #463714; padding: 28px; border-radius: 6px; }
+    h1 { color: #C8AA6E; margin: 0 0 8px; font-size: 20px; }
+    p { color: #A09B8C; font-size: 13px; line-height: 1.5; margin-bottom: 18px; }
+    input[type="password"] { width: 100%; padding: 10px; background: #010A13; border: 1px solid #1E2837; color: #F0E6D2; margin: 6px 0 14px; box-sizing: border-box; }
+    button { width: 100%; background: #C8AA6E; color: #010A13; border: 0; padding: 10px 14px; font-weight: 700; cursor: pointer; font-size: 13px; }
+    .err { background: #450a0a; border: 1px solid #ef4444; color: #fecaca; padding: 8px 10px; margin-bottom: 12px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>${state.networkName} — WebServer Locked</h1>
+    <p>Enter the WebServer administrator password to access the XAMPP Control Panel.</p>
+    <?php if ($loginError): ?><div class="err"><?= htmlspecialchars($loginError) ?></div><?php endif; ?>
+    <form method="post">
+      <input type="hidden" name="action" value="login" />
+      <label for="admin-pass">WebServer Password</label>
+      <input id="admin-pass" type="password" name="password" placeholder="Enter password" required autofocus />
+      <button type="submit">Unlock Control Panel</button>
+    </form>
+  </div>
+</body>
+</html>
+<?php
+    exit;
+}
+
 $stateFile = __DIR__ . '/data/webserver-state.json';
 $state = file_exists($stateFile) ? json_decode(file_get_contents($stateFile), true) : ['networkName' => '${state.networkName}', 'servers' => []];
 $message = '';
@@ -1431,6 +1906,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
             $message = "Saved Portal/Discord/Register/Store/Rankings links for {$srv['config']['serverName']}.";
         }
+        if ($_POST['action'] === 'upload_client_zip' && !empty($_FILES['client_zip']['tmp_name'])) {
+            $srvClientsDir = __DIR__ . '/clients/' . basename((string)$srv['id']);
+            if (!is_dir($srvClientsDir)) @mkdir($srvClientsDir, 0775, true);
+            $rawName = basename((string)($_FILES['client_zip']['name'] ?? ($srv['id'] . '-FullClient.zip')));
+            $safeName = trim((string)preg_replace('/[^a-zA-Z0-9._-]+/', '-', $rawName), '-') ?: ($srv['id'] . '-FullClient.zip');
+            if (strtolower(substr($safeName, -4)) !== '.zip') $safeName .= '.zip';
+            $dest = $srvClientsDir . '/' . $safeName;
+            $fh = @fopen($_FILES['client_zip']['tmp_name'], 'rb');
+            $magic = $fh ? fread($fh, 4) : '';
+            if ($fh) fclose($fh);
+            if ($magic === "PK\\x03\\x04" || $magic === "PK\\x05\\x06" || $magic === "PK\\x07\\x08") {
+                foreach (scandir($srvClientsDir) ?: [] as $zf) {
+                    if ($zf !== '.' && $zf !== '..' && strtolower(substr($zf, -4)) === '.zip' && is_file($srvClientsDir . '/' . $zf)) {
+                        @unlink($srvClientsDir . '/' . $zf);
+                    }
+                }
+                move_uploaded_file($_FILES['client_zip']['tmp_name'], $dest);
+                $bytes = (int)filesize($dest);
+                $srv['fullClientZip']['packageName'] = $safeName;
+                $srv['fullClientZip']['uploadedFileName'] = $safeName;
+                $srv['fullClientZip']['uploadedSizeBytes'] = $bytes;
+                $srv['fullClientZip']['uploadedCrc32'] = strtoupper(hash_file('crc32b', $dest));
+                $srv['fullClientZip']['uploadedSha256'] = hash_file('sha256', $dest);
+                $srv['fullClientZip']['uploadedAt'] = gmdate('c');
+                file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+                $message = "Uploaded client archive {$safeName} for {$srv['config']['serverName']}.";
+            } else {
+                $message = "Upload rejected: selected file is not a valid .zip archive.";
+            }
+        }
+        if ($_POST['action'] === 'delete_client_zip') {
+            $srvClientsDir = __DIR__ . '/clients/' . basename((string)$srv['id']);
+            if (is_dir($srvClientsDir)) {
+                foreach (scandir($srvClientsDir) ?: [] as $zf) {
+                    if ($zf !== '.' && $zf !== '..' && strtolower(substr($zf, -4)) === '.zip' && is_file($srvClientsDir . '/' . $zf)) {
+                        @unlink($srvClientsDir . '/' . $zf);
+                    }
+                }
+            }
+            unset(
+                $srv['fullClientZip']['uploadedFileName'],
+                $srv['fullClientZip']['uploadedSizeBytes'],
+                $srv['fullClientZip']['uploadedCrc32'],
+                $srv['fullClientZip']['uploadedSha256'],
+                $srv['fullClientZip']['uploadedAt']
+            );
+            file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+            $message = "Removed hosted client .zip for {$srv['config']['serverName']}.";
+        }
         if ($_POST['action'] === 'save_discord') {
             $srv['discord']['enabled'] = isset($_POST['discord_enabled']);
             $srv['discord']['inviteUrl'] = trim($_POST['discord_invite'] ?? '');
@@ -1443,6 +1967,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $srv['config']['discordUrl'] = $srv['discord']['inviteUrl'];
             file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
             $message = "Saved Discord settings for {$srv['config']['serverName']}.";
+        }
+        if ($_POST['action'] === 'save_castle_siege') {
+            $cs = $srv['castleSiege'] ?? [];
+            $cs['enabled'] = isset($_POST['cs_enabled']);
+            $csKeys = [
+                'CastleSiegeCycleStartYear',
+                'CastleSiegeCycleStartMonth',
+                'CastleSiegeCycleStartDay',
+                'CastleSiegeSpecificState',
+                'CastleSiegeStateStartYear',
+                'CastleSiegeStateStartMonth',
+                'CastleSiegeStateStartDay',
+                'CastleSiegeStateStartHour',
+                'CastleSiegeStateStartMinute',
+                'siegeDurationMinutes',
+                'defaultDayOfWeek',
+                'defaultStartHour',
+                'defaultStartMinute',
+            ];
+            foreach ($csKeys as $k) {
+                if (isset($_POST[$k])) $cs[$k] = (int)$_POST[$k];
+            }
+            if (!empty($_POST['raw_event_dat'])) {
+                foreach (preg_split('/\\r?\\n/', (string)$_POST['raw_event_dat']) as $line) {
+                    $line = trim((string)preg_replace('/(\\/\\/|;|#).*$/', '', (string)$line));
+                    if ($line === '' || strpos($line, '=') === false) continue;
+                    list($ek, $ev) = array_map('trim', explode('=', $line, 2));
+                    if (in_array($ek, $csKeys, true) && is_numeric($ev)) {
+                        $cs[$ek] = (int)$ev;
+                    }
+                }
+            }
+            $srv['castleSiege'] = $cs;
+            file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+            $message = "Saved Castle Siege Event.dat schedule for {$srv['config']['serverName']}.";
         }
     }
 }
@@ -1466,7 +2025,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 </head>
 <body>
 <div class="wrap">
-  <h1>${state.networkName} — XAMPP Control Panel</h1>
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+    <h1 style="margin:0;">${state.networkName} — XAMPP Control Panel</h1>
+    <a class="btn" href="admin.php?logout=1" style="background:#1E2837; color:#F0E6D2;">Lock / Sign Out</a>
+  </div>
   <p class="muted">Running under Apache + PHP <?= PHP_VERSION ?> · mod_rewrite API + CRC32 AutoUpdate + Game Chat + Discord Bridge</p>
   <?php if ($message): ?><div class="ok"><?= htmlspecialchars($message) ?></div><?php endif; ?>
 
@@ -1480,7 +2042,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     <p>
       <a class="btn btn-cyan" href="api.php?route=manifest&serverId=<?= urlencode($srv['id']) ?>" target="_blank">View JSON Manifest</a>
       <a class="btn" href="api.php?route=launcher_ini&serverId=<?= urlencode($srv['id']) ?>">Download launcher.ini</a>
-      <a class="btn" href="api.php?route=admin_scan&serverId=<?= urlencode($srv['id']) ?>" target="_blank">Rescan updates/ CRC32</a>
     </p>
     <form method="post" style="margin-bottom:18px; border-bottom:1px solid #1E2837; padding-bottom:16px;">
       <input type="hidden" name="action" value="save_links" />
@@ -1498,6 +2059,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
       <input type="text" name="rankings_url" value="<?= htmlspecialchars($srv['config']['rankingsUrl'] ?? '') ?>" placeholder="/rankings or https://..." />
       <button type="submit">Save Button Links</button>
     </form>
+    <div style="margin-bottom:18px; border-bottom:1px solid #1E2837; padding-bottom:16px;">
+      <h3 style="color:#C8AA6E; font-size:14px; margin:0 0 8px;">Full Client .zip Package (<code>clients/<?= htmlspecialchars($srv['id']) ?>/</code>)</h3>
+      <p class="muted" style="margin-top:0;">
+        <?php if (!empty($srv['fullClientZip']['uploadedFileName'])): ?>
+          Hosted Uploaded .zip: <strong><?= htmlspecialchars($srv['fullClientZip']['uploadedFileName']) ?></strong>
+          · CRC32 <code><?= htmlspecialchars($srv['fullClientZip']['uploadedCrc32'] ?? '') ?></code>
+        <?php else: ?>
+          Mode: Dynamic Fallback .zip (upload your real compressed client .zip below)
+        <?php endif; ?>
+      </p>
+      <form method="post" enctype="multipart/form-data" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
+        <input type="hidden" name="action" value="upload_client_zip" />
+        <input type="hidden" name="serverId" value="<?= htmlspecialchars($srv['id']) ?>" />
+        <input type="file" name="client_zip" accept=".zip,application/zip" required />
+        <button type="submit" class="btn-cyan">Upload client.zip</button>
+      </form>
+      <?php if (!empty($srv['fullClientZip']['uploadedFileName'])): ?>
+      <form method="post">
+        <input type="hidden" name="action" value="delete_client_zip" />
+        <input type="hidden" name="serverId" value="<?= htmlspecialchars($srv['id']) ?>" />
+        <button type="submit" style="background:#7f1d1d; color:#fecaca;">Remove Uploaded .zip</button>
+      </form>
+      <?php endif; ?>
+    </div>
     <form method="post">
       <input type="hidden" name="action" value="save_discord" />
       <input type="hidden" name="serverId" value="<?= htmlspecialchars($srv['id']) ?>" />
@@ -1512,6 +2097,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
       <label>Discord Webhook URL (leave blank to keep current)</label>
       <input type="url" name="discord_webhook" placeholder="https://discord.com/api/webhooks/..." />
       <button type="submit">Save Discord Settings</button>
+    </form>
+    <?php $cs = $srv['castleSiege'] ?? []; ?>
+    <form method="post" style="margin-top:18px; border-top:1px solid #1E2837; padding-top:16px;">
+      <input type="hidden" name="action" value="save_castle_siege" />
+      <input type="hidden" name="serverId" value="<?= htmlspecialchars($srv['id']) ?>" />
+      <h3 style="color:#C8AA6E; font-size:14px; margin:0 0 8px;">Castle Siege (GameServerCastleSiege Event.dat)</h3>
+      <label><input type="checkbox" name="cs_enabled" <?= (!isset($cs['enabled']) || !empty($cs['enabled'])) ? 'checked' : '' ?> /> Enable Castle Siege Schedule</label><br /><br />
+      <div style="display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px;">
+        <div><label>CastleSiegeCycleStartYear</label><input type="text" name="CastleSiegeCycleStartYear" value="<?= (int)($cs['CastleSiegeCycleStartYear'] ?? 0) ?>" /></div>
+        <div><label>CastleSiegeCycleStartMonth</label><input type="text" name="CastleSiegeCycleStartMonth" value="<?= (int)($cs['CastleSiegeCycleStartMonth'] ?? 0) ?>" /></div>
+        <div><label>CastleSiegeCycleStartDay</label><input type="text" name="CastleSiegeCycleStartDay" value="<?= (int)($cs['CastleSiegeCycleStartDay'] ?? 0) ?>" /></div>
+        <div><label>CastleSiegeSpecificState</label><input type="text" name="CastleSiegeSpecificState" value="<?= (int)($cs['CastleSiegeSpecificState'] ?? 0) ?>" /></div>
+        <div><label>CastleSiegeStateStartYear</label><input type="text" name="CastleSiegeStateStartYear" value="<?= (int)($cs['CastleSiegeStateStartYear'] ?? 0) ?>" /></div>
+        <div><label>CastleSiegeStateStartMonth</label><input type="text" name="CastleSiegeStateStartMonth" value="<?= (int)($cs['CastleSiegeStateStartMonth'] ?? 0) ?>" /></div>
+        <div><label>CastleSiegeStateStartDay</label><input type="text" name="CastleSiegeStateStartDay" value="<?= (int)($cs['CastleSiegeStateStartDay'] ?? 0) ?>" /></div>
+        <div><label>CastleSiegeStateStartHour</label><input type="text" name="CastleSiegeStateStartHour" value="<?= (int)($cs['CastleSiegeStateStartHour'] ?? 0) ?>" /></div>
+        <div><label>CastleSiegeStateStartMinute</label><input type="text" name="CastleSiegeStateStartMinute" value="<?= (int)($cs['CastleSiegeStateStartMinute'] ?? 0) ?>" /></div>
+      </div>
+      <label>Or Paste Raw Event.dat Lines (optional override)</label>
+      <textarea name="raw_event_dat" rows="4" style="width:100%; background:#010A13; border:1px solid #1E2837; color:#F0E6D2; padding:8px; box-sizing:border-box; margin:6px 0 12px;" placeholder="CastleSiegeCycleStartYear =0&#10;CastleSiegeCycleStartMonth =0&#10;..."></textarea>
+      <button type="submit" class="btn-cyan">Save Castle Siege Event.dat</button>
+      <a class="btn" href="api.php?route=event_dat&serverId=<?= urlencode($srv['id']) ?>" target="_blank">Download Event.dat</a>
     </form>
   </div>
   <?php endforeach; ?>

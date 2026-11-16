@@ -4,7 +4,7 @@
 @layer base {
   :root {
     --font-display: "Cinzel", Georgia, serif;
-    --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: "Lexend", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
     /* Google Material Color Design (Material 3 Dark Tokens) */

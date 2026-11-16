@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import JSZip from 'jszip';
 import { AlertTriangle, Maximize2, Minimize2, MoveDiagonal2 } from 'lucide-react';
 import { apiFetch } from '../lib/apiBase';
+import { computeCastleSiegeSchedule } from '../lib/castleSiege';
 import { getRecentChatMessages, MAX_CHAT_MESSAGES } from '../lib/chatEngine';
 import { computeCrc32Bytes, diffClientManifest, formatBytes } from '../lib/crc32';
 import { generateLauncherIni, resolveServerLinks } from '../lib/launcherIni';
-import { getNextEventCountdown } from '../lib/mainExeEngine';
 import { DEFAULT_MU_CLASS_ID, getMuClassById, type MuClassId } from '../lib/muClasses';
 import { parseRootConfigIni, type RootConfigIni } from '../lib/rootConfigIni';
 import { getActiveServer } from '../lib/seedState';
@@ -26,6 +26,7 @@ import type {
   LaunchHandshakeResponse,
   LauncherUpdateInfo,
   LocalFileMap,
+  ServerLiveStatus,
   WebServerState,
 } from '../lib/types';
 import { ClientIniModal } from './ClientIniModal';
@@ -39,7 +40,6 @@ import { LauncherBottomDock } from './launcher/LauncherBottomDock';
 import { LaunchHandshakePanel } from './launcher/LaunchHandshakePanel';
 import { PatchNotesTabPanel } from './launcher/PatchNotesTabPanel';
 import { PlayerProfileModal } from './launcher/PlayerProfileModal';
-import { RealmsEventsTabPanel } from './launcher/RealmsEventsTabPanel';
 import { ServerLibraryRail } from './launcher/ServerLibraryRail';
 
 interface LauncherClientViewProps {
@@ -341,6 +341,29 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     const timer = setInterval(fetchChat, 6000);
     return () => clearInterval(timer);
   }, [fetchChat, lolTab]);
+
+  const [liveStatusByServer, setLiveStatusByServer] = useState<Record<string, ServerLiveStatus>>({});
+
+  const fetchServerLiveStatus = useCallback(async () => {
+    try {
+      const res = await apiFetch(`/api/servers/${encodeURIComponent(srv.id)}/status`);
+      if (!res.ok) return;
+      const data = (await res.json()) as ServerLiveStatus;
+      if (data && data.serverId) {
+        setLiveStatusByServer((prev) => ({ ...prev, [data.serverId]: data }));
+      }
+    } catch {
+      // Keep last known ConnectServer probe status
+    }
+  }, [srv.id]);
+
+  useEffect(() => {
+    void fetchServerLiveStatus();
+    const timer = setInterval(() => {
+      void fetchServerLiveStatus();
+    }, 25_000);
+    return () => clearInterval(timer);
+  }, [fetchServerLiveStatus]);
 
   useEffect(() => {
     try {
@@ -748,11 +771,10 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     }
   };
 
-  const castleSiegeTimer = useMemo(() => {
-    const cs = srv.events.find((e) => e.name.toLowerCase().includes('siege')) ?? srv.events[0];
-    if (!cs) return '00:00:00';
-    return getNextEventCountdown(cs.intervalMinutes, cs.offsetMinutes, nowMs).formatted;
-  }, [srv.events, nowMs]);
+  const castleSiegeSchedule = useMemo(
+    () => computeCastleSiegeSchedule(srv.castleSiege, nowMs),
+    [srv.castleSiege, nowMs]
+  );
 
   const launcherUpdatePending = Boolean(
     remoteLauncherUpdate?.hasDiskBinary &&
@@ -949,27 +971,20 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
                 </div>
               )}
 
-              {/* Center Stage: Home (Merged Servers & Realms), News, Events, Game Chat, or Gaming Configuration */}
+              {/* Center Stage: Home (Merged Servers, Realms & Castle Siege), News, Game Chat, or Gaming Configuration */}
               <div className="min-h-0 flex-1 overflow-y-auto bg-[#111318]">
                 {lolTab === 'home' && (
                   <HomeShowcasePanel
                     servers={state.servers}
                     activeServer={srv}
                     installs={installs}
+                    castleSiegeSchedule={castleSiegeSchedule}
+                    liveStatus={liveStatusByServer[srv.id] ?? null}
                     onSelectServer={onSelectServer}
                   />
                 )}
 
                 {lolTab === 'news' && <PatchNotesTabPanel news={srv.news} />}
-
-                {lolTab === 'events' && (
-                  <RealmsEventsTabPanel
-                    events={srv.events}
-                    realms={srv.realms}
-                    maintenanceMode={srv.config.maintenanceMode}
-                    nowMs={nowMs}
-                  />
-                )}
 
                 {lolTab === 'chat' && (
                   <GameChatTabPanel
@@ -1020,14 +1035,14 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
               accountId={clientOptions.rememberAccount}
               characterClassId={clientOptions.characterClassId ?? DEFAULT_MU_CLASS_ID}
               rootConfig={activeRootConfig}
-              castleSiegeTimer={castleSiegeTimer}
+              castleSiegeSchedule={castleSiegeSchedule}
               latestChatMessage={chatMessages[chatMessages.length - 1]}
               heroFailed={Boolean(imgFailedMap[srv.id])}
               compactRail={isCompactRail}
               onHeroError={() => setImgFailedMap((p) => ({ ...p, [srv.id]: true }))}
               onEditProfile={() => setProfileModalOpen(true)}
               onReadMore={() => setLolTab('news')}
-              onOpenEvents={() => setLolTab('events')}
+              onSelectHome={() => setLolTab('home')}
               onOpenChat={() => setLolTab('chat')}
               onExpandRail={() => applyWindowPreset(1280, 800, false)}
               websiteUrl={resolveServerLinks(srv.config, chatDiscord).portalUrl}

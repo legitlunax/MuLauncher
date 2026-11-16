@@ -1,4 +1,5 @@
 import type { DiscordConfig, ServerConfig, ServerProfile, WebServerState } from './types';
+import { normalizeCastleSiegeConfig } from './castleSiege';
 
 export interface ParsedLauncherIni {
   webServerHost: string;
@@ -197,6 +198,7 @@ export function generateLauncherIni(
         srv.config.updateBaseUrl.trim() || `${srvResolved.baseUrl}/api/servers/${srv.id}/updates`;
       const zipUrl = resolveClientZipUrl(srv, srvResolved.baseUrl);
       const links = resolveServerLinks(srv.config, srv.discord);
+      const siege = normalizeCastleSiegeConfig(srv.castleSiege);
       return `[Server.${srv.id}]
 Name=${srv.config.serverName}
 ShortCode=${srv.shortCode}
@@ -208,6 +210,7 @@ ManifestUrl=${srvResolved.baseUrl}/api/servers/${srv.id}/manifest
 PatchListUrl=${srvResolved.baseUrl}/api/servers/${srv.id}/patchlist.txt
 HandshakeUrl=${srvResolved.baseUrl}/api/servers/${srv.id}/launch-handshake
 ChatUrl=${srvResolved.baseUrl}/api/servers/${srv.id}/chat
+EventDatUrl=${srvResolved.baseUrl}/api/servers/${srv.id}/event.dat
 UpdateBaseUrl=${updateUrl}
 Executable=${srv.mainExe.executableName}
 ConnectServerHost=${srv.config.connectServerHost}
@@ -219,7 +222,21 @@ WebsiteUrl=${links.portalUrl}
 RegisterUrl=${links.registerUrl}
 StoreUrl=${links.storeUrl}
 RankingsUrl=${links.rankingsUrl}
-DiscordInvite=${links.discordUrl}`;
+DiscordInvite=${links.discordUrl}
+CastleSiegeEnabled=${siege.enabled ? 1 : 0}
+CastleSiegeDurationMin=${siege.siegeDurationMinutes}
+CastleSiegeDefaultDay=${siege.defaultDayOfWeek}
+CastleSiegeDefaultHour=${siege.defaultStartHour}
+CastleSiegeDefaultMin=${siege.defaultStartMinute}
+CastleSiegeCycleStartYear=${siege.CastleSiegeCycleStartYear}
+CastleSiegeCycleStartMonth=${siege.CastleSiegeCycleStartMonth}
+CastleSiegeCycleStartDay=${siege.CastleSiegeCycleStartDay}
+CastleSiegeSpecificState=${siege.CastleSiegeSpecificState}
+CastleSiegeStateStartYear=${siege.CastleSiegeStateStartYear}
+CastleSiegeStateStartMonth=${siege.CastleSiegeStateStartMonth}
+CastleSiegeStateStartDay=${siege.CastleSiegeStateStartDay}
+CastleSiegeStateStartHour=${siege.CastleSiegeStateStartHour}
+CastleSiegeStateStartMinute=${siege.CastleSiegeStateStartMinute}`;
     })
     .join('\n\n');
 

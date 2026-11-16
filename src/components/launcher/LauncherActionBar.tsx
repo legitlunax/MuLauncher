@@ -1,10 +1,9 @@
 import React from 'react';
 import { FileCog, RotateCcw, Settings } from 'lucide-react';
-import { ArtisticButtonFlourish } from './HexagonalFrameArt';
 import { DiscordIcon } from './DiscordIcon';
 import { MuWingedCrest } from './MuWingedCrest';
 
-export type LolClientTab = 'home' | 'news' | 'events' | 'chat' | 'config';
+export type LolClientTab = 'home' | 'news' | 'chat' | 'config';
 
 interface LauncherActionBarProps {
   lolTab: LolClientTab;
@@ -19,7 +18,6 @@ interface LauncherActionBarProps {
 const LOL_TABS: Array<{ id: Exclude<LolClientTab, 'config'>; label: string }> = [
   { id: 'home', label: 'Home' },
   { id: 'news', label: 'News' },
-  { id: 'events', label: 'Events' },
   { id: 'chat', label: 'Chat' },
 ];
 
