@@ -61,6 +61,9 @@ export interface ServerConfig {
   updateBaseUrl: string;
   websiteUrl: string;
   discordUrl: string;
+  registerUrl?: string;
+  storeUrl?: string;
+  rankingsUrl?: string;
   maintenanceMode: boolean;
   maintenanceMessage: string;
 }
@@ -109,6 +112,19 @@ export interface PatchEntry {
   required: boolean;
   updatedAt: string;
   content?: string;
+  source?: 'seed' | 'manual' | 'disk';
+}
+
+export interface LauncherUpdateInfo {
+  version: string;
+  executableName: string;
+  sizeBytes: number;
+  crc32: string;
+  sha256: string;
+  releaseNotes: string;
+  updatedAt: string;
+  hasDiskBinary: boolean;
+  source: 'disk' | 'kit';
 }
 
 export interface NewsItem {
@@ -231,6 +247,7 @@ export interface WebServerState {
   networkName: string;
   activeServerId: string;
   servers: ServerProfile[];
+  launcherUpdate?: LauncherUpdateInfo;
 }
 
 export type LocalFileMap = Record<string, { crc32: string; sizeBytes: number }>;

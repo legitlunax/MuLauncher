@@ -16,14 +16,15 @@
         "displayArchiveSize": "1.68 GB",
         "displayExtractedSize": "2.45 GB",
         "includesConfigIni": true,
-        "includesMainExe": true
+        "includesMainExe": true,
+        "defaultInstallDir": "C:\\Games\\AethelgardMU\\SeasonX"
       },
       "config": {
         "serverName": "Aethelgard Season X",
         "seasonLabel": "Season X · Ep 20",
         "expRate": "150x Dynamic",
         "dropRate": "40%",
-        "clientVersion": "1.04.22",
+        "clientVersion": "1.04.25",
         "minLauncherVersion": "2.4.0",
         "connectServerHost": "cs-sx.aethelgardmu.net",
         "connectServerPort": 44405,
@@ -36,6 +37,9 @@
         "updateBaseUrl": "",
         "websiteUrl": "https://aethelgardmu.net",
         "discordUrl": "https://discord.gg/aethelgardmu",
+        "registerUrl": "https://aethelgardmu.net/register",
+        "storeUrl": "https://aethelgardmu.net/store",
+        "rankingsUrl": "https://aethelgardmu.net/rankings",
         "maintenanceMode": false,
         "maintenanceMessage": "Scheduled realm maintenance in progress. Castle Siege database backup completing shortly."
       },
@@ -394,6 +398,77 @@
         },
         "languageCode": "Eng"
       },
+      "clientConfigFormat": "config_ini_v4",
+      "settingsIni": {
+        "antiLag": {
+          "DisableStaticEffect": 0,
+          "DisableDynamicEffect": 0,
+          "DisableSkillEffect": 0,
+          "DisableGlowEffect": 0,
+          "DisableWings": 0,
+          "DisableCloak": 0,
+          "DisableObject": 0,
+          "DisableBlur": 0,
+          "DisableShadow": 0,
+          "DisablePet": 0,
+          "DisableLeaves": 0,
+          "ReduceMemory": 1
+        },
+        "graphics": {
+          "Anisotropy": 1,
+          "MaxAnisotropy": 32,
+          "Linear": 1,
+          "Fog": 1,
+          "TronEffects": 1,
+          "MiniMap": 2,
+          "DisableNewFPS": 0,
+          "MinimizeOptimization": 0
+        },
+        "other": {
+          "CustomInterface": 6,
+          "ServerTime": 2,
+          "DisablePing": 0,
+          "CloseMessageBox": 0,
+          "DisableAutoCtrl": 0,
+          "WideScreenMode": 1,
+          "Debug": 1
+        },
+        "font": {
+          "FontEnable": 1,
+          "FontName1": "Tahoma",
+          "FontName2": "Tahoma",
+          "FontName3": "Tahoma",
+          "FontName4": "Tahoma",
+          "FontName5": "Tahoma",
+          "FontNameMini": "Arial",
+          "FontNameGL": "Tahoma",
+          "FontSize1": 14,
+          "FontSize2": 14,
+          "FontSize3": 14,
+          "FontSize4": 14,
+          "FontSize5": 14,
+          "FontSizeMini": 11,
+          "FontSizeGL": 13
+        },
+        "options": {
+          "HealthBarPlayer": 1,
+          "HealthBarMonster": 1,
+          "HudNumberFormat": 3,
+          "MoveFavorite": "7,8,"
+        },
+        "configuracion": {
+          "SkyBox": 0,
+          "DayNight": 0
+        },
+        "autoLogin": {
+          "User": "newbie",
+          "Password": "12345",
+          "SaveData": 1
+        },
+        "discord": {
+          "DiscordShowPresence": 1
+        }
+      },
       "discord": {
         "enabled": true,
         "inviteUrl": "https://discord.gg/aethelgardmu",
@@ -540,6 +615,9 @@
         "updateBaseUrl": "",
         "websiteUrl": "https://99b.aethelgardmu.net",
         "discordUrl": "https://discord.gg/aethelgardmu",
+        "registerUrl": "https://99b.aethelgardmu.net/register",
+        "storeUrl": "https://99b.aethelgardmu.net/store",
+        "rankingsUrl": "https://99b.aethelgardmu.net/rankings",
         "maintenanceMode": false,
         "maintenanceMessage": "Lorencia 99b maintenance window."
       },
@@ -839,6 +917,77 @@
         },
         "languageCode": "Eng"
       },
+      "clientConfigFormat": "config_ini_v4",
+      "settingsIni": {
+        "antiLag": {
+          "DisableStaticEffect": 0,
+          "DisableDynamicEffect": 0,
+          "DisableSkillEffect": 0,
+          "DisableGlowEffect": 0,
+          "DisableWings": 0,
+          "DisableCloak": 0,
+          "DisableObject": 0,
+          "DisableBlur": 0,
+          "DisableShadow": 0,
+          "DisablePet": 0,
+          "DisableLeaves": 0,
+          "ReduceMemory": 1
+        },
+        "graphics": {
+          "Anisotropy": 1,
+          "MaxAnisotropy": 32,
+          "Linear": 1,
+          "Fog": 1,
+          "TronEffects": 1,
+          "MiniMap": 2,
+          "DisableNewFPS": 0,
+          "MinimizeOptimization": 0
+        },
+        "other": {
+          "CustomInterface": 6,
+          "ServerTime": 2,
+          "DisablePing": 0,
+          "CloseMessageBox": 0,
+          "DisableAutoCtrl": 0,
+          "WideScreenMode": 1,
+          "Debug": 1
+        },
+        "font": {
+          "FontEnable": 1,
+          "FontName1": "Tahoma",
+          "FontName2": "Tahoma",
+          "FontName3": "Tahoma",
+          "FontName4": "Tahoma",
+          "FontName5": "Tahoma",
+          "FontNameMini": "Arial",
+          "FontNameGL": "Tahoma",
+          "FontSize1": 14,
+          "FontSize2": 14,
+          "FontSize3": 14,
+          "FontSize4": 14,
+          "FontSize5": 14,
+          "FontSizeMini": 11,
+          "FontSizeGL": 13
+        },
+        "options": {
+          "HealthBarPlayer": 1,
+          "HealthBarMonster": 1,
+          "HudNumberFormat": 3,
+          "MoveFavorite": "7,8,"
+        },
+        "configuracion": {
+          "SkyBox": 0,
+          "DayNight": 0
+        },
+        "autoLogin": {
+          "User": "newbie",
+          "Password": "12345",
+          "SaveData": 1
+        },
+        "discord": {
+          "DiscordShowPresence": 1
+        }
+      },
       "discord": {
         "enabled": true,
         "inviteUrl": "https://discord.gg/aethelgardmu",
@@ -918,6 +1067,9 @@
         "updateBaseUrl": "",
         "websiteUrl": "https://s6.aethelgardmu.net",
         "discordUrl": "https://discord.gg/aethelgardmu",
+        "registerUrl": "https://s6.aethelgardmu.net/register",
+        "storeUrl": "https://s6.aethelgardmu.net/store",
+        "rankingsUrl": "https://s6.aethelgardmu.net/rankings",
         "maintenanceMode": false,
         "maintenanceMessage": "Season 6 Ep 3 maintenance."
       },
@@ -1191,6 +1343,77 @@
         },
         "languageCode": "Eng"
       },
+      "clientConfigFormat": "settings_ini_s6",
+      "settingsIni": {
+        "antiLag": {
+          "DisableStaticEffect": 0,
+          "DisableDynamicEffect": 0,
+          "DisableSkillEffect": 0,
+          "DisableGlowEffect": 0,
+          "DisableWings": 0,
+          "DisableCloak": 0,
+          "DisableObject": 0,
+          "DisableBlur": 0,
+          "DisableShadow": 0,
+          "DisablePet": 0,
+          "DisableLeaves": 0,
+          "ReduceMemory": 1
+        },
+        "graphics": {
+          "Anisotropy": 1,
+          "MaxAnisotropy": 32,
+          "Linear": 1,
+          "Fog": 1,
+          "TronEffects": 1,
+          "MiniMap": 2,
+          "DisableNewFPS": 0,
+          "MinimizeOptimization": 0
+        },
+        "other": {
+          "CustomInterface": 6,
+          "ServerTime": 2,
+          "DisablePing": 0,
+          "CloseMessageBox": 0,
+          "DisableAutoCtrl": 0,
+          "WideScreenMode": 1,
+          "Debug": 1
+        },
+        "font": {
+          "FontEnable": 1,
+          "FontName1": "Tahoma",
+          "FontName2": "Tahoma",
+          "FontName3": "Tahoma",
+          "FontName4": "Tahoma",
+          "FontName5": "Tahoma",
+          "FontNameMini": "Arial",
+          "FontNameGL": "Tahoma",
+          "FontSize1": 14,
+          "FontSize2": 14,
+          "FontSize3": 14,
+          "FontSize4": 14,
+          "FontSize5": 14,
+          "FontSizeMini": 11,
+          "FontSizeGL": 13
+        },
+        "options": {
+          "HealthBarPlayer": 1,
+          "HealthBarMonster": 1,
+          "HudNumberFormat": 3,
+          "MoveFavorite": "7,8,"
+        },
+        "configuracion": {
+          "SkyBox": 0,
+          "DayNight": 0
+        },
+        "autoLogin": {
+          "User": "newbie",
+          "Password": "12345",
+          "SaveData": 1
+        },
+        "discord": {
+          "DiscordShowPresence": 1
+        }
+      },
       "discord": {
         "enabled": true,
         "inviteUrl": "https://discord.gg/aethelgardmu",
@@ -1225,5 +1448,16 @@
         }
       ]
     }
-  ]
+  ],
+  "launcherUpdate": {
+    "version": "2.4.0",
+    "executableName": "Launcher.exe",
+    "sizeBytes": 0,
+    "crc32": "",
+    "sha256": "",
+    "releaseNotes": "Drop compiled Launcher.exe into updates/launcher/ to push self-updates to players.",
+    "updatedAt": "2026-11-16T16:58:43.638Z",
+    "hasDiskBinary": false,
+    "source": "kit"
+  }
 }

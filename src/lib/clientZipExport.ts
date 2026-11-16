@@ -60,7 +60,20 @@ export async function downloadLauncherKitZip(
     zip.file(filePath, fileContent);
   }
 
-  // Embed bundled hero, crest, and siege artwork into Data/launcher/assets/
+  // Embed compiled Windows .ico icon at kit root + Data/launcher/assets/app.ico
+  try {
+    const { LAUNCHER_ICON_ASSET_URL } = await import('./launcherBranding');
+    const icoResp = await fetch(LAUNCHER_ICON_ASSET_URL);
+    if (icoResp.ok) {
+      const icoBuf = await icoResp.arrayBuffer();
+      zip.file('app.ico', icoBuf);
+      zip.file(`${assetsDir}/assets/app.ico`, icoBuf);
+    }
+  } catch {
+    // Non-browser environment skips fetch
+  }
+
+  // Embed bundled hero, crest, logo, and siege artwork into Data/launcher/assets/
   try {
     const { BUNDLED_LAUNCHER_ASSETS } = await import('./bundledAssets');
     await Promise.all(

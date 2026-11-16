@@ -24,7 +24,9 @@ import {
   generateVersionDat,
   normalizeAssetsDir,
   resolveClientZipUrl,
+  resolveExternalLink,
   resolveWebServerOrigin,
+  sanitizeExternalLinkInput,
 } from './src/lib/launcherIni';
 import {
   buildMainExeCliArgs,
@@ -60,6 +62,14 @@ import {
   generateXamppIndexPhp,
   generateXamppSetupMd,
 } from './src/lib/xamppGenerator';
+import {
+  compareVersions,
+  type DiskUpdateFileInfo,
+  inferPatchCategory,
+  mergeDiskFilesIntoPatches,
+  normalizeRelativePatchPath,
+  shouldIgnoreUpdateFile,
+} from './src/lib/updateFolder';
 import type {
   AutoUpdateManifest,
   ChatChannel,
@@ -67,6 +77,7 @@ import type {
   ClientOptions,
   DiscordConfig,
   FullClientZipPackage,
+  LauncherUpdateInfo,
   LocalFileMap,
   MainExeRequirements,
   NewsItem,
@@ -80,9 +91,260 @@ import type {
 const PORT = 3000;
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.join(DATA_DIR, 'webserver-state.json');
+const UPDATES_DIR = path.resolve(process.cwd(), 'updates');
+const LAUNCHER_UPDATE_DIR = path.join(UPDATES_DIR, 'launcher');
 
 function computeSha256(buf: Buffer): string {
   return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function resolveDiskPatchPath(serverId: string, relativePath: string): string | null {
+  const safeId = path.basename(serverId.replace(/[^a-zA-Z0-9._-]/g, ''));
+  if (!safeId) return null;
+  const serverDir = path.resolve(UPDATES_DIR, safeId);
+  const cleanRel = normalizeRelativePatchPath(relativePath);
+  if (!cleanRel || cleanRel.includes('..')) return null;
+  const target = path.resolve(serverDir, cleanRel);
+  if (!target.startsWith(serverDir + path.sep) && target !== serverDir) return null;
+  return target;
+}
+
+function findLauncherDiskBinary(): { filePath: string; fileName: string } | null {
+  if (!fs.existsSync(LAUNCHER_UPDATE_DIR)) return null;
+  try {
+    const entries = fs.readdirSync(LAUNCHER_UPDATE_DIR, { withFileTypes: true });
+    const exeMatch = entries.find(
+      (e) => e.isFile() && e.name.toLowerCase() === 'launcher.exe'
+    );
+    if (exeMatch) {
+      return {
+        filePath: path.join(LAUNCHER_UPDATE_DIR, exeMatch.name),
+        fileName: exeMatch.name,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function ensureUpdateFoldersExist(targetState: WebServerState): void {
+  fs.mkdirSync(UPDATES_DIR, { recursive: true });
+  fs.mkdirSync(LAUNCHER_UPDATE_DIR, { recursive: true });
+  const launcherGuide = path.join(LAUNCHER_UPDATE_DIR, 'DROP-FILES-HERE.txt');
+  if (!fs.existsSync(launcherGuide)) {
+    fs.writeFileSync(
+      launcherGuide,
+      [
+        'MuOnline Launcher Self-Update Drop Folder',
+        '=======================================',
+        'Drop your newly compiled Launcher.exe here (updates/launcher/Launcher.exe).',
+        'The WebServer automatically detects it, computes CRC32 + SHA-256,',
+        'and pushes Launcher self-updates to connected clients via /api/launcher-update.',
+        'Optional: place version.txt containing e.g. 2.4.1 to set the exact release version.',
+      ].join('\n') + '\n',
+      'utf8'
+    );
+  }
+  for (const srv of targetState.servers) {
+    const srvDir = path.join(UPDATES_DIR, srv.id);
+    fs.mkdirSync(srvDir, { recursive: true });
+    const guidePath = path.join(srvDir, 'DROP-FILES-HERE.txt');
+    if (!fs.existsSync(guidePath)) {
+      fs.writeFileSync(
+        guidePath,
+        [
+          `${srv.config.serverName} (${srv.shortCode}) — Client Update Drop Folder`,
+          '==================================================================',
+          `Drop updated client files and folders directly inside updates/${srv.id}/`,
+          'Examples:',
+          `  updates/${srv.id}/main.exe`,
+          `  updates/${srv.id}/Main.dll`,
+          `  updates/${srv.id}/Data/Local/ServerList.bmd`,
+          `  updates/${srv.id}/Data/World1/EncTerrain1.att`,
+          '',
+          'The WebServer automatically detects files, computes IEEE CRC32 + SHA-256,',
+          'updates the manifest, and updates Launcher.exe clients automatically.',
+        ].join('\n') + '\n',
+        'utf8'
+      );
+    }
+  }
+}
+
+function walkDiskUpdateFiles(rootDir: string): DiskUpdateFileInfo[] {
+  if (!fs.existsSync(rootDir)) return [];
+  const results: DiskUpdateFileInfo[] = [];
+  const visit = (dir: string, relBase: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (!entry.name.startsWith('.')) visit(full, rel);
+      } else if (entry.isFile()) {
+        if (shouldIgnoreUpdateFile(rel)) continue;
+        try {
+          const buf = fs.readFileSync(full);
+          const stat = fs.statSync(full);
+          results.push({
+            relativePath: normalizeRelativePatchPath(rel),
+            sizeBytes: buf.byteLength,
+            crc32: computeCrc32Bytes(buf),
+            sha256: computeSha256(buf),
+            updatedAt: stat.mtime.toISOString(),
+          });
+        } catch {
+          // Ignore file currently locked while being copied
+        }
+      }
+    }
+  };
+  visit(rootDir, '');
+  return results;
+}
+
+function syncLauncherUpdateState(
+  currentState: WebServerState,
+  autoBumpOnBinaryChange: boolean
+): { launcherUpdate: LauncherUpdateInfo; changed: boolean } {
+  const primary = getActiveServer(currentState);
+  const existing = currentState.launcherUpdate;
+  const baseVersion = existing?.version || primary.config.minLauncherVersion || '2.4.0';
+  const versionTxtPath = path.join(LAUNCHER_UPDATE_DIR, 'version.txt');
+  let explicitVersion = '';
+  if (fs.existsSync(versionTxtPath)) {
+    try {
+      explicitVersion = fs.readFileSync(versionTxtPath, 'utf8').trim().replace(/^v/i, '');
+    } catch {
+      explicitVersion = '';
+    }
+  }
+
+  const foundExe = findLauncherDiskBinary();
+  if (foundExe) {
+    const buf = fs.readFileSync(foundExe.filePath);
+    const stat = fs.statSync(foundExe.filePath);
+    const crc32 = computeCrc32Bytes(buf);
+    const sha256 = computeSha256(buf);
+    const binaryChanged =
+      !existing?.hasDiskBinary ||
+      existing.sha256 !== sha256 ||
+      existing.sizeBytes !== buf.byteLength;
+
+    let nextVer = explicitVersion || baseVersion;
+    if (!explicitVersion && binaryChanged && autoBumpOnBinaryChange) {
+      nextVer = bumpPatchVersion(baseVersion);
+    }
+
+    const nextInfo: LauncherUpdateInfo = {
+      version: nextVer,
+      executableName: foundExe.fileName,
+      sizeBytes: buf.byteLength,
+      crc32,
+      sha256,
+      releaseNotes:
+        existing?.releaseNotes ||
+        'Launcher.exe binary updated automatically from updates/launcher/.',
+      updatedAt: stat.mtime.toISOString(),
+      hasDiskBinary: true,
+      source: 'disk',
+    };
+    const changed =
+      !existing ||
+      existing.hasDiskBinary !== nextInfo.hasDiskBinary ||
+      existing.sha256 !== nextInfo.sha256 ||
+      existing.version !== nextInfo.version;
+    return { launcherUpdate: nextInfo, changed };
+  }
+
+  const kitFallback: LauncherUpdateInfo = {
+    version: explicitVersion || baseVersion,
+    executableName: 'Launcher.exe',
+    sizeBytes: existing?.hasDiskBinary ? 0 : (existing?.sizeBytes ?? 0),
+    crc32: existing?.hasDiskBinary ? '' : (existing?.crc32 ?? ''),
+    sha256: existing?.hasDiskBinary ? '' : (existing?.sha256 ?? ''),
+    releaseNotes:
+      existing?.releaseNotes ||
+      'Drop compiled Launcher.exe into updates/launcher/ to push self-updates to players.',
+    updatedAt: existing?.updatedAt || new Date().toISOString(),
+    hasDiskBinary: false,
+    source: 'kit',
+  };
+  const changed =
+    !existing ||
+    existing.hasDiskBinary !== false ||
+    existing.version !== kitFallback.version;
+  return { launcherUpdate: kitFallback, changed };
+}
+
+function scanAndSyncAllUpdateFolders(
+  currentState: WebServerState,
+  options?: { autoBumpOnChange?: boolean; targetServerId?: string }
+): {
+  state: WebServerState;
+  changed: boolean;
+  stats: { added: number; updated: number; removed: number; totalDiskFiles: number };
+} {
+  ensureUpdateFoldersExist(currentState);
+  let stateChanged = false;
+  let totalAdded = 0;
+  let totalUpdated = 0;
+  let totalRemoved = 0;
+  let totalDiskFiles = 0;
+
+  const nextServers = currentState.servers.map((srv) => {
+    if (options?.targetServerId && srv.id !== options.targetServerId) {
+      return srv;
+    }
+    const srvDir = path.join(UPDATES_DIR, srv.id);
+    const diskFiles = walkDiskUpdateFiles(srvDir);
+    totalDiskFiles += diskFiles.length;
+    const merged = mergeDiskFilesIntoPatches(srv.patches, diskFiles, srv.config.clientVersion);
+    totalAdded += merged.added;
+    totalUpdated += merged.updated;
+    totalRemoved += merged.removed;
+    if (!merged.changed) return srv;
+
+    stateChanged = true;
+    const nextVersion = options?.autoBumpOnChange
+      ? bumpPatchVersion(srv.config.clientVersion)
+      : srv.config.clientVersion;
+
+    return {
+      ...srv,
+      config: {
+        ...srv.config,
+        clientVersion: nextVersion,
+      },
+      patches: merged.patches,
+    };
+  });
+
+  const baseForLauncher: WebServerState = {
+    ...currentState,
+    servers: nextServers,
+  };
+  const syncedLauncher = syncLauncherUpdateState(
+    baseForLauncher,
+    Boolean(options?.autoBumpOnChange)
+  );
+  if (syncedLauncher.changed) stateChanged = true;
+
+  const nextState: WebServerState = {
+    ...baseForLauncher,
+    launcherUpdate: syncedLauncher.launcherUpdate,
+  };
+
+  return {
+    state: nextState,
+    changed: stateChanged,
+    stats: {
+      added: totalAdded,
+      updated: totalUpdated,
+      removed: totalRemoved,
+      totalDiskFiles,
+    },
+  };
 }
 
 const ASSET_DISK_FILES: Record<string, string> = {
@@ -106,6 +368,14 @@ const ASSET_DISK_FILES: Record<string, string> = {
     process.cwd(),
     'src/assets/images/mu_siege_banner_1794593915627.jpg'
   ),
+  'logo_zendamu.png': path.resolve(
+    process.cwd(),
+    'public/assets/aistudio/Caballero_Alado_del_Emblema_ZENDA_MU_eceffcc0.png'
+  ),
+  'app.ico': path.resolve(
+    process.cwd(),
+    'public/assets/aistudio/launcher_app.ico'
+  ),
   ...Object.fromEntries(
     MU_CHARACTER_CLASSES.map((cls) => [
       cls.assetName,
@@ -114,7 +384,32 @@ const ASSET_DISK_FILES: Record<string, string> = {
   ),
 };
 
-function getPatchBuffer(entry: Pick<PatchEntry, 'relativePath' | 'content'>): Buffer {
+function buildLauncherAssetsManifest(origin: string) {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  return Object.entries(ASSET_DISK_FILES)
+    .filter(([, diskPath]) => fs.existsSync(diskPath))
+    .map(([name, diskPath]) => {
+      const buf = fs.readFileSync(diskPath);
+      return {
+        name,
+        sizeBytes: buf.byteLength,
+        crc32: computeCrc32Bytes(buf),
+        url: `${cleanOrigin}/api/launcher-assets/${encodeURIComponent(name)}`,
+        phpUrl: `${cleanOrigin}/api.php?route=launcher_asset&file=${encodeURIComponent(name)}`,
+      };
+    });
+}
+
+function getPatchBuffer(
+  entry: Pick<PatchEntry, 'relativePath' | 'content'>,
+  serverId?: string
+): Buffer {
+  if (serverId) {
+    const diskPatchPath = resolveDiskPatchPath(serverId, entry.relativePath);
+    if (diskPatchPath && fs.existsSync(diskPatchPath) && fs.statSync(diskPatchPath).isFile()) {
+      return fs.readFileSync(diskPatchPath);
+    }
+  }
   const fileName = path.basename(entry.relativePath.replace(/\\/g, '/')).toLowerCase();
   const diskPath = ASSET_DISK_FILES[fileName];
   if (diskPath && fs.existsSync(diskPath)) {
@@ -129,7 +424,7 @@ function hydrateSeedChecksums(seed: WebServerState): WebServerState {
     servers: seed.servers.map((srv) => ({
       ...srv,
       patches: srv.patches.map((p) => {
-        const buf = getPatchBuffer(p);
+        const buf = getPatchBuffer(p, srv.id);
         return {
           ...p,
           sizeBytes: buf.byteLength,
@@ -238,6 +533,7 @@ function loadState(): WebServerState {
       networkName: parsed.networkName || defaultSeed.networkName,
       activeServerId: parsed.activeServerId || defaultSeed.activeServerId,
       servers: mergedServers,
+      launcherUpdate: parsed.launcherUpdate,
     };
   } catch {
     fs.writeFileSync(STATE_FILE, JSON.stringify(defaultSeed, null, 2), 'utf8');
@@ -299,9 +595,48 @@ function updateServerInState(
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '50mb' }));
 
   let state = loadState();
+  const bootScan = scanAndSyncAllUpdateFolders(state, { autoBumpOnChange: false });
+  state = bootScan.state;
+  if (bootScan.changed) saveState(state);
+
+  let lastDiskScanMs = Date.now();
+  let lastDiskScanAt = new Date().toISOString();
+  const runDiskRescan = (force: boolean, targetServerId?: string, autoBump = true) => {
+    const now = Date.now();
+    if (!force && now - lastDiskScanMs < 900) return { added: 0, updated: 0, removed: 0, totalDiskFiles: 0 };
+    lastDiskScanMs = now;
+    lastDiskScanAt = new Date().toISOString();
+    const res = scanAndSyncAllUpdateFolders(state, {
+      autoBumpOnChange: autoBump,
+      targetServerId,
+    });
+    if (res.changed) {
+      state = res.state;
+      saveState(state);
+    } else if (res.state.launcherUpdate) {
+      state = res.state;
+    }
+    return res.stats;
+  };
+
+  let watchTimer: NodeJS.Timeout | null = null;
+  try {
+    fs.watch(UPDATES_DIR, { recursive: true }, () => {
+      if (watchTimer) clearTimeout(watchTimer);
+      watchTimer = setTimeout(() => {
+        try {
+          runDiskRescan(true, undefined, true);
+        } catch {
+          // Ignore transient read errors while files are still being written
+        }
+      }, 250);
+    });
+  } catch {
+    // Fallback request-time scanner handles environments without recursive fs.watch
+  }
 
   const resolveServer = (serverId?: string): ServerProfile | undefined => {
     if (!serverId) return getActiveServer(state);
@@ -310,7 +645,229 @@ async function startServer() {
 
   // Full Multi-Server WebServer state
   app.get('/api/state', (_req, res) => {
+    runDiskRescan(false);
     res.json(state);
+  });
+
+  // Dedicated Launcher Self-Update endpoint & binary stream
+  app.get('/api/launcher-update', (req, res) => {
+    runDiskRescan(false);
+    const origin = getRequestOrigin(req);
+    const primary = getActiveServer(state);
+    const resolved = resolveWebServerOrigin(primary.config, origin);
+    const info = state.launcherUpdate ?? {
+      version: primary.config.minLauncherVersion || '2.4.0',
+      executableName: 'Launcher.exe',
+      sizeBytes: 0,
+      crc32: '',
+      sha256: '',
+      releaseNotes: 'Drop Launcher.exe into updates/launcher/ to publish a self-update.',
+      updatedAt: new Date().toISOString(),
+      hasDiskBinary: false,
+      source: 'kit' as const,
+    };
+    res.json({
+      ...info,
+      downloadUrl: `${resolved.baseUrl}/api/launcher-update/download`,
+      phpDownloadUrl: `${resolved.baseUrl}/api.php?route=launcher_update_download`,
+    });
+  });
+
+  app.get('/api/launcher-update/download', (_req, res) => {
+    runDiskRescan(true);
+    const found = findLauncherDiskBinary();
+    if (!found || !fs.existsSync(found.filePath)) {
+      res.status(404).json({
+        error: 'No Launcher.exe binary found in updates/launcher/. Compile dist/Launcher.exe and drop or upload it first.',
+      });
+      return;
+    }
+    const buf = fs.readFileSync(found.filePath);
+    const info = state.launcherUpdate;
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Length', String(buf.byteLength));
+    res.setHeader('X-Mu-CRC32', computeCrc32Bytes(buf));
+    res.setHeader('X-Mu-SHA256', computeSha256(buf));
+    res.setHeader('X-Mu-Launcher-Version', info?.version || '2.4.0');
+    res.setHeader('Content-Disposition', `attachment; filename="${found.fileName}"`);
+    res.send(buf);
+  });
+
+  app.post('/api/admin/launcher-update', (req, res) => {
+    const body = req.body as {
+      version?: string;
+      releaseNotes?: string;
+      contentBase64?: string;
+      bumpVersion?: boolean;
+      executableName?: string;
+    };
+    ensureUpdateFoldersExist(state);
+    const primary = getActiveServer(state);
+    const currentVer = state.launcherUpdate?.version || primary.config.minLauncherVersion || '2.4.0';
+
+    if (body.contentBase64) {
+      const cleaned = body.contentBase64.includes(',')
+        ? body.contentBase64.split(',').pop() || ''
+        : body.contentBase64;
+      const binBuf = Buffer.from(cleaned, 'base64');
+      if (binBuf.byteLength === 0) {
+        res.status(400).json({ error: 'Uploaded Launcher binary is empty.' });
+        return;
+      }
+      const destExe = path.join(LAUNCHER_UPDATE_DIR, 'Launcher.exe');
+      fs.writeFileSync(destExe, binBuf);
+    }
+
+    const nextVer = body.version?.trim()
+      ? body.version.trim().replace(/^v/i, '')
+      : body.bumpVersion
+        ? bumpPatchVersion(currentVer)
+        : currentVer;
+
+    if (nextVer) {
+      fs.writeFileSync(path.join(LAUNCHER_UPDATE_DIR, 'version.txt'), `${nextVer}\n`, 'utf8');
+    }
+
+    const found = findLauncherDiskBinary();
+    const binBuf = found && fs.existsSync(found.filePath) ? fs.readFileSync(found.filePath) : null;
+
+    const nextInfo: LauncherUpdateInfo = {
+      version: nextVer,
+      executableName: body.executableName?.trim() || found?.fileName || 'Launcher.exe',
+      sizeBytes: binBuf ? binBuf.byteLength : 0,
+      crc32: binBuf ? computeCrc32Bytes(binBuf) : '',
+      sha256: binBuf ? computeSha256(binBuf) : '',
+      releaseNotes:
+        body.releaseNotes?.trim() ||
+        state.launcherUpdate?.releaseNotes ||
+        'Launcher self-update published.',
+      updatedAt: new Date().toISOString(),
+      hasDiskBinary: Boolean(binBuf),
+      source: binBuf ? 'disk' : 'kit',
+    };
+
+    const nextServers = state.servers.map((s) =>
+      compareVersions(nextVer, s.config.minLauncherVersion) > 0
+        ? { ...s, config: { ...s.config, minLauncherVersion: nextVer } }
+        : s
+    );
+
+    state = {
+      ...state,
+      servers: nextServers,
+      launcherUpdate: nextInfo,
+    };
+    saveState(state);
+    res.json({ launcherUpdate: nextInfo, state });
+  });
+
+  app.get('/api/admin/update-folders', (_req, res) => {
+    const stats = runDiskRescan(true, undefined, false);
+    res.json({
+      updatesRoot: UPDATES_DIR,
+      launcherFolder: LAUNCHER_UPDATE_DIR,
+      lastScannedAt: lastDiskScanAt,
+      stats,
+      launcherUpdate: state.launcherUpdate,
+      folders: state.servers.map((s) => ({
+        serverId: s.id,
+        serverName: s.config.serverName,
+        shortCode: s.shortCode,
+        folderPath: path.join(UPDATES_DIR, s.id),
+        relativeFolder: `updates/${s.id}/`,
+        diskFilesCount: s.patches.filter((p) => p.source === 'disk').length,
+        totalManifestCount: s.patches.length,
+        clientVersion: s.config.clientVersion,
+      })),
+    });
+  });
+
+  app.post('/api/admin/scan-all-updates', (_req, res) => {
+    const stats = runDiskRescan(true, undefined, true);
+    res.json({ ok: true, lastScannedAt: lastDiskScanAt, stats, state });
+  });
+
+  app.post('/api/admin/servers/:serverId/scan-updates', (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const stats = runDiskRescan(true, srv.id, true);
+    res.json({
+      ok: true,
+      serverId: srv.id,
+      folderPath: path.join(UPDATES_DIR, srv.id),
+      lastScannedAt: lastDiskScanAt,
+      stats,
+      state,
+    });
+  });
+
+  // Hosted single-EXE launcher configuration + launcher.ini + UI asset manifest
+  app.get('/api/launcher-config', (req, res) => {
+    runDiskRescan(false);
+    const origin = getRequestOrigin(req);
+    const primary = getActiveServer(state);
+    const safeServers = state.servers.map((s) => ({
+      ...s,
+      discord: {
+        ...s.discord,
+        webhookUrl: s.discord.webhookUrl ? '***CONFIGURED***' : '',
+      },
+    }));
+    res.json({
+      networkName: state.networkName,
+      activeServerId: state.activeServerId,
+      launcherAssetsDir: normalizeAssetsDir(primary.config.launcherAssetsDir),
+      launcherIni: generateLauncherIni(state, origin),
+      launcherUpdate: {
+        ...(state.launcherUpdate ?? {
+          version: primary.config.minLauncherVersion || '2.4.0',
+          executableName: 'Launcher.exe',
+          sizeBytes: 0,
+          crc32: '',
+          sha256: '',
+          releaseNotes: '',
+          updatedAt: new Date().toISOString(),
+          hasDiskBinary: false,
+          source: 'kit',
+        }),
+        downloadUrl: `${origin.replace(/\/+$/, '')}/api/launcher-update/download`,
+        phpDownloadUrl: `${origin.replace(/\/+$/, '')}/api.php?route=launcher_update_download`,
+      },
+      assets: buildLauncherAssetsManifest(origin),
+      servers: safeServers,
+      generatedAt: new Date().toISOString(),
+    });
+  });
+
+  // Hosted Launcher UI assets manifest & binary files (used by single-EXE first-run self-installer)
+  app.get('/api/launcher-assets', (req, res) => {
+    res.json({ assets: buildLauncherAssetsManifest(getRequestOrigin(req)) });
+  });
+
+  app.get('/api/launcher-assets/:fileName', (req, res) => {
+    const rawName = path.basename(req.params.fileName || '');
+    const matchEntry = Object.entries(ASSET_DISK_FILES).find(
+      ([assetName]) => assetName.toLowerCase() === rawName.toLowerCase()
+    );
+    if (!matchEntry || !fs.existsSync(matchEntry[1])) {
+      res.status(404).json({ error: `Launcher asset '${rawName}' not found.` });
+      return;
+    }
+    const [assetName, diskPath] = matchEntry;
+    const buf = fs.readFileSync(diskPath);
+    const lowerName = assetName.toLowerCase();
+    const contentType = lowerName.endsWith('.ico')
+      ? 'image/x-icon'
+      : lowerName.endsWith('.png')
+        ? 'image/png'
+        : 'image/jpeg';
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Length', String(buf.byteLength));
+    res.setHeader('X-Mu-CRC32', computeCrc32Bytes(buf));
+    res.send(buf);
   });
 
   // Switch default active server on WebServer
@@ -413,6 +970,7 @@ async function startServer() {
       servers: [...state.servers, newServer],
       activeServerId: id,
     };
+    ensureUpdateFoldersExist(state);
     saveState(state);
     res.json(state);
   });
@@ -440,6 +998,7 @@ async function startServer() {
 
   // Public AutoUpdate manifests (per-server and active alias)
   app.get('/api/servers/:serverId/manifest', (req, res) => {
+    runDiskRescan(false, req.params.serverId);
     const srv = resolveServer(req.params.serverId);
     if (!srv) {
       res.status(404).json({ error: 'Server not found.' });
@@ -449,12 +1008,15 @@ async function startServer() {
   });
 
   app.get('/api/manifest', (req, res) => {
-    const srv = resolveServer(req.query.serverId as string | undefined) ?? getActiveServer(state);
+    const qId = req.query.serverId as string | undefined;
+    runDiskRescan(false, qId);
+    const srv = resolveServer(qId) ?? getActiveServer(state);
     res.json(buildPublicManifest(srv, getRequestOrigin(req)));
   });
 
   // Classic PatchList.txt (per-server and active alias)
   app.get('/api/servers/:serverId/patchlist.txt', (req, res) => {
+    runDiskRescan(false, req.params.serverId);
     const srv = resolveServer(req.params.serverId);
     if (!srv) {
       res.status(404).send('Server not found');
@@ -467,6 +1029,7 @@ async function startServer() {
   });
 
   app.get('/api/patchlist.txt', (req, res) => {
+    runDiskRescan(false);
     const srv = getActiveServer(state);
     const origin = getRequestOrigin(req);
     const updateBaseUrl =
@@ -522,6 +1085,7 @@ async function startServer() {
   // FULL CLIENT .ZIP ARCHIVE ENDPOINT (Distinct from incremental AutoUpdates!)
   // Builds and streams a real .zip archive per server containing base client, main.exe, DLLs, Data/, config.ini or Settings.ini, and Data/launcher/
   app.get('/api/servers/:serverId/client-package.zip', async (req, res) => {
+    runDiskRescan(false, req.params.serverId);
     const srv = resolveServer(req.params.serverId);
     if (!srv) {
       res.status(404).json({ error: 'Server not found.' });
@@ -532,10 +1096,10 @@ async function startServer() {
     const assetsDir = normalizeAssetsDir(srv.config.launcherAssetsDir);
     const zip = new JSZip();
 
-    // Base client binaries, DLLs, BMD tables & assets
+    // Base client binaries, DLLs, BMD tables & assets (disk drop-folder preferred)
     for (const patch of srv.patches) {
       const cleanRel = patch.relativePath.replace(/^\/+/, '');
-      zip.file(cleanRel, getPatchBuffer(patch));
+      zip.file(cleanRel, getPatchBuffer(patch, srv.id));
     }
 
     // Standard MuOnline base client directories included inside the .zip installation archive
@@ -575,21 +1139,37 @@ async function startServer() {
     res.send(archiveBuf);
   });
 
-  // Serve real downloadable delta patch files per server & active alias
+  // Serve real downloadable delta patch files per server & active alias (disk drop-folder first!)
   const handlePatchDownload = (srv: ServerProfile | undefined, relPath: string, res: express.Response) => {
     if (!srv) {
       res.status(404).json({ error: 'Server not found.' });
       return;
     }
+    const cleanRel = normalizeRelativePatchPath(relPath);
+    const diskPath = resolveDiskPatchPath(srv.id, cleanRel);
+    if (diskPath && fs.existsSync(diskPath) && fs.statSync(diskPath).isFile()) {
+      const diskPayload = fs.readFileSync(diskPath);
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Length', String(diskPayload.byteLength));
+      res.setHeader('X-Mu-CRC32', computeCrc32Bytes(diskPayload));
+      res.setHeader('X-Mu-SHA256', computeSha256(diskPayload));
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${path.basename(diskPath)}"`
+      );
+      res.send(diskPayload);
+      return;
+    }
     const entry = srv.patches.find(
-      (p) => p.relativePath.replace(/\\/g, '/').toLowerCase() === relPath.toLowerCase()
+      (p) => p.relativePath.replace(/\\/g, '/').toLowerCase() === cleanRel.toLowerCase()
     );
     if (!entry) {
       res.status(404).json({ error: `Patch file '${relPath}' not found in manifest.` });
       return;
     }
-    const payload = getPatchBuffer(entry);
+    const payload = getPatchBuffer(entry, srv.id);
     res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Length', String(payload.byteLength));
     res.setHeader('X-Mu-CRC32', entry.crc32);
     res.setHeader('X-Mu-SHA256', entry.sha256);
     res.setHeader(
@@ -600,17 +1180,19 @@ async function startServer() {
   };
 
   app.get('/api/servers/:serverId/updates/*', (req, res) => {
+    runDiskRescan(false, req.params.serverId);
     const prefix = `/api/servers/${req.params.serverId}/updates/`;
     const relPath = decodeURIComponent(req.path.slice(prefix.length)).replace(/^\/+/, '');
     handlePatchDownload(resolveServer(req.params.serverId), relPath, res);
   });
 
   app.get('/api/updates/*', (req, res) => {
+    runDiskRescan(false);
     const relPath = decodeURIComponent(req.path.replace(/^\/api\/updates\//, '')).replace(/^\/+/, '');
     handlePatchDownload(getActiveServer(state), relPath, res);
   });
 
-  // Admin: update general WebServer & Full Client .zip config for a server
+  // Admin: update general WebServer, button links & Full Client .zip config for a server
   const handleUpdateConfig = (serverId: string, body: Partial<ServerConfig>, res: express.Response) => {
     if (!resolveServer(serverId)) {
       res.status(404).json({ error: 'Server not found.' });
@@ -625,10 +1207,66 @@ async function startServer() {
       res.status(400).json({ error: 'ConnectServer port must be between 1 and 65535.' });
       return;
     }
-    state = updateServerInState(state, serverId, (srv) => ({
-      ...srv,
-      config: { ...srv.config, ...body, connectServerPort: port },
-    }));
+
+    const linkFields: Array<keyof Pick<ServerConfig, 'websiteUrl' | 'discordUrl' | 'registerUrl' | 'storeUrl' | 'rankingsUrl'>> = [
+      'websiteUrl',
+      'discordUrl',
+      'registerUrl',
+      'storeUrl',
+      'rankingsUrl',
+    ];
+    for (const key of linkFields) {
+      const rawVal = body[key];
+      if (typeof rawVal === 'string' && rawVal.trim().length > 0 && !sanitizeExternalLinkInput(rawVal)) {
+        res.status(400).json({ error: `Invalid URL scheme for ${key}. Use http://, https://, or a relative /path.` });
+        return;
+      }
+    }
+
+    state = updateServerInState(state, serverId, (srv) => {
+      const nextWebsite =
+        typeof body.websiteUrl === 'string'
+          ? sanitizeExternalLinkInput(body.websiteUrl)
+          : srv.config.websiteUrl;
+      const nextDiscordUrl =
+        typeof body.discordUrl === 'string'
+          ? sanitizeExternalLinkInput(body.discordUrl)
+          : srv.config.discordUrl;
+      const nextRegisterUrl =
+        typeof body.registerUrl === 'string'
+          ? sanitizeExternalLinkInput(body.registerUrl)
+          : srv.config.registerUrl;
+      const nextStoreUrl =
+        typeof body.storeUrl === 'string'
+          ? sanitizeExternalLinkInput(body.storeUrl)
+          : srv.config.storeUrl;
+      const nextRankingsUrl =
+        typeof body.rankingsUrl === 'string'
+          ? sanitizeExternalLinkInput(body.rankingsUrl)
+          : srv.config.rankingsUrl;
+
+      const resolvedDiscord = nextDiscordUrl
+        ? resolveExternalLink(nextDiscordUrl, nextWebsite || srv.config.websiteUrl, '')
+        : srv.discord.inviteUrl;
+
+      return {
+        ...srv,
+        config: {
+          ...srv.config,
+          ...body,
+          connectServerPort: port,
+          websiteUrl: nextWebsite,
+          discordUrl: nextDiscordUrl,
+          registerUrl: nextRegisterUrl,
+          storeUrl: nextStoreUrl,
+          rankingsUrl: nextRankingsUrl,
+        },
+        discord:
+          typeof body.discordUrl === 'string' && nextDiscordUrl
+            ? { ...srv.discord, inviteUrl: resolvedDiscord }
+            : srv.discord,
+      };
+    });
     saveState(state);
     res.json(state);
   };
@@ -717,7 +1355,7 @@ async function startServer() {
     res.json(state);
   });
 
-  // Admin: add/update patch file in a server's AutoUpdate manifest
+  // Admin: add/update patch file in a server's AutoUpdate manifest & disk drop folder
   const handleAddPatch = (serverId: string, req: express.Request, res: express.Response) => {
     const srv = resolveServer(serverId);
     if (!srv) {
@@ -731,16 +1369,38 @@ async function startServer() {
       version?: string;
       required?: boolean;
       content?: string;
+      contentBase64?: string;
+      writeToDisk?: boolean;
     };
 
-    const relativePath = (body.relativePath ?? '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
+    const relativePath = normalizeRelativePatchPath(body.relativePath ?? '');
     if (!relativePath || relativePath.includes('..')) {
       res.status(400).json({ error: 'Valid relative client path is required (e.g. Data/Local/Item.bmd).' });
       return;
     }
 
-    const content = body.content && body.content.length > 0 ? body.content : `${relativePath}@${Date.now()}`;
-    const buf = Buffer.from(content, 'utf8');
+    let buf: Buffer;
+    let isBinaryUpload = false;
+    if (body.contentBase64 && body.contentBase64.length > 0) {
+      const b64 = body.contentBase64.includes(',')
+        ? body.contentBase64.split(',').pop() || ''
+        : body.contentBase64;
+      buf = Buffer.from(b64, 'base64');
+      isBinaryUpload = true;
+    } else {
+      const content = body.content && body.content.length > 0 ? body.content : `${relativePath}@${Date.now()}`;
+      buf = Buffer.from(content, 'utf8');
+    }
+
+    const writeToDisk = body.writeToDisk !== false;
+    if (writeToDisk) {
+      const targetDiskPath = resolveDiskPatchPath(srv.id, relativePath);
+      if (targetDiskPath) {
+        fs.mkdirSync(path.dirname(targetDiskPath), { recursive: true });
+        fs.writeFileSync(targetDiskPath, buf);
+      }
+    }
+
     const crc32 = computeCrc32Bytes(buf);
     const sha256 = computeSha256(buf);
     const now = new Date().toISOString();
@@ -748,20 +1408,21 @@ async function startServer() {
     const existingIdx = srv.patches.findIndex(
       (p) =>
         (body.id && p.id === body.id) ||
-        p.relativePath.toLowerCase() === relativePath.toLowerCase()
+        normalizeRelativePatchPath(p.relativePath).toLowerCase() === relativePath.toLowerCase()
     );
 
     const entry: PatchEntry = {
       id: existingIdx >= 0 ? srv.patches[existingIdx].id : `patch-${crypto.randomUUID().slice(0, 8)}`,
       relativePath,
-      category: body.category ?? 'data',
+      category: body.category ?? inferPatchCategory(relativePath),
       version: (body.version ?? srv.config.clientVersion).trim() || srv.config.clientVersion,
       sizeBytes: buf.byteLength,
       crc32,
       sha256,
       required: Boolean(body.required ?? true),
       updatedAt: now,
-      content,
+      content: isBinaryUpload || writeToDisk ? undefined : buf.toString('utf8'),
+      source: writeToDisk ? 'disk' : 'manual',
     };
 
     const nextPatches = [...srv.patches];
@@ -787,11 +1448,22 @@ async function startServer() {
       res.status(404).json({ error: 'Server not found.' });
       return;
     }
-    const nextPatches = srv.patches.filter((p) => p.id !== req.params.id);
-    if (nextPatches.length === srv.patches.length) {
+    const targetPatch = srv.patches.find((p) => p.id === req.params.id);
+    if (!targetPatch) {
       res.status(404).json({ error: 'Patch entry not found.' });
       return;
     }
+    if (targetPatch.source === 'disk') {
+      const diskPath = resolveDiskPatchPath(srv.id, targetPatch.relativePath);
+      if (diskPath && fs.existsSync(diskPath)) {
+        try {
+          fs.unlinkSync(diskPath);
+        } catch {
+          // Ignore file removal error
+        }
+      }
+    }
+    const nextPatches = srv.patches.filter((p) => p.id !== req.params.id);
     state = updateServerInState(state, srv.id, (cur) => ({ ...cur, patches: nextPatches }));
     saveState(state);
     res.json(state);
@@ -1122,15 +1794,28 @@ async function startServer() {
       return;
     }
     const incoming = req.body as Partial<DiscordConfig>;
+    if (
+      typeof incoming.inviteUrl === 'string' &&
+      incoming.inviteUrl.trim().length > 0 &&
+      !sanitizeExternalLinkInput(incoming.inviteUrl)
+    ) {
+      res.status(400).json({ error: 'Invalid Discord invite URL scheme.' });
+      return;
+    }
+    const cleanInvite =
+      typeof incoming.inviteUrl === 'string'
+        ? sanitizeExternalLinkInput(incoming.inviteUrl)
+        : undefined;
     state = updateServerInState(state, srv.id, (cur) => ({
       ...cur,
       config: {
         ...cur.config,
-        discordUrl: incoming.inviteUrl?.trim() || cur.config.discordUrl,
+        discordUrl: cleanInvite && cleanInvite.length > 0 ? cleanInvite : cur.config.discordUrl,
       },
       discord: {
         ...cur.discord,
         ...incoming,
+        ...(cleanInvite !== undefined ? { inviteUrl: cleanInvite } : {}),
       },
     }));
     saveState(state);
@@ -1257,9 +1942,28 @@ async function startServer() {
     );
 
     for (const srv of state.servers) {
+      zip.file(
+        `updates/${srv.id}/DROP-FILES-HERE.txt`,
+        `Drop updated client files for ${srv.config.serverName} here (e.g. main.exe, Main.dll, Data/Local/ServerList.bmd, Data/World1/).\n`
+      );
       for (const patch of srv.patches) {
         const cleanRel = patch.relativePath.replace(/^\/+/, '');
-        zip.file(`updates/${srv.id}/${cleanRel}`, getPatchBuffer(patch));
+        zip.file(`updates/${srv.id}/${cleanRel}`, getPatchBuffer(patch, srv.id));
+      }
+    }
+
+    const foundLauncherBin = findLauncherDiskBinary();
+    zip.file(
+      'updates/launcher/DROP-FILES-HERE.txt',
+      'Drop compiled Launcher.exe here to automatically serve Launcher self-updates to connected players.\n'
+    );
+    if (foundLauncherBin && fs.existsSync(foundLauncherBin.filePath)) {
+      zip.file(`updates/launcher/${foundLauncherBin.fileName}`, fs.readFileSync(foundLauncherBin.filePath));
+    }
+
+    for (const [assetName, diskPath] of Object.entries(ASSET_DISK_FILES)) {
+      if (fs.existsSync(diskPath)) {
+        zip.file(`launcher-assets/${assetName}`, fs.readFileSync(diskPath));
       }
     }
 

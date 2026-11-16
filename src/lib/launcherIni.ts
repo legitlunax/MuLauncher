@@ -1,4 +1,4 @@
-import type { ServerConfig, ServerProfile, WebServerState } from './types';
+import type { DiscordConfig, ServerConfig, ServerProfile, WebServerState } from './types';
 
 export interface ParsedLauncherIni {
   webServerHost: string;
@@ -18,9 +18,78 @@ export interface ParsedLauncherIni {
   clientVersion: string;
   minLauncherVersion: string;
   serverCount: number;
+  websiteUrl: string;
+  registerUrl: string;
+  storeUrl: string;
+  rankingsUrl: string;
   discordInviteUrl: string;
   discordChannel: string;
   discordRichPresence: boolean;
+}
+
+export interface ResolvedServerLinks {
+  portalUrl: string;
+  discordUrl: string;
+  registerUrl: string;
+  storeUrl: string;
+  rankingsUrl: string;
+}
+
+export function sanitizeExternalLinkInput(raw?: string): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  if (/^(javascript|vbscript|data):/i.test(trimmed)) return '';
+  return trimmed;
+}
+
+export function resolveExternalLink(
+  rawOrPath: string | undefined,
+  websiteBase: string,
+  defaultPath: string
+): string {
+  const safeBaseRaw = sanitizeExternalLinkInput(websiteBase) || 'https://aethelgardmu.net';
+  const normalizedBase = (/^https?:\/\//i.test(safeBaseRaw) ? safeBaseRaw : `https://${safeBaseRaw}`).replace(
+    /\/+$/,
+    ''
+  );
+  const candidate = sanitizeExternalLinkInput(rawOrPath);
+  if (!candidate) {
+    if (!defaultPath) return normalizedBase;
+    return `${normalizedBase}${defaultPath.startsWith('/') ? defaultPath : `/${defaultPath}`}`;
+  }
+  if (/^https?:\/\//i.test(candidate)) {
+    return candidate;
+  }
+  if (candidate.startsWith('/')) {
+    return `${normalizedBase}${candidate}`;
+  }
+  const firstSlash = candidate.indexOf('/');
+  const head = firstSlash >= 0 ? candidate.slice(0, firstSlash) : candidate;
+  if (head.includes('.') && !/\s/.test(head)) {
+    return `https://${candidate}`;
+  }
+  return `${normalizedBase}/${candidate}`;
+}
+
+export function resolveServerLinks(
+  config: Pick<
+    ServerConfig,
+    'websiteUrl' | 'discordUrl' | 'registerUrl' | 'storeUrl' | 'rankingsUrl'
+  >,
+  discord?: Pick<DiscordConfig, 'inviteUrl'> | null
+): ResolvedServerLinks {
+  const portalUrl = resolveExternalLink(config.websiteUrl, 'https://aethelgardmu.net', '');
+  const discordRaw = sanitizeExternalLinkInput(discord?.inviteUrl) || sanitizeExternalLinkInput(config.discordUrl);
+  const discordUrl = discordRaw
+    ? resolveExternalLink(discordRaw, portalUrl, '')
+    : 'https://discord.gg/aethelgardmu';
+  return {
+    portalUrl,
+    discordUrl,
+    registerUrl: resolveExternalLink(config.registerUrl, portalUrl, '/register'),
+    storeUrl: resolveExternalLink(config.storeUrl, portalUrl, '/store'),
+    rankingsUrl: resolveExternalLink(config.rankingsUrl, portalUrl, '/rankings'),
+  };
 }
 
 export function normalizeAssetsDir(dir: string): string {
@@ -118,6 +187,7 @@ export function generateLauncherIni(
   const assetsDirWin = normalizeAssetsDir(primary.config.launcherAssetsDir).replace(/\//g, '\\');
   const bp = resolved.basePath;
   const wsMode = primary.config.webServerMode === 'xampp' ? 'xampp' : 'node';
+  const primaryLinks = resolveServerLinks(primary.config, primary.discord);
 
   const serverKeys = servers.map((srv, idx) => `Server${idx}=${srv.id}`).join('\n');
   const serverSections = servers
@@ -126,6 +196,7 @@ export function generateLauncherIni(
       const updateUrl =
         srv.config.updateBaseUrl.trim() || `${srvResolved.baseUrl}/api/servers/${srv.id}/updates`;
       const zipUrl = resolveClientZipUrl(srv, srvResolved.baseUrl);
+      const links = resolveServerLinks(srv.config, srv.discord);
       return `[Server.${srv.id}]
 Name=${srv.config.serverName}
 ShortCode=${srv.shortCode}
@@ -144,7 +215,11 @@ ConnectServerPort=${srv.config.connectServerPort}
 CliTemplate=${srv.mainExe.cliTemplate}
 MutexName=${srv.mainExe.mutexName}
 ClientVersion=${srv.config.clientVersion}
-DiscordInvite=${srv.discord?.inviteUrl || srv.config.discordUrl}`;
+WebsiteUrl=${links.portalUrl}
+RegisterUrl=${links.registerUrl}
+StoreUrl=${links.storeUrl}
+RankingsUrl=${links.rankingsUrl}
+DiscordInvite=${links.discordUrl}`;
     })
     .join('\n\n');
 
@@ -180,10 +255,14 @@ HeroImage=${assetsDirWin}\\assets\\${primary.heroAssetName}
 CrestImage=${assetsDirWin}\\assets\\crest.jpg
 SiegeImage=${assetsDirWin}\\assets\\siege.jpg
 MinLauncherVersion=${primary.config.minLauncherVersion}
+WebsiteUrl=${primaryLinks.portalUrl}
+RegisterUrl=${primaryLinks.registerUrl}
+StoreUrl=${primaryLinks.storeUrl}
+RankingsUrl=${primaryLinks.rankingsUrl}
 
 [Discord]
 Enabled=${primary.discord?.enabled ? 1 : 0}
-InviteUrl=${primary.discord?.inviteUrl || primary.config.discordUrl}
+InviteUrl=${primaryLinks.discordUrl}
 GuildId=${primary.discord?.guildId || ''}
 Channel=${primary.discord?.channelName || '#global-chat'}
 RichPresence=${primary.discord?.richPresenceEnabled ? 1 : 0}
@@ -266,6 +345,10 @@ export function parseLauncherIni(iniText: string): ParsedLauncherIni {
     clientVersion: auto.ClientVersion || '1.04.22',
     minLauncherVersion: launcher.MinLauncherVersion || '2.4.0',
     serverCount: parseInt(serverList.Count ?? '1', 10) || 1,
+    websiteUrl: launcher.WebsiteUrl || 'https://aethelgardmu.net',
+    registerUrl: launcher.RegisterUrl || 'https://aethelgardmu.net/register',
+    storeUrl: launcher.StoreUrl || 'https://aethelgardmu.net/store',
+    rankingsUrl: launcher.RankingsUrl || 'https://aethelgardmu.net/rankings',
     discordInviteUrl: discord.InviteUrl || 'https://discord.gg/aethelgardmu',
     discordChannel: discord.Channel || '#global-chat',
     discordRichPresence: discord.RichPresence !== '0',

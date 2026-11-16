@@ -44,6 +44,14 @@ export function mapApiPathToPhpQuery(apiPath: string, prefix: string = ''): stri
 
   if (pathname === '/api/state') {
     route = 'state';
+  } else if (pathname === '/api/launcher-config') {
+    route = 'launcher_config';
+  } else if (pathname === '/api/launcher-update') {
+    route = 'launcher_update';
+  } else if (pathname === '/api/launcher-update/download') {
+    route = 'launcher_update_download';
+  } else if (pathname === '/api/launcher-assets') {
+    route = 'launcher_assets';
   } else if (pathname === '/api/launcher.ini') {
     route = 'launcher_ini';
   } else if (pathname === '/api/config.ini') {
@@ -62,6 +70,10 @@ export function mapApiPathToPhpQuery(apiPath: string, prefix: string = ''): stri
     route = 'admin_active_server';
   } else if (pathname === '/api/admin/servers') {
     route = 'admin_servers';
+  } else if (pathname === '/api/admin/scan-all-updates') {
+    route = 'admin_scan_all';
+  } else if (pathname === '/api/admin/launcher-update') {
+    route = 'admin_launcher_update';
   } else if ((m = pathname.match(/^\/api\/admin\/servers\/([^/]+)$/))) {
     route = 'admin_delete_server';
     pushParam('serverId', decodeURIComponent(m[1]));

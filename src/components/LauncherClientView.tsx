@@ -3,8 +3,8 @@ import JSZip from 'jszip';
 import { AlertTriangle, Maximize2, Minimize2, MoveDiagonal2 } from 'lucide-react';
 import { apiFetch } from '../lib/apiBase';
 import { getRecentChatMessages, MAX_CHAT_MESSAGES } from '../lib/chatEngine';
-import { computeCrc32Bytes, diffClientManifest } from '../lib/crc32';
-import { generateLauncherIni } from '../lib/launcherIni';
+import { computeCrc32Bytes, diffClientManifest, formatBytes } from '../lib/crc32';
+import { generateLauncherIni, resolveServerLinks } from '../lib/launcherIni';
 import { getNextEventCountdown } from '../lib/mainExeEngine';
 import { DEFAULT_MU_CLASS_ID, getMuClassById, type MuClassId } from '../lib/muClasses';
 import { parseRootConfigIni, type RootConfigIni } from '../lib/rootConfigIni';
@@ -24,6 +24,7 @@ import type {
   ClientOptions,
   DiscordConfig,
   LaunchHandshakeResponse,
+  LauncherUpdateInfo,
   LocalFileMap,
   WebServerState,
 } from '../lib/types';
@@ -66,6 +67,7 @@ const LOCAL_INSTALLS_STORAGE_KEY = 'mu_hextech_installs_v2';
 const LOCAL_FILES_BY_SERVER_KEY = 'mu_hextech_files_by_srv_v2';
 const LOCAL_INI_STORAGE_KEY = 'mu_hextech_launcher_ini_v2';
 const LAUNCHER_BOOTSTRAPPED_KEY = 'mu_hextech_launcher_bootstrapped_v2';
+const LAUNCHER_SELF_STATE_KEY = 'mu_hextech_launcher_self_v1';
 const BROWSER_WINDOW_CONFIG_KEY = 'zenda_browser_main_window_v1';
 
 const MIN_WINDOW_WIDTH = 1000;
@@ -209,6 +211,42 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
   const [launcherDir, setLauncherDir] = useState('C:\\Games\\AethelgardMU\\Launcher');
   const [bootstrappingLauncher, setBootstrappingLauncher] = useState(false);
   const [bootstrapProgress, setBootstrapProgress] = useState(0);
+  const [localLauncherSelf, setLocalLauncherSelf] = useState<{ version: string; crc32: string }>(() => {
+    try {
+      const raw = localStorage.getItem(LAUNCHER_SELF_STATE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { version?: string; crc32?: string };
+        return {
+          version: parsed.version || srv.config.minLauncherVersion || '2.4.0',
+          crc32: parsed.crc32 || '',
+        };
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return {
+      version: srv.config.minLauncherVersion || '2.4.0',
+      crc32: '',
+    };
+  });
+  const [remoteLauncherUpdate, setRemoteLauncherUpdate] = useState<LauncherUpdateInfo | undefined>(
+    () => state.launcherUpdate
+  );
+  const [updatingLauncherSelf, setUpdatingLauncherSelf] = useState(false);
+
+  useEffect(() => {
+    if (state.launcherUpdate) {
+      setRemoteLauncherUpdate(state.launcherUpdate);
+    }
+  }, [state.launcherUpdate]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LAUNCHER_SELF_STATE_KEY, JSON.stringify(localLauncherSelf));
+    } catch {
+      // Ignore quota error
+    }
+  }, [localLauncherSelf]);
 
   const [installs, setInstalls] = useState<Record<string, ClientInstallRecord>>(() => {
     try {
@@ -536,6 +574,32 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     }
   };
 
+  const runSelfUpdateLauncher = async (infoOverride?: LauncherUpdateInfo): Promise<boolean> => {
+    const info = infoOverride ?? remoteLauncherUpdate;
+    if (!info || !info.hasDiskBinary) return true;
+    setUpdatingLauncherSelf(true);
+    setPhase('downloading');
+    setProgressPct(25);
+    try {
+      const binRes = await apiFetch('/api/launcher-update/download');
+      if (!binRes.ok) throw new Error(`HTTP ${binRes.status}`);
+      const buf = new Uint8Array(await binRes.arrayBuffer());
+      const crc = computeCrc32Bytes(buf);
+      if (info.crc32 && crc !== info.crc32.toUpperCase()) {
+        throw new Error('Launcher binary CRC32 mismatch');
+      }
+      setProgressPct(100);
+      setLocalLauncherSelf({ version: info.version, crc32: crc });
+      setPhase('ready');
+      return true;
+    } catch {
+      setPhase('error');
+      return false;
+    } finally {
+      setUpdatingLauncherSelf(false);
+    }
+  };
+
   // Silent Stage 2: Sync missing/outdated files behind the scenes without exposing update logs
   const runSilentSyncAndReturnFiles = async (): Promise<LocalFileMap | null> => {
     if (!currentInstall.installed) return null;
@@ -589,23 +653,43 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     }
   };
 
+  const handleUpdateClientOnly = async () => {
+    await runSilentSyncAndReturnFiles();
+    await onRefreshState();
+  };
+
   const handlePlayGame = async () => {
     setLaunching(true);
     try {
       await onRefreshState();
-      let effectiveFiles = currentLocalFiles;
-      if (!diff.isUpToDate && !srv.config.maintenanceMode) {
-        const synced = await runSilentSyncAndReturnFiles();
-        if (!synced) return;
-        effectiveFiles = synced;
+      try {
+        const lRes = await apiFetch('/api/launcher-update');
+        if (lRes.ok) {
+          const latestLauncher = (await lRes.json()) as LauncherUpdateInfo;
+          setRemoteLauncherUpdate(latestLauncher);
+          if (
+            latestLauncher.hasDiskBinary &&
+            latestLauncher.crc32 &&
+            localLauncherSelf.crc32.toUpperCase() !== latestLauncher.crc32.toUpperCase()
+          ) {
+            const selfOk = await runSelfUpdateLauncher(latestLauncher);
+            if (!selfOk) return;
+          }
+        }
+      } catch {
+        // Proceed with cached launcher update info if transient
       }
+
+      // Live pre-play check against WebServer manifest (catches freshly dropped updates/<serverId>/ files on Play)
+      const synced = await runSilentSyncAndReturnFiles();
+      if (!synced) return;
 
       const res = await apiFetch(`/api/servers/${srv.id}/launch-handshake`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          launcherVersion: srv.config.minLauncherVersion,
-          localFiles: effectiveFiles,
+          launcherVersion: localLauncherSelf.version || srv.config.minLauncherVersion,
+          localFiles: synced,
           clientOptions,
           configFormat: activeConfigFormat,
           rootConfigIni: activeRootConfig,
@@ -670,43 +754,68 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     return getNextEventCountdown(cs.intervalMinutes, cs.offsetMinutes, nowMs).formatted;
   }, [srv.events, nowMs]);
 
+  const launcherUpdatePending = Boolean(
+    remoteLauncherUpdate?.hasDiskBinary &&
+      remoteLauncherUpdate.crc32 &&
+      localLauncherSelf.crc32.toUpperCase() !== remoteLauncherUpdate.crc32.toUpperCase()
+  );
+
   const canPlay =
     currentInstall.installed &&
     !srv.config.maintenanceMode &&
+    !updatingLauncherSelf &&
     phase !== 'downloading' &&
     phase !== 'checking' &&
     phase !== 'installing_zip';
 
-  const primaryCta = !currentInstall.installed
+  const primaryCta = launcherUpdatePending && !srv.config.maintenanceMode
     ? {
-        label: phase === 'installing_zip' ? 'Installing...' : 'Install .zip',
-        onClick: handleInstallFullZipClient,
-        disabled: phase === 'installing_zip',
-        tone: 'cyan' as const,
+        label: updatingLauncherSelf ? 'Updating...' : 'Update Launcher',
+        onClick: () => {
+          void runSelfUpdateLauncher();
+        },
+        disabled: updatingLauncherSelf || launching,
+        tone: 'amber' as const,
       }
-    : !diff.isUpToDate && !srv.config.maintenanceMode
+    : !currentInstall.installed
       ? {
-          label: phase === 'downloading' ? 'Syncing...' : 'Sync & Play',
-          onClick: handlePlayGame,
-          disabled: phase === 'downloading' || launching,
-          tone: 'amber' as const,
+          label: phase === 'installing_zip' ? 'Installing...' : 'Install .zip',
+          onClick: handleInstallFullZipClient,
+          disabled: phase === 'installing_zip',
+          tone: 'cyan' as const,
         }
-      : {
-          label: launching ? 'Launching...' : 'Play',
-          onClick: handlePlayGame,
-          disabled: !canPlay || launching,
-          tone: 'gold' as const,
-        };
+      : !diff.isUpToDate && !srv.config.maintenanceMode
+        ? {
+            label:
+              phase === 'downloading'
+                ? 'Updating...'
+                : `Update (${diff.pendingDownloads.length})`,
+            onClick: () => {
+              void handleUpdateClientOnly();
+            },
+            disabled: phase === 'downloading' || launching,
+            tone: 'amber' as const,
+          }
+          : {
+              label: launching ? 'Launching...' : 'Play',
+              onClick: handlePlayGame,
+              disabled: !canPlay || launching,
+              tone: 'gold' as const,
+            };
 
-  const dockStatusLine = !currentInstall.installed
-    ? phase === 'installing_zip'
-      ? `INSTALLING ${zipExtractPct}%`
-      : `READY TO INSTALL / ${srv.fullClientZip.displayArchiveSize}`
-    : srv.config.maintenanceMode
-      ? 'MAINTENANCE'
-      : phase === 'downloading'
-        ? `SYNCING ${progressPct}%`
-        : `READY / v${srv.config.clientVersion}`;
+  const dockStatusLine = srv.config.maintenanceMode
+    ? 'MAINTENANCE'
+    : launcherUpdatePending
+      ? `LAUNCHER UPDATE v${remoteLauncherUpdate?.version ?? ''} (${formatBytes(remoteLauncherUpdate?.sizeBytes ?? 0)})`
+      : !currentInstall.installed
+        ? phase === 'installing_zip'
+          ? `INSTALLING ${zipExtractPct}%`
+          : `READY TO INSTALL / ${srv.fullClientZip.displayArchiveSize}`
+        : phase === 'downloading'
+          ? `UPDATING ${progressPct}%`
+          : !diff.isUpToDate
+            ? `UPDATE READY · ${diff.pendingDownloads.length} FILE(S) (${formatBytes(diff.totalDownloadBytes)})`
+            : `READY / v${srv.config.clientVersion}`;
 
   if (!launcherInstalled) {
     return (
@@ -823,7 +932,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
               <LauncherActionBar
                 lolTab={lolTab}
                 discordEnabled={chatDiscord.enabled}
-                discordInviteUrl={chatDiscord.inviteUrl || srv.config.discordUrl}
+                discordInviteUrl={resolveServerLinks(srv.config, chatDiscord).discordUrl}
                 onSelectLolTab={setLolTab}
                 onOpenOptions={() => setLolTab((prev) => (prev === 'config' ? 'home' : 'config'))}
                 onOpenIni={() => setIniOpen(true)}
@@ -921,8 +1030,8 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
               onOpenEvents={() => setLolTab('events')}
               onOpenChat={() => setLolTab('chat')}
               onExpandRail={() => applyWindowPreset(1280, 800, false)}
-              websiteUrl={srv.config.websiteUrl}
-              discordUrl={chatDiscord.inviteUrl || srv.config.discordUrl}
+              websiteUrl={resolveServerLinks(srv.config, chatDiscord).portalUrl}
+              discordUrl={resolveServerLinks(srv.config, chatDiscord).discordUrl}
             />
           </div>
 

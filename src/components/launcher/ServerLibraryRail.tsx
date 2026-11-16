@@ -134,8 +134,9 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
             href={websiteUrl}
             target="_blank"
             rel="noreferrer"
-            title="Server Portal"
+            title={`Server Portal (${websiteUrl})`}
             aria-label="Open Server Portal"
+            data-testid="compact-link-portal"
             className="art-chip inline-flex h-8 w-8 items-center justify-center text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
           >
             <Globe className="h-3.5 w-3.5" aria-hidden="true" />
@@ -144,8 +145,9 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
             href={discordUrl}
             target="_blank"
             rel="noreferrer"
-            title="Discord"
+            title={`Discord (${discordUrl})`}
             aria-label="Join Discord"
+            data-testid="compact-link-discord"
             className="gaming-btn-discord inline-flex h-8 w-8 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
           >
             <DiscordIcon className="h-4 w-4" />
@@ -339,6 +341,8 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
           href={websiteUrl}
           target="_blank"
           rel="noreferrer"
+          title={`Open Server Portal (${websiteUrl})`}
+          data-testid="rail-link-portal"
           className="art-chip inline-flex flex-1 items-center justify-center gap-1 px-2 py-1 font-display text-[9.5px] font-bold tracking-wider uppercase text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
         >
           Portal <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
@@ -347,6 +351,8 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
           href={discordUrl}
           target="_blank"
           rel="noreferrer"
+          title={`Join Discord (${discordUrl})`}
+          data-testid="rail-link-discord"
           className="art-chip inline-flex flex-1 items-center justify-center gap-1.5 px-2 py-1 font-display text-[9.5px] font-bold tracking-wider uppercase text-[#A8B7F5] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
         >
           <DiscordIcon className="h-3.5 w-3.5 shrink-0" />

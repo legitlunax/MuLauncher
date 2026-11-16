@@ -96,8 +96,9 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
             href={discordInviteUrl}
             target="_blank"
             rel="noreferrer"
-            title="Join Discord Community"
+            title={`Join Discord Community (${discordInviteUrl})`}
             aria-label="Join Discord Community"
+            data-testid="topbar-link-discord"
             className="gaming-btn-discord inline-flex h-[30px] w-[30px] items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
           >
             <DiscordIcon className="h-4 w-4" />

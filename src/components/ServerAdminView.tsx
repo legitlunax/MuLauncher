@@ -4,6 +4,7 @@ import {
   Archive,
   CheckCircle2,
   Download,
+  Globe,
   Megaphone,
   Plus,
   Save,
@@ -12,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiDownloadHref, apiFetch } from '../lib/apiBase';
+import { resolveServerLinks } from '../lib/launcherIni';
 import { DiscordIcon } from './launcher/DiscordIcon';
 import { getActiveServer } from '../lib/seedState';
 import type {
@@ -407,6 +409,110 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                 className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-sm tabular-nums text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
               />
             </div>
+          </div>
+
+          {/* Configurable Launcher Button Links (Portal, Discord, Register, Store, Rankings) */}
+          <div className="space-y-4 border-t border-[#1E2837] pt-5" data-testid="adm-button-links-section">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Globe className="h-4 w-4 text-[#0AC8B9]" aria-hidden="true" />
+                <h3 className="text-sm font-semibold text-[#F0E6D2]">
+                  Launcher Button Links ({srv.shortCode})
+                </h3>
+              </div>
+              <span className="text-[11px] text-[#A09B8C]">
+                Accepts full https:// URLs or relative paths (e.g. /register)
+              </span>
+            </div>
+
+            {(() => {
+              const previewLinks = resolveServerLinks(configDraft, discordDraft);
+              return (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="adm-link-portal" className="mb-1.5 block text-xs font-medium text-[#F0E6D2]">
+                      Portal Button URL
+                    </label>
+                    <input
+                      id="adm-link-portal"
+                      type="text"
+                      placeholder="https://aethelgardmu.net"
+                      value={configDraft.websiteUrl}
+                      onChange={(e) =>
+                        setConfigDraft((p) => ({ ...p, websiteUrl: e.target.value }))
+                      }
+                      className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-xs text-[#F0E6D2] placeholder:text-[#6B7280] focus:border-[#C8AA6E] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="adm-link-discord" className="mb-1.5 block text-xs font-medium text-[#F0E6D2]">
+                      Discord Button URL
+                    </label>
+                    <input
+                      id="adm-link-discord"
+                      type="text"
+                      placeholder="https://discord.gg/aethelgardmu"
+                      value={configDraft.discordUrl}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setConfigDraft((p) => ({ ...p, discordUrl: val }));
+                        setDiscordDraft((d) => ({ ...d, inviteUrl: val }));
+                      }}
+                      className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-xs text-[#F0E6D2] placeholder:text-[#6B7280] focus:border-[#C8AA6E] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="adm-link-register" className="mb-1.5 block text-xs font-medium text-[#F0E6D2]">
+                      Register Button URL
+                    </label>
+                    <input
+                      id="adm-link-register"
+                      type="text"
+                      placeholder={`${previewLinks.portalUrl}/register`}
+                      value={configDraft.registerUrl ?? ''}
+                      onChange={(e) =>
+                        setConfigDraft((p) => ({ ...p, registerUrl: e.target.value }))
+                      }
+                      className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-xs text-[#F0E6D2] placeholder:text-[#6B7280] focus:border-[#C8AA6E] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="adm-link-store" className="mb-1.5 block text-xs font-medium text-[#F0E6D2]">
+                      Store Button URL
+                    </label>
+                    <input
+                      id="adm-link-store"
+                      type="text"
+                      placeholder={`${previewLinks.portalUrl}/store`}
+                      value={configDraft.storeUrl ?? ''}
+                      onChange={(e) =>
+                        setConfigDraft((p) => ({ ...p, storeUrl: e.target.value }))
+                      }
+                      className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-xs text-[#F0E6D2] placeholder:text-[#6B7280] focus:border-[#C8AA6E] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label htmlFor="adm-link-rankings" className="mb-1.5 block text-xs font-medium text-[#F0E6D2]">
+                      Rankings Button URL
+                    </label>
+                    <input
+                      id="adm-link-rankings"
+                      type="text"
+                      placeholder={`${previewLinks.portalUrl}/rankings`}
+                      value={configDraft.rankingsUrl ?? ''}
+                      onChange={(e) =>
+                        setConfigDraft((p) => ({ ...p, rankingsUrl: e.target.value }))
+                      }
+                      className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-xs text-[#F0E6D2] placeholder:text-[#6B7280] focus:border-[#C8AA6E] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Stage 1 Full Client .zip Installer Configuration */}

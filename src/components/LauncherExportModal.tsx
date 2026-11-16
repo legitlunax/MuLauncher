@@ -161,7 +161,7 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
         <div className="glow-divider-b flex shrink-0 items-start gap-2.5 bg-[#1D2026] px-6 py-2.5 text-[11px] text-[#C4C6D0]">
           <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A8C7FA]" aria-hidden="true" />
           <span>
-            <strong className="text-[#E3E2E6]">How to compile Launcher.exe on Windows:</strong> Download &amp; extract the <span className="font-mono text-[#A8C7FA]">Launcher.exe Build Kit (.zip)</span>, then double-click <span className="font-mono text-[#81C995]">build-launcher.bat</span> — builds a 1:1 <span className="font-mono text-[#E3E2E6]">Resizable Material Dark (1000×640 min, 1280×800–1600×1000 default, Maximized)</span> executable with your Zenda MU logo, <span className="font-mono">BrowserMainWindow</span> size persistence, News, Siege countdowns, Active Realms, Discord Chat, Options &amp; <span className="font-mono">launcher.ini</span> via built-in <span className="font-mono">.NET csc.exe</span>.
+            <strong className="text-[#E3E2E6]">Single-EXE Self-Installer on Windows:</strong> Download &amp; extract the <span className="font-mono text-[#A8C7FA]">Launcher.exe Build Kit (.zip)</span> (includes multi-res <span className="font-mono text-[#FDD663]">app.ico</span> + embedded ZendaMU emblem) and run <span className="font-mono text-[#81C995]">build-launcher.bat</span> to compile standalone <span className="font-mono text-[#E3E2E6]">dist\Launcher.exe</span> with the custom `.exe` icon &amp; logo baked in.
           </span>
         </div>
 
@@ -193,6 +193,19 @@ export const LauncherExportModal: React.FC<LauncherExportModalProps> = ({
             Active preview: <span className="font-mono text-[#E3E2E6]">{activeSrv.config.serverName}</span> ({activeSrv.shortCode})
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
+            <a
+              href="/assets/aistudio/launcher_app.ico"
+              download="app.ico"
+              data-testid="download-app-ico-link"
+              className="gaming-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-[#FDD663]"
+            >
+              <img
+                src="/assets/aistudio/Caballero_Alado_del_Emblema_ZENDA_MU_eceffcc0.png"
+                alt="Launcher app.ico"
+                className="h-4 w-4 shrink-0 object-contain"
+              />
+              app.ico
+            </a>
             <button
               type="button"
               onClick={() => downloadTextBlob('launcher.ini', files['Data/launcher/launcher.ini'])}

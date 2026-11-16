@@ -96,6 +96,20 @@ export default function App() {
     fetchState();
   }, [fetchState]);
 
+  useEffect(() => {
+    if (activeTab === 'launcher' || activeTab === 'manifest') {
+      void fetchState();
+    }
+  }, [activeTab, fetchState]);
+
+  useEffect(() => {
+    const onFocus = () => {
+      void fetchState();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [fetchState]);
+
   const handleSaveServerRootConfig = (serverId: string, cfg: RootConfigIni) => {
     setRootConfigByServer((prev) => {
       const next = { ...prev, [serverId]: cfg };

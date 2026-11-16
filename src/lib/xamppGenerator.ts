@@ -40,6 +40,11 @@ DirectoryIndex index.php index.html
 
   # Map REST api/* routes seamlessly to api.php (relative to current folder)
   RewriteRule ^api/state$ api.php?route=state [QSA,L]
+  RewriteRule ^api/launcher-config$ api.php?route=launcher_config [QSA,L]
+  RewriteRule ^api/launcher-update$ api.php?route=launcher_update [QSA,L]
+  RewriteRule ^api/launcher-update/download$ api.php?route=launcher_update_download [QSA,L]
+  RewriteRule ^api/launcher-assets$ api.php?route=launcher_assets [QSA,L]
+  RewriteRule ^api/launcher-assets/([^/]+)$ api.php?route=launcher_asset&file=$1 [QSA,L]
   RewriteRule ^api/launcher\\.ini$ api.php?route=launcher_ini [QSA,L]
   RewriteRule ^api/config\\.ini$ api.php?route=config_ini [QSA,L]
   RewriteRule ^api/settings\\.ini$ api.php?route=settings_ini [QSA,L]
@@ -63,6 +68,8 @@ DirectoryIndex index.php index.html
   # Admin routes
   RewriteRule ^api/admin/active-server$ api.php?route=admin_active_server [QSA,L]
   RewriteRule ^api/admin/servers$ api.php?route=admin_servers [QSA,L]
+  RewriteRule ^api/admin/scan-all-updates$ api.php?route=admin_scan_all [QSA,L]
+  RewriteRule ^api/admin/launcher-update$ api.php?route=admin_launcher_update [QSA,L]
   RewriteRule ^api/admin/servers/([^/]+)$ api.php?route=admin_delete_server&serverId=$1 [QSA,L]
   RewriteRule ^api/admin/servers/([^/]+)/config$ api.php?route=admin_config&serverId=$1 [QSA,L]
   RewriteRule ^api/admin/servers/([^/]+)/full-client-zip$ api.php?route=admin_full_client_zip&serverId=$1 [QSA,L]
@@ -111,7 +118,9 @@ error_reporting(E_ALL & ~E_NOTICE);
 
 define('DATA_FILE', __DIR__ . '/data/webserver-state.json');
 define('UPDATES_DIR', __DIR__ . '/updates');
+define('LAUNCHER_UPDATES_DIR', __DIR__ . '/updates/launcher');
 define('CLIENTS_DIR', __DIR__ . '/clients');
+define('LAUNCHER_ASSETS_DIR', __DIR__ . '/launcher-assets');
 define('MAX_CHAT_MESSAGES', 30);
 define('DEFAULT_STATE_B64', '${seedB64}');
 define('LAUNCHER_KIT_B64', '${kitB64}');
@@ -220,6 +229,143 @@ function recent_chat(array $messages): array {
 function sanitize_rel_path(string $rel): string {
     $clean = str_replace(['\\\\', '..'], ['/', ''], ltrim($rel, '/'));
     return trim($clean, '/');
+}
+
+function should_ignore_drop_file(string $rel): bool {
+    $norm = strtolower(str_replace('\\\\', '/', $rel));
+    $base = basename($norm);
+    if ($base === '' || $base[0] === '.') return true;
+    $ignored = ['drop-files-here.txt', 'drop_files_here.txt', 'thumbs.db', 'desktop.ini'];
+    return in_array($base, $ignored, true);
+}
+
+function infer_patch_category(string $rel): string {
+    $norm = strtolower($rel);
+    $base = basename($norm);
+    if ($base === 'launcher.exe' || strpos($norm, 'data/launcher/') === 0) return 'launcher';
+    if (ends_with_ci($base, '.exe')) return 'executable';
+    if (ends_with_ci($base, '.dll') || ends_with_ci($base, '.asi') || ends_with_ci($base, '.ocx')) return 'library';
+    return 'data';
+}
+
+function sync_server_updates_dir(array &$state, ?string $targetServerId = null, bool $autoBump = true): array {
+    $added = 0; $updated = 0; $removed = 0; $totalDisk = 0; $stateChanged = false;
+    foreach ($state['servers'] as &$item) {
+        if ($targetServerId !== null && $item['id'] !== $targetServerId) continue;
+        $srvDir = UPDATES_DIR . '/' . $item['id'];
+        if (!is_dir($srvDir)) @mkdir($srvDir, 0775, true);
+        $diskMap = [];
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($srvDir, FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $file) {
+            if (!$file->isFile()) continue;
+            $rel = ltrim(str_replace([$srvDir, '\\\\'], ['', '/'], $file->getPathname()), '/');
+            if (should_ignore_drop_file($rel)) continue;
+            $totalDisk++;
+            $diskMap[strtolower($rel)] = [
+                'relativePath' => $rel,
+                'sizeBytes' => $file->getSize(),
+                'crc32' => compute_crc32_hex($file->getPathname()),
+                'sha256' => hash_file('sha256', $file->getPathname()),
+                'updatedAt' => gmdate('c', $file->getMTime()),
+            ];
+        }
+
+        $nextPatches = [];
+        $seen = [];
+        $srvChanged = false;
+        foreach (($item['patches'] ?? []) as $p) {
+            $rel = sanitize_rel_path((string)($p['relativePath'] ?? ''));
+            $k = strtolower($rel);
+            if (isset($diskMap[$k])) {
+                $df = $diskMap[$k];
+                $seen[$k] = true;
+                if (strtoupper((string)($p['crc32'] ?? '')) !== $df['crc32'] || (int)($p['sizeBytes'] ?? -1) !== (int)$df['sizeBytes'] || (($p['source'] ?? '') !== 'disk')) {
+                    $srvChanged = true;
+                    $updated++;
+                    $p['relativePath'] = $df['relativePath'];
+                    $p['sizeBytes'] = $df['sizeBytes'];
+                    $p['crc32'] = $df['crc32'];
+                    $p['sha256'] = $df['sha256'];
+                    $p['updatedAt'] = $df['updatedAt'];
+                    $p['source'] = 'disk';
+                    unset($p['content']);
+                }
+                $nextPatches[] = $p;
+            } elseif (($p['source'] ?? '') === 'disk') {
+                $srvChanged = true;
+                $removed++;
+            } else {
+                $nextPatches[] = $p;
+            }
+        }
+        foreach ($diskMap as $k => $df) {
+            if (isset($seen[$k])) continue;
+            $srvChanged = true;
+            $added++;
+            $nextPatches[] = [
+                'id' => 'disk-' . substr(md5($k), 0, 8),
+                'relativePath' => $df['relativePath'],
+                'category' => infer_patch_category($df['relativePath']),
+                'version' => (string)($item['config']['clientVersion'] ?? '1.00.00'),
+                'sizeBytes' => $df['sizeBytes'],
+                'crc32' => $df['crc32'],
+                'sha256' => $df['sha256'],
+                'required' => true,
+                'updatedAt' => $df['updatedAt'],
+                'source' => 'disk',
+            ];
+        }
+        if ($srvChanged) {
+            $stateChanged = true;
+            $item['patches'] = $nextPatches;
+            if ($autoBump) {
+                $parts = explode('.', (string)($item['config']['clientVersion'] ?? '1.00.00'));
+                $last = (int)array_pop($parts);
+                $parts[] = str_pad((string)($last + 1), 2, '0', STR_PAD_LEFT);
+                $item['config']['clientVersion'] = implode('.', $parts);
+            }
+        }
+    }
+    unset($item);
+    if ($stateChanged) @save_state($state);
+    return ['added' => $added, 'updated' => $updated, 'removed' => $removed, 'totalDiskFiles' => $totalDisk, 'changed' => $stateChanged];
+}
+
+function get_launcher_update_info(array $state, string $base): array {
+    $primary = $state['servers'][0] ?? [];
+    $existing = $state['launcherUpdate'] ?? [];
+    $ver = (string)($existing['version'] ?? ($primary['config']['minLauncherVersion'] ?? '2.4.0'));
+    $verFile = LAUNCHER_UPDATES_DIR . '/version.txt';
+    if (is_file($verFile)) {
+        $v = trim((string)file_get_contents($verFile));
+        if ($v !== '') $ver = ltrim($v, 'vV');
+    }
+    $exePath = '';
+    $exeName = 'Launcher.exe';
+    if (is_dir(LAUNCHER_UPDATES_DIR)) {
+        foreach (scandir(LAUNCHER_UPDATES_DIR) ?: [] as $f) {
+            if (strcasecmp($f, 'Launcher.exe') === 0 && is_file(LAUNCHER_UPDATES_DIR . '/' . $f)) {
+                $exePath = LAUNCHER_UPDATES_DIR . '/' . $f;
+                $exeName = $f;
+                break;
+            }
+        }
+    }
+    $hasBin = $exePath !== '' && is_file($exePath);
+    return [
+        'version' => $ver,
+        'executableName' => $exeName,
+        'sizeBytes' => $hasBin ? filesize($exePath) : 0,
+        'crc32' => $hasBin ? compute_crc32_hex($exePath) : '',
+        'sha256' => $hasBin ? hash_file('sha256', $exePath) : '',
+        'releaseNotes' => (string)($existing['releaseNotes'] ?? 'Launcher.exe update hosted in updates/launcher/.'),
+        'updatedAt' => $hasBin ? gmdate('c', filemtime($exePath)) : gmdate('c'),
+        'hasDiskBinary' => $hasBin,
+        'source' => $hasBin ? 'disk' : 'kit',
+        'downloadUrl' => $base . '/api/launcher-update/download',
+        'phpDownloadUrl' => $base . '/api.php?route=launcher_update_download',
+        'filePath' => $exePath,
+    ];
 }
 
 function serialize_config_ini(array $cfg): string {
@@ -351,20 +497,91 @@ function stream_zip_entries(string $downloadName, array $entries): void {
     exit;
 }
 
+function sanitize_external_link(string $raw): string {
+    $trimmed = trim($raw);
+    if ($trimmed === '') return '';
+    if (preg_match('/^(javascript|vbscript|data):/i', $trimmed)) return '';
+    return $trimmed;
+}
+
+function resolve_external_link(string $rawOrPath, string $websiteBase, string $defaultPath): string {
+    $safeBase = sanitize_external_link($websiteBase);
+    if ($safeBase === '') $safeBase = 'https://aethelgardmu.net';
+    if (!preg_match('/^https?:\\/\\//i', $safeBase)) $safeBase = 'https://' . $safeBase;
+    $normalizedBase = rtrim($safeBase, '/');
+    $candidate = sanitize_external_link($rawOrPath);
+    if ($candidate === '') {
+        if ($defaultPath === '') return $normalizedBase;
+        return $normalizedBase . ($defaultPath[0] === '/' ? $defaultPath : '/' . $defaultPath);
+    }
+    if (preg_match('/^https?:\\/\\//i', $candidate)) return $candidate;
+    if ($candidate[0] === '/') return $normalizedBase . $candidate;
+    $slashPos = strpos($candidate, '/');
+    $head = $slashPos === false ? $candidate : substr($candidate, 0, $slashPos);
+    if (strpos($head, '.') !== false && strpos($head, ' ') === false) {
+        return 'https://' . $candidate;
+    }
+    return $normalizedBase . '/' . $candidate;
+}
+
 function build_launcher_ini_text(array $state, array $srv, string $base): string {
     $parsed = parse_url($base);
     $host = $parsed['host'] ?? '127.0.0.1';
     $proto = $parsed['scheme'] ?? 'http';
     $port = $parsed['port'] ?? ($proto === 'https' ? 443 : 80);
     $bp = rtrim($parsed['path'] ?? '', '/');
+    $pCfg = $srv['config'] ?? [];
+    $pWeb = resolve_external_link((string)($pCfg['websiteUrl'] ?? ''), 'https://aethelgardmu.net', '');
+    $pReg = resolve_external_link((string)($pCfg['registerUrl'] ?? ''), $pWeb, '/register');
+    $pStore = resolve_external_link((string)($pCfg['storeUrl'] ?? ''), $pWeb, '/store');
+    $pRank = resolve_external_link((string)($pCfg['rankingsUrl'] ?? ''), $pWeb, '/rankings');
+    $pDiscord = resolve_external_link((string)($srv['discord']['inviteUrl'] ?? ($pCfg['discordUrl'] ?? '')), $pWeb, '');
+
     $out = "[WebServer]\\r\\nHost={$host}\\r\\nPort={$port}\\r\\nProtocol={$proto}\\r\\nBasePath={$bp}\\r\\nEngine=xampp\\r\\n";
     $out .= "ManifestPath={$bp}/api/servers/{$srv['id']}/manifest\\r\\n";
     $out .= "ChatPath={$bp}/api/servers/{$srv['id']}/chat\\r\\n";
     $out .= "ClientZipPath={$bp}/api/servers/{$srv['id']}/client-package.zip\\r\\n\\r\\n";
-    $out .= "[Launcher]\\r\\nNetworkName={$state['networkName']}\\r\\nDefaultServerId={$srv['id']}\\r\\nAssetsDir=Data\\\\launcher\\r\\n\\r\\n";
+    $out .= "[Launcher]\\r\\nNetworkName={$state['networkName']}\\r\\nDefaultServerId={$srv['id']}\\r\\nAssetsDir=Data\\\\launcher\\r\\n";
+    $out .= "WebsiteUrl={$pWeb}\\r\\nRegisterUrl={$pReg}\\r\\nStoreUrl={$pStore}\\r\\nRankingsUrl={$pRank}\\r\\n\\r\\n";
     $out .= "[Discord]\\r\\nEnabled=" . (!empty($srv['discord']['enabled']) ? '1' : '0') . "\\r\\n";
-    $out .= "InviteUrl=" . ($srv['discord']['inviteUrl'] ?? '') . "\\r\\n";
-    $out .= "Channel=" . ($srv['discord']['channelName'] ?? '#global-chat') . "\\r\\n";
+    $out .= "InviteUrl={$pDiscord}\\r\\n";
+    $out .= "Channel=" . ($srv['discord']['channelName'] ?? '#global-chat') . "\\r\\n\\r\\n";
+
+    $servers = $state['servers'] ?? [];
+    $out .= "[ServerList]\\r\\nCount=" . count($servers) . "\\r\\n";
+    foreach ($servers as $idx => $item) {
+        $out .= "Server{$idx}={$item['id']}\\r\\n";
+    }
+    foreach ($servers as $item) {
+        $c = $item['config'] ?? [];
+        $sWeb = resolve_external_link((string)($c['websiteUrl'] ?? ''), 'https://aethelgardmu.net', '');
+        $sReg = resolve_external_link((string)($c['registerUrl'] ?? ''), $sWeb, '/register');
+        $sStore = resolve_external_link((string)($c['storeUrl'] ?? ''), $sWeb, '/store');
+        $sRank = resolve_external_link((string)($c['rankingsUrl'] ?? ''), $sWeb, '/rankings');
+        $sDisc = resolve_external_link((string)($item['discord']['inviteUrl'] ?? ($c['discordUrl'] ?? '')), $sWeb, '');
+        $out .= "\\r\\n[Server.{$item['id']}]\\r\\n";
+        $out .= "Name=" . ($c['serverName'] ?? $item['id']) . "\\r\\n";
+        $out .= "ShortCode=" . ($item['shortCode'] ?? $item['id']) . "\\r\\n";
+        $out .= "Season=" . ($c['seasonLabel'] ?? '') . "\\r\\n";
+        $out .= "InstallDir=" . ($item['defaultInstallDir'] ?? '') . "\\r\\n";
+        $out .= "ClientZipUrl={$base}/api/servers/{$item['id']}/client-package.zip\\r\\n";
+        $out .= "ClientZipName=" . ($item['fullClientZip']['packageName'] ?? ($item['id'] . '-FullClient.zip')) . "\\r\\n";
+        $out .= "ManifestUrl={$base}/api/servers/{$item['id']}/manifest\\r\\n";
+        $out .= "HandshakeUrl={$base}/api/servers/{$item['id']}/launch-handshake\\r\\n";
+        $out .= "ChatUrl={$base}/api/servers/{$item['id']}/chat\\r\\n";
+        $out .= "UpdateBaseUrl=" . (!empty($c['updateBaseUrl']) ? $c['updateBaseUrl'] : "{$base}/api/servers/{$item['id']}/updates") . "\\r\\n";
+        $out .= "Executable=" . ($item['mainExe']['executableName'] ?? 'main.exe') . "\\r\\n";
+        $out .= "ConnectServerHost=" . ($c['connectServerHost'] ?? '') . "\\r\\n";
+        $out .= "ConnectServerPort=" . ($c['connectServerPort'] ?? 44405) . "\\r\\n";
+        $out .= "CliTemplate=" . ($item['mainExe']['cliTemplate'] ?? 'connect /u{HOST} /p{PORT} /t{TOKEN}') . "\\r\\n";
+        $out .= "MutexName=" . ($item['mainExe']['mutexName'] ?? '') . "\\r\\n";
+        $out .= "ClientVersion=" . ($c['clientVersion'] ?? '1.00.00') . "\\r\\n";
+        $out .= "WebsiteUrl={$sWeb}\\r\\n";
+        $out .= "RegisterUrl={$sReg}\\r\\n";
+        $out .= "StoreUrl={$sStore}\\r\\n";
+        $out .= "RankingsUrl={$sRank}\\r\\n";
+        $out .= "DiscordInvite={$sDisc}\\r\\n";
+    }
     return $out;
 }
 
@@ -379,6 +596,7 @@ $srv = find_server($state, $serverId);
 
 switch ($route) {
     case 'state':
+        sync_server_updates_dir($state, null, false);
         // Strip private webhookUrl from public state response
         $safe = $state;
         foreach ($safe['servers'] as &$s) {
@@ -390,8 +608,103 @@ switch ($route) {
         json_out($safe);
         break;
 
+    case 'launcher_config':
+        sync_server_updates_dir($state, null, false);
+        $base = base_url();
+        $safe = $state;
+        foreach ($safe['servers'] as &$s) {
+            if (!empty($s['discord']['webhookUrl'])) {
+                $s['discord']['webhookUrl'] = '***CONFIGURED***';
+            }
+        }
+        unset($s);
+        $assetList = [];
+        if (is_dir(LAUNCHER_ASSETS_DIR)) {
+            foreach (scandir(LAUNCHER_ASSETS_DIR) ?: [] as $f) {
+                $full = LAUNCHER_ASSETS_DIR . '/' . $f;
+                if ($f === '.' || $f === '..' || !is_file($full)) continue;
+                $assetList[] = [
+                    'name' => $f,
+                    'sizeBytes' => filesize($full),
+                    'crc32' => compute_crc32_hex($full),
+                    'url' => $base . '/api/launcher-assets/' . rawurlencode($f),
+                    'phpUrl' => $base . '/api.php?route=launcher_asset&file=' . rawurlencode($f),
+                ];
+            }
+        }
+        $lu = get_launcher_update_info($state, $base);
+        unset($lu['filePath']);
+        json_out([
+            'networkName' => $safe['networkName'] ?? 'MuOnline',
+            'activeServerId' => $safe['activeServerId'] ?? ($srv['id'] ?? ''),
+            'launcherAssetsDir' => $srv['config']['launcherAssetsDir'] ?? 'Data/launcher',
+            'launcherIni' => $srv ? build_launcher_ini_text($state, $srv, $base) : '',
+            'launcherUpdate' => $lu,
+            'assets' => $assetList,
+            'servers' => $safe['servers'] ?? [],
+            'generatedAt' => gmdate('c'),
+        ]);
+        break;
+
+    case 'launcher_update':
+        $lu = get_launcher_update_info($state, base_url());
+        unset($lu['filePath']);
+        json_out($lu);
+        break;
+
+    case 'launcher_update_download':
+        $lu = get_launcher_update_info($state, base_url());
+        $disk = (string)($lu['filePath'] ?? '');
+        if (!$lu['hasDiskBinary'] || $disk === '' || !is_file($disk)) {
+            json_out(['error' => 'No Launcher.exe binary found in updates/launcher/.'], 404);
+        }
+        header('Content-Type: application/octet-stream');
+        header('Content-Length: ' . filesize($disk));
+        header('X-Mu-CRC32: ' . $lu['crc32']);
+        header('X-Mu-SHA256: ' . $lu['sha256']);
+        header('X-Mu-Launcher-Version: ' . $lu['version']);
+        header('Content-Disposition: attachment; filename="' . basename($disk) . '"');
+        readfile($disk);
+        exit;
+
+    case 'launcher_assets':
+        $base = base_url();
+        $assetList = [];
+        if (is_dir(LAUNCHER_ASSETS_DIR)) {
+            foreach (scandir(LAUNCHER_ASSETS_DIR) ?: [] as $f) {
+                $full = LAUNCHER_ASSETS_DIR . '/' . $f;
+                if ($f === '.' || $f === '..' || !is_file($full)) continue;
+                $assetList[] = [
+                    'name' => $f,
+                    'sizeBytes' => filesize($full),
+                    'crc32' => compute_crc32_hex($full),
+                    'url' => $base . '/api/launcher-assets/' . rawurlencode($f),
+                    'phpUrl' => $base . '/api.php?route=launcher_asset&file=' . rawurlencode($f),
+                ];
+            }
+        }
+        json_out(['assets' => $assetList]);
+        break;
+
+    case 'launcher_asset':
+        $fileName = basename((string)($_GET['file'] ?? ''));
+        $disk = $fileName !== '' ? (LAUNCHER_ASSETS_DIR . '/' . $fileName) : '';
+        if ($fileName === '' || !is_file($disk)) {
+            json_out(['error' => 'Launcher asset not found.'], 404);
+        }
+        $assetContentType = ends_with_ci($fileName, '.ico')
+            ? 'image/x-icon'
+            : (ends_with_ci($fileName, '.png') ? 'image/png' : 'image/jpeg');
+        header('Content-Type: ' . $assetContentType);
+        header('Content-Length: ' . filesize($disk));
+        header('X-Mu-CRC32: ' . compute_crc32_hex($disk));
+        readfile($disk);
+        exit;
+
     case 'manifest':
         if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        sync_server_updates_dir($state, $srv['id'], true);
+        $srv = find_server($state, $srv['id']);
         $base = base_url();
         $srvDir = UPDATES_DIR . '/' . $srv['id'];
         $files = [];
@@ -552,7 +865,11 @@ switch ($route) {
         if (!isset($entries['index.html']) && is_file(__DIR__ . '/dist/index.html')) {
             $entries['index.html'] = file_get_contents(__DIR__ . '/dist/index.html');
         }
-        $assetDirs = [__DIR__ . '/assets' => 'assets', __DIR__ . '/dist/assets' => 'assets'];
+        $assetDirs = [
+            __DIR__ . '/assets' => 'assets',
+            __DIR__ . '/dist/assets' => 'assets',
+            __DIR__ . '/launcher-assets' => 'launcher-assets',
+        ];
         foreach ($assetDirs as $dirPath => $zipPrefix) {
             if (!is_dir($dirPath)) continue;
             foreach (scandir($dirPath) ?: [] as $f) {
@@ -768,9 +1085,22 @@ switch ($route) {
 
     case 'admin_config':
         if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        foreach (['websiteUrl', 'discordUrl', 'registerUrl', 'storeUrl', 'rankingsUrl'] as $lk) {
+            if (isset($body[$lk]) && trim((string)$body[$lk]) !== '' && sanitize_external_link((string)$body[$lk]) === '') {
+                json_out(['error' => "Invalid URL scheme for {$lk}."], 400);
+            }
+        }
         foreach ($state['servers'] as &$item) {
             if ($item['id'] === $srv['id']) {
                 $item['config'] = array_merge($item['config'], $body);
+                foreach (['websiteUrl', 'discordUrl', 'registerUrl', 'storeUrl', 'rankingsUrl'] as $lk) {
+                    if (isset($item['config'][$lk])) {
+                        $item['config'][$lk] = sanitize_external_link((string)$item['config'][$lk]);
+                    }
+                }
+                if (isset($body['discordUrl']) && trim((string)$body['discordUrl']) !== '') {
+                    $item['discord']['inviteUrl'] = sanitize_external_link((string)$body['discordUrl']);
+                }
                 break;
             }
         }
@@ -935,36 +1265,36 @@ switch ($route) {
 
     case 'admin_scan':
         if (!$srv) json_out(['error' => 'Server not found.'], 404);
-        $srvDir = UPDATES_DIR . '/' . $srv['id'];
-        if (!is_dir($srvDir)) mkdir($srvDir, 0775, true);
-        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($srvDir, FilesystemIterator::SKIP_DOTS));
-        $scanned = [];
-        foreach ($it as $file) {
-            if (!$file->isFile()) continue;
-            $rel = ltrim(str_replace([$srvDir, '\\\\'], ['', '/'], $file->getPathname()), '/');
-            $cat = ends_with_ci($rel, '.exe') ? 'executable' : (ends_with_ci($rel, '.dll') ? 'library' : 'data');
-            $scanned[] = [
-                'id' => 'scan-' . substr(md5($rel), 0, 8),
-                'relativePath' => $rel,
-                'category' => $cat,
-                'version' => $srv['config']['clientVersion'],
-                'sizeBytes' => $file->getSize(),
-                'crc32' => compute_crc32_hex($file->getPathname()),
-                'sha256' => hash_file('sha256', $file->getPathname()),
-                'required' => true,
-                'updatedAt' => gmdate('c'),
-            ];
-        }
-        if (count($scanned) > 0) {
-            foreach ($state['servers'] as &$item) {
-                if ($item['id'] === $srv['id']) {
-                    $item['patches'] = $scanned;
-                    break;
-                }
+        $scanStats = sync_server_updates_dir($state, $srv['id'], true);
+        json_out(['ok' => true, 'serverId' => $srv['id'], 'scannedCount' => $scanStats['totalDiskFiles'], 'stats' => $scanStats, 'state' => $state]);
+        break;
+
+    case 'admin_scan_all':
+        $scanStats = sync_server_updates_dir($state, null, true);
+        json_out(['ok' => true, 'scannedCount' => $scanStats['totalDiskFiles'], 'stats' => $scanStats, 'state' => $state]);
+        break;
+
+    case 'admin_launcher_update':
+        if (!is_dir(LAUNCHER_UPDATES_DIR)) @mkdir(LAUNCHER_UPDATES_DIR, 0775, true);
+        if (!empty($body['contentBase64'])) {
+            $rawB64 = (string)$body['contentBase64'];
+            if (strpos($rawB64, ',') !== false) {
+                $partsB64 = explode(',', $rawB64);
+                $rawB64 = (string)end($partsB64);
             }
-            save_state($state);
+            $decoded = base64_decode($rawB64);
+            if ($decoded !== false && strlen($decoded) > 0) {
+                file_put_contents(LAUNCHER_UPDATES_DIR . '/Launcher.exe', $decoded);
+            }
         }
-        json_out(['scannedCount' => count($scanned), 'serverId' => $srv['id']]);
+        if (!empty($body['version'])) {
+            file_put_contents(LAUNCHER_UPDATES_DIR . '/version.txt', trim((string)$body['version']) . "\\n");
+        }
+        $lu = get_launcher_update_info($state, base_url());
+        unset($lu['filePath']);
+        $state['launcherUpdate'] = $lu;
+        @save_state($state);
+        json_out(['launcherUpdate' => $lu, 'state' => $state]);
         break;
 
     case 'admin_discord_test':
@@ -1085,6 +1415,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $srvId = $_POST['serverId'] ?? '';
     foreach ($state['servers'] as &$srv) {
         if ($srv['id'] !== $srvId) continue;
+        if ($_POST['action'] === 'save_links') {
+            $clean = function ($v) {
+                $t = trim((string)$v);
+                return preg_match('/^(javascript|vbscript|data):/i', $t) ? '' : $t;
+            };
+            $srv['config']['websiteUrl'] = $clean($_POST['website_url'] ?? '');
+            $srv['config']['discordUrl'] = $clean($_POST['discord_url'] ?? '');
+            $srv['config']['registerUrl'] = $clean($_POST['register_url'] ?? '');
+            $srv['config']['storeUrl'] = $clean($_POST['store_url'] ?? '');
+            $srv['config']['rankingsUrl'] = $clean($_POST['rankings_url'] ?? '');
+            if ($srv['config']['discordUrl'] !== '') {
+                $srv['discord']['inviteUrl'] = $srv['config']['discordUrl'];
+            }
+            file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+            $message = "Saved Portal/Discord/Register/Store/Rankings links for {$srv['config']['serverName']}.";
+        }
         if ($_POST['action'] === 'save_discord') {
             $srv['discord']['enabled'] = isset($_POST['discord_enabled']);
             $srv['discord']['inviteUrl'] = trim($_POST['discord_invite'] ?? '');
@@ -1136,6 +1482,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
       <a class="btn" href="api.php?route=launcher_ini&serverId=<?= urlencode($srv['id']) ?>">Download launcher.ini</a>
       <a class="btn" href="api.php?route=admin_scan&serverId=<?= urlencode($srv['id']) ?>" target="_blank">Rescan updates/ CRC32</a>
     </p>
+    <form method="post" style="margin-bottom:18px; border-bottom:1px solid #1E2837; padding-bottom:16px;">
+      <input type="hidden" name="action" value="save_links" />
+      <input type="hidden" name="serverId" value="<?= htmlspecialchars($srv['id']) ?>" />
+      <h3 style="color:#0AC8B9; font-size:14px; margin:0 0 10px;">Launcher Button Links (Portal, Discord, Register, Store, Rankings)</h3>
+      <label>Portal URL</label>
+      <input type="text" name="website_url" value="<?= htmlspecialchars($srv['config']['websiteUrl'] ?? '') ?>" placeholder="https://aethelgardmu.net" />
+      <label>Discord Invite URL</label>
+      <input type="text" name="discord_url" value="<?= htmlspecialchars($srv['config']['discordUrl'] ?? ($srv['discord']['inviteUrl'] ?? '')) ?>" placeholder="https://discord.gg/..." />
+      <label>Register Button URL</label>
+      <input type="text" name="register_url" value="<?= htmlspecialchars($srv['config']['registerUrl'] ?? '') ?>" placeholder="/register or https://..." />
+      <label>Store Button URL</label>
+      <input type="text" name="store_url" value="<?= htmlspecialchars($srv['config']['storeUrl'] ?? '') ?>" placeholder="/store or https://..." />
+      <label>Rankings Button URL</label>
+      <input type="text" name="rankings_url" value="<?= htmlspecialchars($srv['config']['rankingsUrl'] ?? '') ?>" placeholder="/rankings or https://..." />
+      <button type="submit">Save Button Links</button>
+    </form>
     <form method="post">
       <input type="hidden" name="action" value="save_discord" />
       <input type="hidden" name="serverId" value="<?= htmlspecialchars($srv['id']) ?>" />

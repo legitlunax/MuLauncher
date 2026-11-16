@@ -1,4 +1,10 @@
-import { normalizeAssetsDir, resolveClientZipUrl, resolveWebServerOrigin } from './launcherIni';
+import { EMBEDDED_LAUNCHER_LOGO_PNG_BASE64 } from './launcherBranding';
+import {
+  normalizeAssetsDir,
+  resolveClientZipUrl,
+  resolveServerLinks,
+  resolveWebServerOrigin,
+} from './launcherIni';
 import { getActiveServer } from './seedState';
 import type { ServerProfile, WebServerState } from './types';
 
@@ -82,6 +88,7 @@ export function generateCsproj(stateOrServer: WebServerState | ServerProfile): s
     <AssemblyName>Launcher</AssemblyName>
     <RootNamespace>MuOnlineLauncher</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('app.ico')">app.ico</ApplicationIcon>
     <Product>${escapeXmlText(srv.config.serverName)} Launcher</Product>
     <Version>${escapeXmlText(srv.config.minLauncherVersion)}</Version>
   </PropertyGroup>
@@ -105,6 +112,7 @@ export function generateCsproj(stateOrServer: WebServerState | ServerProfile): s
     <AssemblyName>Launcher</AssemblyName>
     <RootNamespace>MuOnlineLauncher</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('app.ico')">app.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>${rid}</RuntimeIdentifier>
@@ -131,7 +139,9 @@ set "CSC=%SystemRoot%\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe"
 if not exist "%CSC%" set "CSC=%SystemRoot%\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe"
 if not exist "%CSC%" goto :try_dotnet
 echo [INFO] Compiling natively with built-in Windows .NET 4.x csc.exe...
-"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x86 /optimize+ /win32manifest:app.manifest /out:dist\\Launcher.exe ^
+set "ICON_ARG="
+if exist app.ico set "ICON_ARG=/win32icon:app.ico"
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x86 /optimize+ %ICON_ARG% /win32manifest:app.manifest /out:dist\\Launcher.exe ^
   /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
   Launcher.cs
 if %ERRORLEVEL% NEQ 0 (
@@ -141,7 +151,7 @@ if %ERRORLEVEL% NEQ 0 (
 if exist Data xcopy /E /I /Y /Q Data dist\\Data >nul
 echo.
 echo [SUCCESS] Built dist\\Launcher.exe [Universal 32-bit - Win7/8/10/11]
-echo Copy dist\\Launcher.exe and Data\\launcher\\ into your MuOnline launcher folder.
+echo Single-EXE self-install enabled: dist\\Launcher.exe creates Data\\launcher\\ and downloads assets + configs from your WebServer automatically on first run.
 pause
 exit /b 0
 :try_dotnet
@@ -233,6 +243,7 @@ export function generateLauncherCs(
 
       const lastMsg = srv.chatMessages && srv.chatMessages.length > 0 ? srv.chatMessages[srv.chatMessages.length - 1] : null;
       const latestChatSnippet = lastMsg ? `${lastMsg.author}: ${lastMsg.text}` : '';
+      const srvLinks = resolveServerLinks(srv.config, srv.discord);
 
       return `                new ServerProfileEntry {
                     Id = "${escapeCSharpString(srv.id)}",
@@ -243,7 +254,10 @@ export function generateLauncherCs(
                     DropRate = "${escapeCSharpString(srv.config.dropRate)}",
                     HeroAssetName = "${escapeCSharpString(srv.heroAssetName || 'hero_seasonx.jpg')}",
                     WebBaseUrl = "${escapeCSharpString(srvResolved.baseUrl)}",
-                    WebsiteUrl = "${escapeCSharpString(srv.config.websiteUrl)}",
+                    WebsiteUrl = "${escapeCSharpString(srvLinks.portalUrl)}",
+                    RegisterUrl = "${escapeCSharpString(srvLinks.registerUrl)}",
+                    StoreUrl = "${escapeCSharpString(srvLinks.storeUrl)}",
+                    RankingsUrl = "${escapeCSharpString(srvLinks.rankingsUrl)}",
                     InstallDir = "${escapeCSharpString(srv.defaultInstallDir)}",
                     ClientZipUrl = "${escapeCSharpString(zipUrl)}",
                     ClientZipName = "${escapeCSharpString(srv.fullClientZip.packageName)}",
@@ -261,7 +275,7 @@ export function generateLauncherCs(
                     MaintenanceMode = ${srv.config.maintenanceMode ? 'true' : 'false'},
                     MaintenanceMessage = "${escapeCSharpString(srv.config.maintenanceMessage || 'Server maintenance active.')}",
                     DiscordEnabled = ${srv.discord?.enabled ? 'true' : 'false'},
-                    DiscordInvite = "${escapeCSharpString(srv.discord?.inviteUrl || srv.config.discordUrl)}",
+                    DiscordInvite = "${escapeCSharpString(srvLinks.discordUrl)}",
                     DiscordChannel = "${escapeCSharpString(srv.discord?.channelName || '#global-chat')}",
                     InitialChatSnippet = "${escapeCSharpString(latestChatSnippet)}",
                     Realms = new List<RealmEntry> { ${realmEntries} },
@@ -1515,6 +1529,9 @@ namespace MuOnlineLauncher
         public string HeroAssetName = "hero_seasonx.jpg";
         public string WebBaseUrl = "";
         public string WebsiteUrl = "";
+        public string RegisterUrl = "";
+        public string StoreUrl = "";
+        public string RankingsUrl = "";
         public string InstallDir = "";
         public string ClientZipUrl = "";
         public string ClientZipName = "";
@@ -1595,6 +1612,43 @@ namespace MuOnlineLauncher
 ${seedServersCode}
         };
 
+        public string GetOriginBase()
+        {
+            string proto = string.IsNullOrWhiteSpace(Protocol) ? "http" : Protocol.Trim();
+            string host = string.IsNullOrWhiteSpace(WebServerHost) ? "localhost" : WebServerHost.Trim();
+            bool omit = (proto == "http" && WebServerPort == 80) || (proto == "https" && WebServerPort == 443);
+            string bp = string.IsNullOrWhiteSpace(BasePath) ? "" : "/" + BasePath.Trim('/');
+            return proto + "://" + host + (omit ? "" : ":" + WebServerPort) + bp;
+        }
+
+        public static bool IsDirectoryWritable(string dirPath)
+        {
+            try
+            {
+                Directory.CreateDirectory(dirPath);
+                string probe = Path.Combine(dirPath, ".write_test_" + Guid.NewGuid().ToString("N") + ".tmp");
+                File.WriteAllText(probe, "ok");
+                File.Delete(probe);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static string ResolveWritableRoot(string exeBaseDir)
+        {
+            string cleanBase = string.IsNullOrWhiteSpace(exeBaseDir) ? Environment.CurrentDirectory : exeBaseDir;
+            if (IsDirectoryWritable(cleanBase)) return cleanBase;
+            LauncherIniConfig tmp = new LauncherIniConfig();
+            string slug = new string(Array.FindAll((tmp.NetworkName ?? "MuOnline").ToCharArray(), c => char.IsLetterOrDigit(c)));
+            if (string.IsNullOrEmpty(slug)) slug = "MuOnline";
+            string fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), slug + "Launcher");
+            Directory.CreateDirectory(fallback);
+            return fallback;
+        }
+
         public static string ResolveLauncherRoot(string baseDir)
         {
             LauncherIniConfig probe = new LauncherIniConfig();
@@ -1611,9 +1665,77 @@ ${seedServersCode}
             return Path.Combine(ResolveLauncherRoot(rootDir), AssetsDir, "launcher.ini");
         }
 
+        public string BuildDefaultIniText()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("[WebServer]");
+            sb.AppendLine("Host=" + WebServerHost);
+            sb.AppendLine("Port=" + WebServerPort);
+            sb.AppendLine("Protocol=" + Protocol);
+            sb.AppendLine("BasePath=" + BasePath);
+            sb.AppendLine();
+            sb.AppendLine("[Launcher]");
+            sb.AppendLine("NetworkName=" + NetworkName);
+            sb.AppendLine("AssetsDir=" + AssetsDir);
+            sb.AppendLine("CacheDir=" + CacheDir);
+            sb.AppendLine();
+            sb.AppendLine("[ServerList]");
+            sb.AppendLine("Count=" + Servers.Count);
+            for (int i = 0; i < Servers.Count; i++)
+            {
+                sb.AppendLine("Server" + i + "=" + Servers[i].Id);
+            }
+            foreach (var s in Servers)
+            {
+                sb.AppendLine();
+                sb.AppendLine("[Server." + s.Id + "]");
+                sb.AppendLine("Name=" + s.Name);
+                sb.AppendLine("ShortCode=" + s.ShortCode);
+                sb.AppendLine("Season=" + s.Season);
+                sb.AppendLine("InstallDir=" + s.InstallDir);
+                sb.AppendLine("ClientZipUrl=" + s.ClientZipUrl);
+                sb.AppendLine("ClientZipName=" + s.ClientZipName);
+                sb.AppendLine("ManifestUrl=" + s.ManifestUrl);
+                sb.AppendLine("HandshakeUrl=" + s.HandshakeUrl);
+                sb.AppendLine("ChatUrl=" + s.ChatUrl);
+                sb.AppendLine("UpdateBaseUrl=" + s.UpdateBaseUrl);
+                sb.AppendLine("Executable=" + s.ExecutableName);
+                sb.AppendLine("ConnectServerHost=" + s.ConnectServerHost);
+                sb.AppendLine("ConnectServerPort=" + s.ConnectServerPort);
+                sb.AppendLine("CliTemplate=" + s.CliTemplate);
+                sb.AppendLine("MutexName=" + s.MutexName);
+                sb.AppendLine("ClientVersion=" + s.ClientVersion);
+                sb.AppendLine("WebsiteUrl=" + s.WebsiteUrl);
+                sb.AppendLine("RegisterUrl=" + s.RegisterUrl);
+                sb.AppendLine("StoreUrl=" + s.StoreUrl);
+                sb.AppendLine("RankingsUrl=" + s.RankingsUrl);
+                sb.AppendLine("DiscordInvite=" + s.DiscordInvite);
+            }
+            return sb.ToString();
+        }
+
+        public void EnsureFirstRunSetup(string rootDir)
+        {
+            string launcherBase = Path.Combine(ResolveLauncherRoot(rootDir), AssetsDir);
+            Directory.CreateDirectory(launcherBase);
+            Directory.CreateDirectory(Path.Combine(launcherBase, "assets"));
+            Directory.CreateDirectory(Path.Combine(ResolveLauncherRoot(rootDir), CacheDir));
+            string iniPath = Path.Combine(launcherBase, "launcher.ini");
+            if (!File.Exists(iniPath))
+            {
+                try { File.WriteAllText(iniPath, BuildDefaultIniText(), Encoding.UTF8); } catch { }
+            }
+            string verPath = Path.Combine(launcherBase, "version.dat");
+            if (!File.Exists(verPath) && Servers.Count > 0)
+            {
+                try { File.WriteAllText(verPath, "Version=" + Servers[0].ClientVersion + Environment.NewLine + "ServerId=" + Servers[0].Id + Environment.NewLine, Encoding.UTF8); } catch { }
+            }
+        }
+
         public static LauncherIniConfig LoadFromClientRoot(string rootDir)
         {
             var cfg = new LauncherIniConfig();
+            cfg.EnsureFirstRunSetup(rootDir);
             string iniPath = cfg.GetIniPath(rootDir);
             if (!File.Exists(iniPath)) return cfg;
 
@@ -1645,6 +1767,11 @@ ${seedServersCode}
                 string p = w.ContainsKey("Protocol") ? w["Protocol"] : cfg.Protocol;
                 string portStr = w.ContainsKey("Port") ? w["Port"] : cfg.WebServerPort.ToString();
                 string bp = w.ContainsKey("BasePath") ? w["BasePath"] : cfg.BasePath;
+                cfg.WebServerHost = h;
+                cfg.Protocol = p;
+                int wp;
+                if (int.TryParse(portStr, out wp) && wp > 0) cfg.WebServerPort = wp;
+                cfg.BasePath = bp;
                 if (!string.IsNullOrWhiteSpace(h))
                 {
                     bool omit = (p == "http" && portStr == "80") || (p == "https" && portStr == "443");
@@ -1689,21 +1816,24 @@ ${seedServersCode}
                             DropRate = existing != null ? existing.DropRate : "40%",
                             HeroAssetName = existing != null ? existing.HeroAssetName : "hero_seasonx.jpg",
                             WebBaseUrl = !string.IsNullOrWhiteSpace(iniBaseUrl) ? iniBaseUrl : (existing != null ? existing.WebBaseUrl : ""),
-                            WebsiteUrl = existing != null ? existing.WebsiteUrl : "",
-                            InstallDir = s.ContainsKey("InstallDir") ? s["InstallDir"] : Path.Combine(rootDir, srvId),
-                            ClientZipUrl = s.ContainsKey("ClientZipUrl") ? s["ClientZipUrl"] : "",
-                            ClientZipName = s.ContainsKey("ClientZipName") ? s["ClientZipName"] : srvId + "-client.zip",
+                            WebsiteUrl = s.ContainsKey("WebsiteUrl") ? s["WebsiteUrl"] : (existing != null ? existing.WebsiteUrl : ""),
+                            RegisterUrl = s.ContainsKey("RegisterUrl") ? s["RegisterUrl"] : (existing != null ? existing.RegisterUrl : ""),
+                            StoreUrl = s.ContainsKey("StoreUrl") ? s["StoreUrl"] : (existing != null ? existing.StoreUrl : ""),
+                            RankingsUrl = s.ContainsKey("RankingsUrl") ? s["RankingsUrl"] : (existing != null ? existing.RankingsUrl : ""),
+                            InstallDir = s.ContainsKey("InstallDir") ? s["InstallDir"] : (existing != null ? existing.InstallDir : Path.Combine(rootDir, srvId)),
+                            ClientZipUrl = s.ContainsKey("ClientZipUrl") ? s["ClientZipUrl"] : (existing != null ? existing.ClientZipUrl : ""),
+                            ClientZipName = s.ContainsKey("ClientZipName") ? s["ClientZipName"] : (existing != null ? existing.ClientZipName : srvId + "-client.zip"),
                             DisplayArchiveSize = existing != null ? existing.DisplayArchiveSize : "512 MB",
-                            ManifestUrl = s.ContainsKey("ManifestUrl") ? s["ManifestUrl"] : "",
-                            HandshakeUrl = s.ContainsKey("HandshakeUrl") ? s["HandshakeUrl"] : "",
-                            ChatUrl = s.ContainsKey("ChatUrl") ? s["ChatUrl"] : "",
-                            UpdateBaseUrl = s.ContainsKey("UpdateBaseUrl") ? s["UpdateBaseUrl"] : "",
-                            ExecutableName = s.ContainsKey("Executable") ? s["Executable"] : "main.exe",
-                            ConnectServerHost = s.ContainsKey("ConnectServerHost") ? s["ConnectServerHost"] : "",
+                            ManifestUrl = s.ContainsKey("ManifestUrl") ? s["ManifestUrl"] : (existing != null ? existing.ManifestUrl : ""),
+                            HandshakeUrl = s.ContainsKey("HandshakeUrl") ? s["HandshakeUrl"] : (existing != null ? existing.HandshakeUrl : ""),
+                            ChatUrl = s.ContainsKey("ChatUrl") ? s["ChatUrl"] : (existing != null ? existing.ChatUrl : ""),
+                            UpdateBaseUrl = s.ContainsKey("UpdateBaseUrl") ? s["UpdateBaseUrl"] : (existing != null ? existing.UpdateBaseUrl : ""),
+                            ExecutableName = s.ContainsKey("Executable") ? s["Executable"] : (existing != null ? existing.ExecutableName : "main.exe"),
+                            ConnectServerHost = s.ContainsKey("ConnectServerHost") ? s["ConnectServerHost"] : (existing != null ? existing.ConnectServerHost : ""),
                             ConnectServerPort = cp,
-                            CliTemplate = s.ContainsKey("CliTemplate") ? s["CliTemplate"] : "connect /u{HOST} /p{PORT} /t{TOKEN}",
-                            MutexName = s.ContainsKey("MutexName") ? s["MutexName"] : "",
-                            ClientVersion = s.ContainsKey("ClientVersion") ? s["ClientVersion"] : "1.0.0",
+                            CliTemplate = s.ContainsKey("CliTemplate") ? s["CliTemplate"] : (existing != null ? existing.CliTemplate : "connect /u{HOST} /p{PORT} /t{TOKEN}"),
+                            MutexName = s.ContainsKey("MutexName") ? s["MutexName"] : (existing != null ? existing.MutexName : ""),
+                            ClientVersion = s.ContainsKey("ClientVersion") ? s["ClientVersion"] : (existing != null ? existing.ClientVersion : "1.0.0"),
                             MaintenanceMode = existing != null && existing.MaintenanceMode,
                             MaintenanceMessage = existing != null ? existing.MaintenanceMessage : "",
                             DiscordEnabled = existing == null || existing.DiscordEnabled,
@@ -1753,21 +1883,44 @@ ${seedServersCode}
             }
             return (crc ^ 0xFFFFFFFFu).ToString("X8");
         }
+
+        public static string ComputeBytesHex(byte[] data)
+        {
+            uint crc = 0xFFFFFFFFu;
+            if (data != null)
+            {
+                for (int i = 0; i < data.Length; i++)
+                    crc = Table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+            }
+            return (crc ^ 0xFFFFFFFFu).ToString("X8");
+        }
     }
 
     public sealed class HextechLauncherForm : Form
     {
         private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 16777216 };
-        private readonly string _launcherRoot = AppDomain.CurrentDomain.BaseDirectory;
+        private readonly string _launcherRoot = LauncherIniConfig.ResolveWritableRoot(AppDomain.CurrentDomain.BaseDirectory);
         private readonly LauncherIniConfig _cfg;
         private readonly List<Mutex> _heldMutexes = new List<Mutex>();
+        private static readonly string EmbeddedLogoPngBase64 = "${EMBEDDED_LAUNCHER_LOGO_PNG_BASE64}";
         private readonly Dictionary<string, Image> _imageCache = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
+        private Image _embeddedLogoImage;
         private readonly Dictionary<string, Image> _circularCache = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _installPathOverrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> _pendingUpdateCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, long> _pendingUpdateBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private readonly List<ChatEntry> _cachedChat = new List<ChatEntry>();
         private readonly System.Windows.Forms.Timer _countdownTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         private readonly ToolTip _toolTip = new ToolTip { AutoPopDelay = 4500, InitialDelay = 320, ReshowDelay = 120, BackColor = Color.FromArgb(29, 32, 38), ForeColor = Color.FromArgb(227, 226, 230) };
 
+        private string _currentExePath = Application.ExecutablePath;
+        private string _remoteLauncherVersion = "";
+        private string _remoteLauncherUrl = "";
+        private string _remoteLauncherPhpUrl = "";
+        private string _remoteLauncherCrc = "";
+        private long _remoteLauncherBytes;
+        private bool _launcherUpdateAvailable;
         private bool _dragging;
         private Point _dragMouseStart;
         private Point _dragFormStart;
@@ -1777,6 +1930,12 @@ ${seedServersCode}
         private bool _isBusy;
         private bool _loadingChat;
         private int _chatPollTicks;
+        private int _webServerPollTicks;
+        private bool _webServerChecked;
+        private bool _webServerOnline;
+        private long _webServerLatencyMs;
+        private string _webServerLastError = "";
+        private bool _syncingAssets;
         private Size _savedRestoreSize = new Size(1280, 800);
         private bool _uiReady;
         private bool _profileHover;
@@ -1907,6 +2066,7 @@ ${seedServersCode}
         private bool _showingRawConfigIni;
         private string _configFormatMode = "auto";
         private readonly Label _configFormatSubLabel = new Label();
+        private readonly HextechButton _browseClientDirBtn = new HextechButton();
         private readonly HextechButton _detectIniBtn = new HextechButton();
         private readonly HextechButton _configFormatBtn = new HextechButton();
         private readonly HextechButton _modeWindowedBtn = new HextechButton();
@@ -2082,9 +2242,8 @@ ${seedServersCode}
         public HextechLauncherForm()
         {
             _cfg = LauncherIniConfig.LoadFromClientRoot(_launcherRoot);
-            string assetBase = LauncherIniConfig.ResolveLauncherRoot(_launcherRoot);
-            Directory.CreateDirectory(Path.Combine(assetBase, _cfg.AssetsDir));
-            Directory.CreateDirectory(Path.Combine(assetBase, _cfg.CacheDir));
+            _cfg.EnsureFirstRunSetup(_launcherRoot);
+            LoadInstallPathOverrides();
 
             int initW;
             int initH;
@@ -2114,6 +2273,7 @@ ${seedServersCode}
 
             ApplySmoothWindowRegion();
             PreloadBundledAssets();
+            ApplyLauncherWindowIcon();
             BuildTopActionBar();
             BuildMaintenanceBanner();
             BuildServerRail();
@@ -2183,6 +2343,7 @@ ${seedServersCode}
             _toolTip.SetToolTip(_dockRankingsButton, "Hall of Fame (/rankings)");
             _toolTip.SetToolTip(_dockNotesButton, "Patch Notes & News");
             _toolTip.SetToolTip(_dockChatButton, "Live Game Chat (Alt+2)");
+            _toolTip.SetToolTip(_browseClientDirBtn, "Select an existing client folder on this PC");
             _toolTip.SetToolTip(_detectIniBtn, "Inspect a local config.ini or Settings.ini file");
             _toolTip.SetToolTip(_configFormatBtn, "Switch between Auto, config.ini (v4), and Settings.ini (S6)");
 
@@ -2200,6 +2361,13 @@ ${seedServersCode}
                     if (_activeTab == "chat" && !_isBusy && !_loadingChat)
                         await LoadChatMessagesAsync(ActiveServer);
                 }
+                _webServerPollTicks++;
+                if (_webServerPollTicks >= 20)
+                {
+                    _webServerPollTicks = 0;
+                    if (!_isBusy)
+                        await RefreshLiveServerStateAsync();
+                }
             };
             _countdownTimer.Start();
 
@@ -2207,7 +2375,7 @@ ${seedServersCode}
             RefreshServerStateUi();
             Shown += async delegate
             {
-                await RefreshLiveServerStateAsync();
+                await BootstrapFromWebServerAsync();
                 await LoadChatMessagesAsync(ActiveServer);
             };
         }
@@ -2286,13 +2454,53 @@ ${seedServersCode}
             _toolTip.Dispose();
             foreach (var img in _imageCache.Values) img.Dispose();
             foreach (var img in _circularCache.Values) img.Dispose();
+            if (_embeddedLogoImage != null) { _embeddedLogoImage.Dispose(); _embeddedLogoImage = null; }
             _imageCache.Clear();
             _circularCache.Clear();
             base.OnFormClosed(e);
         }
 
+        private static Image LoadEmbeddedLogoImage()
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(EmbeddedLogoPngBase64)) return null;
+                byte[] raw = Convert.FromBase64String(EmbeddedLogoPngBase64);
+                using (var ms = new MemoryStream(raw))
+                using (var tmp = Image.FromStream(ms))
+                {
+                    return new Bitmap(tmp);
+                }
+            }
+            catch { return null; }
+        }
+
+        private void ApplyLauncherWindowIcon()
+        {
+            try
+            {
+                string baseIco = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app.ico");
+                if (File.Exists(baseIco))
+                {
+                    Icon = new Icon(baseIco);
+                    return;
+                }
+                string assetBase = LauncherIniConfig.ResolveLauncherRoot(_launcherRoot);
+                string cachedIco = Path.Combine(assetBase, _cfg.AssetsDir, "assets", "app.ico");
+                if (File.Exists(cachedIco))
+                {
+                    Icon = new Icon(cachedIco);
+                    return;
+                }
+                Icon exeIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (exeIcon != null) Icon = exeIcon;
+            }
+            catch { }
+        }
+
         private void PreloadBundledAssets()
         {
+            if (_embeddedLogoImage == null) _embeddedLogoImage = LoadEmbeddedLogoImage();
             string assetBase = LauncherIniConfig.ResolveLauncherRoot(_launcherRoot);
             string assetsFolder = Path.Combine(assetBase, _cfg.AssetsDir, "assets");
             if (!Directory.Exists(assetsFolder)) return;
@@ -2303,22 +2511,33 @@ ${seedServersCode}
             {
                 try
                 {
-                    using (var fs = File.OpenRead(file))
-                    using (var img = Image.FromStream(fs))
+                    byte[] raw = File.ReadAllBytes(file);
+                    using (var ms = new MemoryStream(raw))
+                    using (var img = Image.FromStream(ms))
                     {
                         string name = Path.GetFileName(file);
+                        Image oldImg;
+                        if (_imageCache.TryGetValue(name, out oldImg) && oldImg != null) oldImg.Dispose();
                         Bitmap bmp = new Bitmap(img);
                         _imageCache[name] = bmp;
-                        _circularCache[name + "_40"] = CreateCircularBitmap(bmp, 40);
-                        _circularCache[name + "_38"] = CreateCircularBitmap(bmp, 38);
-                        _circularCache[name + "_34"] = CreateCircularBitmap(bmp, 34);
-                        _circularCache[name + "_30"] = CreateCircularBitmap(bmp, 30);
-                        _circularCache[name + "_hex40"] = CreateHexBitmap(bmp, 40);
-                        _circularCache[name + "_hex30"] = CreateHexBitmap(bmp, 30);
+                        SetCircularCacheEntry(name + "_40", CreateCircularBitmap(bmp, 40));
+                        SetCircularCacheEntry(name + "_38", CreateCircularBitmap(bmp, 38));
+                        SetCircularCacheEntry(name + "_34", CreateCircularBitmap(bmp, 34));
+                        SetCircularCacheEntry(name + "_30", CreateCircularBitmap(bmp, 30));
+                        SetCircularCacheEntry(name + "_hex40", CreateHexBitmap(bmp, 40));
+                        SetCircularCacheEntry(name + "_hex30", CreateHexBitmap(bmp, 30));
                     }
                 }
                 catch { }
             }
+            if (_siegePromoCard != null) _siegePromoCard.BackgroundArt = GetAssetImage("siege.jpg");
+        }
+
+        private void SetCircularCacheEntry(string key, Bitmap bmp)
+        {
+            Image old;
+            if (_circularCache.TryGetValue(key, out old) && old != null) old.Dispose();
+            _circularCache[key] = bmp;
         }
 
         private static Bitmap CreateCircularBitmap(Image source, int size)
@@ -2362,6 +2581,13 @@ ${seedServersCode}
 
         private Image GetAssetImage(string assetName)
         {
+            if (string.Equals(assetName, "logo_zendamu.png", StringComparison.OrdinalIgnoreCase))
+            {
+                Image cachedLogo;
+                if (_imageCache.TryGetValue("logo_zendamu.png", out cachedLogo) && cachedLogo != null)
+                    return cachedLogo;
+                return _embeddedLogoImage;
+            }
             if (!string.IsNullOrEmpty(assetName) && _imageCache.ContainsKey(assetName))
                 return _imageCache[assetName];
             return _imageCache.ContainsKey("hero_seasonx.jpg") ? _imageCache["hero_seasonx.jpg"] : null;
@@ -2451,10 +2677,53 @@ ${seedServersCode}
             return h.ToString("00") + ":" + m.ToString("00") + ":" + s.ToString("00");
         }
 
+        private static string ResolveConfiguredUrl(string rawOrPath, string websiteBase, string fallbackPath)
+        {
+            string baseRaw = string.IsNullOrWhiteSpace(websiteBase) ? "https://aethelgardmu.net" : websiteBase.Trim();
+            if (!baseRaw.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                && !baseRaw.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                baseRaw = "https://" + baseRaw;
+            }
+            string cleanBase = baseRaw.TrimEnd('/');
+            string candidate = string.IsNullOrWhiteSpace(rawOrPath) ? "" : rawOrPath.Trim();
+            if (candidate.Length == 0)
+            {
+                if (string.IsNullOrWhiteSpace(fallbackPath)) return cleanBase;
+                return cleanBase + (fallbackPath.StartsWith("/") ? fallbackPath : ("/" + fallbackPath));
+            }
+            if (candidate.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase)
+                || candidate.StartsWith("vbscript:", StringComparison.OrdinalIgnoreCase)
+                || candidate.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                return "";
+            }
+            if (candidate.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || candidate.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return candidate;
+            }
+            if (candidate.StartsWith("/")) return cleanBase + candidate;
+            int slash = candidate.IndexOf('/');
+            string head = slash >= 0 ? candidate.Substring(0, slash) : candidate;
+            if (head.IndexOf('.') >= 0 && head.IndexOf(' ') < 0)
+            {
+                return "https://" + candidate;
+            }
+            return cleanBase + "/" + candidate;
+        }
+
         private void OpenExternalUrl(string url)
         {
-            if (string.IsNullOrWhiteSpace(url)) return;
-            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            string clean = string.IsNullOrWhiteSpace(url) ? "" : url.Trim();
+            if (clean.Length == 0) return;
+            if (!clean.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                && !clean.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                clean = ResolveConfiguredUrl(clean, ActiveServer != null ? ActiveServer.WebsiteUrl : "", "");
+            }
+            if (string.IsNullOrWhiteSpace(clean)) return;
+            try { Process.Start(new ProcessStartInfo(clean) { UseShellExecute = true }); }
             catch { }
         }
 
@@ -2466,6 +2735,7 @@ ${seedServersCode}
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                 using (var bg = new SolidBrush(HextechColors.BgTop))
                     g.FillRectangle(bg, _topBar.ClientRectangle);
@@ -2474,7 +2744,13 @@ ${seedServersCode}
                 Image logoImg = GetAssetImage("logo_zendamu.png");
                 if (logoImg != null)
                 {
-                    g.DrawImage(logoImg, new Rectangle(12, 9, 36, 36));
+                    int boxSize = 42;
+                    int boxX = 10;
+                    int boxY = 6;
+                    float scale = Math.Min((float)boxSize / Math.Max(1, logoImg.Width), (float)boxSize / Math.Max(1, logoImg.Height));
+                    int dw = Math.Max(1, (int)Math.Round(logoImg.Width * scale));
+                    int dh = Math.Max(1, (int)Math.Round(logoImg.Height * scale));
+                    g.DrawImage(logoImg, new Rectangle(boxX + (boxSize - dw) / 2, boxY + (boxSize - dh) / 2, dw, dh));
                 }
                 else
                 {
@@ -2488,11 +2764,15 @@ ${seedServersCode}
                 {
                     TextFormatFlags brandFlags = TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
                     Size zSz = TextRenderer.MeasureText(g, "ZENDA", fMu, new Size(120, 20), brandFlags);
-                    TextRenderer.DrawText(g, "ZENDA", fMu, new Rectangle(52, 11, zSz.Width + 2, 16), HextechColors.GoldBright, brandFlags);
-                    TextRenderer.DrawText(g, "MU", fMu, new Rectangle(52 + zSz.Width + 4, 11, 34, 16), HextechColors.GoldPrimary, brandFlags);
+                    TextRenderer.DrawText(g, "ZENDA", fMu, new Rectangle(56, 11, zSz.Width + 2, 16), HextechColors.GoldBright, brandFlags);
+                    TextRenderer.DrawText(g, "MU", fMu, new Rectangle(56 + zSz.Width + 4, 11, 34, 16), HextechColors.GoldPrimary, brandFlags);
                 }
                 using (var fSub = new Font("Consolas", 7.2f, FontStyle.Bold))
-                    TextRenderer.DrawText(g, "ONLINE", fSub, new Rectangle(52, 28, 72, 13), HextechColors.EmeraldOnline, TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                {
+                    string wsText = !_webServerChecked ? "CONNECTING" : (_webServerOnline ? "WEB ONLINE" : "WEB OFFLINE");
+                    Color wsClr = !_webServerChecked ? HextechColors.MaterialBlue : (_webServerOnline ? HextechColors.EmeraldOnline : HextechColors.RedAlert);
+                    TextRenderer.DrawText(g, wsText, fSub, new Rectangle(56, 28, 96, 13), wsClr, TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                }
             };
             AttachDragHandlers(_topBar);
 
@@ -2528,7 +2808,10 @@ ${seedServersCode}
             _discordTopButton.Glyph = HextechGlyphKind.Discord;
             _discordTopButton.AccessibleName = "Join Discord Community";
             _discordTopButton.SetBounds(858, 12, 30, 30);
-            _discordTopButton.Click += delegate { OpenExternalUrl(ActiveServer.DiscordInvite); };
+            _discordTopButton.Click += delegate
+            {
+                OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.DiscordInvite, ActiveServer.WebsiteUrl, ""));
+            };
 
             _optionsTopButton.Glyph = HextechGlyphKind.Gear;
             _optionsTopButton.AccessibleName = "Client Options and config.ini";
@@ -2545,7 +2828,12 @@ ${seedServersCode}
             _syncTopButton.SetBounds(960, 12, 30, 30);
             _syncTopButton.Click += async delegate
             {
-                await RefreshLiveServerStateAsync();
+                await BootstrapFromWebServerAsync();
+                if (_launcherUpdateAvailable)
+                {
+                    await SelfUpdateLauncherAsync(null);
+                    return;
+                }
                 await RunAutoUpdateAsync(ActiveServer);
             };
 
@@ -2719,11 +3007,17 @@ ${seedServersCode}
 
             _compactPortalBtn.Glyph = HextechGlyphKind.Globe;
             _compactPortalBtn.AccessibleName = "Compact Strip: Open Web Portal";
-            _compactPortalBtn.Click += delegate { OpenExternalUrl(ActiveServer.WebsiteUrl); };
+            _compactPortalBtn.Click += delegate
+            {
+                OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.WebsiteUrl, "https://aethelgardmu.net", ""));
+            };
 
             _compactDiscordBtn.Glyph = HextechGlyphKind.Discord;
             _compactDiscordBtn.AccessibleName = "Compact Strip: Join Discord";
-            _compactDiscordBtn.Click += delegate { OpenExternalUrl(ActiveServer.DiscordInvite); };
+            _compactDiscordBtn.Click += delegate
+            {
+                OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.DiscordInvite, ActiveServer.WebsiteUrl, ""));
+            };
 
             _railScrollBody.SetBounds(1, 55, 274, 706);
             _railScrollBody.BackColor = HextechColors.BgRail;
@@ -2943,7 +3237,10 @@ ${seedServersCode}
                     HextechColors.DrawExternalArrow(g, sx + sz.Width + 5, (_portalFooterBtn.Height - 6) / 2f, pClr);
                 }
             };
-            _portalFooterBtn.Click += delegate { OpenExternalUrl(ActiveServer.WebsiteUrl); };
+            _portalFooterBtn.Click += delegate
+            {
+                OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.WebsiteUrl, "https://aethelgardmu.net", ""));
+            };
 
             _discordFooterBtn.SetBounds(140, 6, 122, 24);
             _discordFooterBtn.BackColor = HextechColors.BgRail;
@@ -2973,7 +3270,10 @@ ${seedServersCode}
                     HextechColors.DrawExternalArrow(g, sx + 18 + sz.Width + 5, (_discordFooterBtn.Height - 6) / 2f, dClr);
                 }
             };
-            _discordFooterBtn.Click += delegate { OpenExternalUrl(ActiveServer.DiscordInvite); };
+            _discordFooterBtn.Click += delegate
+            {
+                OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.DiscordInvite, ActiveServer.WebsiteUrl, ""));
+            };
 
             _railFooter.Controls.AddRange(new Control[] { _portalFooterBtn, _discordFooterBtn });
 
@@ -3158,6 +3458,8 @@ ${seedServersCode}
                     _activeServerIndex = idx;
                     _cachedChat.Clear();
                     RefreshServerStateUi();
+                    await CheckServerPendingUpdatesAsync(ActiveServer);
+                    RefreshServerStateUi();
                     await LoadChatMessagesAsync(ActiveServer);
                 };
                 card.Paint += (s, e) =>
@@ -3166,7 +3468,7 @@ ${seedServersCode}
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                     bool selected = ActiveServer.Id == srv.Id;
-                    bool installed = File.Exists(Path.Combine(srv.InstallDir, srv.ExecutableName));
+                    bool installed = IsClientInstalled(srv);
 
                     using (var clearBg = new SolidBrush(HextechColors.BgShell))
                         g.FillRectangle(clearBg, card.ClientRectangle);
@@ -3190,8 +3492,9 @@ ${seedServersCode}
                     }
                     HextechColors.DrawMaterialCircleRing(g, thumbRect, selected);
 
-                    string statusText = srv.MaintenanceMode ? "Maint" : (installed ? ("Ready v" + srv.ClientVersion) : srv.DisplayArchiveSize);
-                    Color statusClr = srv.MaintenanceMode ? HextechColors.RedAlert : (installed ? HextechColors.EmeraldOnline : HextechColors.CyanAccent);
+                    int cardPending = _pendingUpdateCounts.ContainsKey(srv.Id) ? _pendingUpdateCounts[srv.Id] : 0;
+                    string statusText = srv.MaintenanceMode ? "Maint" : (!installed ? srv.DisplayArchiveSize : (cardPending > 0 ? ("Update (" + cardPending + ")") : ("Ready v" + srv.ClientVersion)));
+                    Color statusClr = srv.MaintenanceMode ? HextechColors.RedAlert : (!installed ? HextechColors.CyanAccent : (cardPending > 0 ? HextechColors.GoldPrimary : HextechColors.EmeraldOnline));
                     int statusBoxW = 160;
 
                     using (var fStat = new Font("Consolas", 8f, FontStyle.Bold))
@@ -3549,7 +3852,10 @@ ${seedServersCode}
             _chatDiscordLink.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
             _chatDiscordLink.TextAlign = ContentAlignment.MiddleRight;
             _chatDiscordLink.SetBounds(416, 14, 152, 24);
-            _chatDiscordLink.LinkClicked += delegate { OpenExternalUrl(ActiveServer.DiscordInvite); };
+            _chatDiscordLink.LinkClicked += delegate
+            {
+                OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.DiscordInvite, ActiveServer.WebsiteUrl, ""));
+            };
 
             _chatFeedFrame.SetBounds(14, 44, 554, 324);
             _chatFeedFrame.BackColor = HextechColors.BgShell;
@@ -3706,6 +4012,13 @@ ${seedServersCode}
             _configFormatSubLabel.ForeColor = HextechColors.TextMuted;
             _configFormatSubLabel.AutoEllipsis = true;
             _configFormatSubLabel.SetBounds(16, 34, 306, 16);
+
+            _browseClientDirBtn.Text = "FOLDER...";
+            _browseClientDirBtn.AccessibleName = "Select Existing Client Install Folder";
+            _browseClientDirBtn.Style = HextechButtonStyle.DarkSolid;
+            _browseClientDirBtn.Font = new Font("Segoe UI", 7.4f, FontStyle.Bold);
+            _browseClientDirBtn.SetBounds(142, 14, 78, 28);
+            _browseClientDirBtn.Click += delegate { RunBrowseClientFolderDialog(); };
 
             _detectIniBtn.Text = "DETECT .INI";
             _detectIniBtn.AccessibleName = "Detect Client Config Version from File";
@@ -4075,7 +4388,8 @@ ${seedServersCode}
             _settingsBackButton.SetBounds(422, 378, 144, 32);
             _settingsBackButton.Click += delegate
             {
-                string mainPath = Path.Combine(ActiveServer.InstallDir, ActiveServer.ExecutableName);
+                string clientDir = ResolveEffectiveClientDir(ActiveServer);
+                string mainPath = Path.Combine(clientDir, ActiveServer.ExecutableName);
                 try { ApplyMuRegistryAndConfigIni(ActiveServer, mainPath); } catch { }
                 string det;
                 string fmt = DetectClientConfigFormat(ActiveServer, out det);
@@ -4086,11 +4400,33 @@ ${seedServersCode}
             };
 
             _settingsModule.Controls.AddRange(new Control[] {
-                hdr, _configFormatSubLabel, _detectIniBtn, _configFormatBtn, _rawConfigToggleBtn, profileHead,
+                hdr, _configFormatSubLabel, _browseClientDirBtn, _detectIniBtn, _configFormatBtn, _rawConfigToggleBtn, profileHead,
                 _settingsDisplayCard, _settingsFpsCard, _settingsAudioCard, _settingsRawFrame,
                 _settingsResetButton, _settingsFeedbackLabel, _settingsBackHomeButton, _settingsBackButton
             });
             SyncGamingConfigButtons();
+        }
+
+        private void RunBrowseClientFolderDialog()
+        {
+            using (var fbd = new FolderBrowserDialog())
+            {
+                fbd.Description = "Select the folder containing " + ActiveServer.ExecutableName + " for " + ActiveServer.Name;
+                string curDir = ResolveEffectiveClientDir(ActiveServer);
+                if (Directory.Exists(curDir)) fbd.SelectedPath = curDir;
+                if (fbd.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(fbd.SelectedPath)) return;
+
+                string foundDir = FindExecutableDirectory(fbd.SelectedPath, ActiveServer.ExecutableName) ?? fbd.SelectedPath;
+                ActiveServer.InstallDir = foundDir;
+                _installPathOverrides[ActiveServer.Id] = foundDir;
+                SaveInstallPathOverrides();
+
+                bool installed = IsClientInstalled(ActiveServer);
+                _settingsFeedbackLabel.ForeColor = installed ? HextechColors.EmeraldOnline : HextechColors.GoldPrimary;
+                _settingsFeedbackLabel.Text = installed ? ("Linked installed client: " + ActiveServer.ExecutableName) : "Client folder updated";
+                if (_showingRawConfigIni) _rawConfigPreviewBox.Text = BuildConfigIniSummaryText();
+                RefreshServerStateUi();
+            }
         }
 
         private void RunDetectIniFileDialog()
@@ -4099,7 +4435,8 @@ ${seedServersCode}
             {
                 ofd.Title = "Select MU Online Client config.ini or Settings.ini";
                 ofd.Filter = "Client INI Files (*.ini;*.txt)|*.ini;*.txt|All Files (*.*)|*.*";
-                if (Directory.Exists(ActiveServer.InstallDir)) ofd.InitialDirectory = ActiveServer.InstallDir;
+                string curDir = ResolveEffectiveClientDir(ActiveServer);
+                if (Directory.Exists(curDir)) ofd.InitialDirectory = curDir;
                 if (ofd.ShowDialog(this) != DialogResult.OK) return;
                 try
                 {
@@ -4190,8 +4527,9 @@ ${seedServersCode}
 
         private string DetectClientConfigFormat(ServerProfileEntry srv, out string detail)
         {
-            string settingsPath = Path.Combine(srv.InstallDir, "Settings.ini");
-            string rootCfgPath = Path.Combine(srv.InstallDir, "config.ini");
+            string clientDir = ResolveEffectiveClientDir(srv);
+            string settingsPath = Path.Combine(clientDir, "Settings.ini");
+            string rootCfgPath = Path.Combine(clientDir, "config.ini");
             if (_configFormatMode == "settings_ini_s6")
             {
                 detail = "Settings.ini \\u00b7 S6 Custom / AntiLag (Manual)";
@@ -4247,9 +4585,10 @@ ${seedServersCode}
         {
             string det;
             string fmt = DetectClientConfigFormat(ActiveServer, out det);
+            string clientDir = ResolveEffectiveClientDir(ActiveServer);
             if (fmt == "settings_ini_s6")
             {
-                string s6Path = Path.Combine(ActiveServer.InstallDir, "Settings.ini");
+                string s6Path = Path.Combine(clientDir, "Settings.ini");
                 if (File.Exists(s6Path)) return File.ReadAllText(s6Path);
                 bool lowLag = _selectedPreset == 0;
                 return "[AntiLag]" + Environment.NewLine
@@ -4269,7 +4608,7 @@ ${seedServersCode}
                     + Environment.NewLine + "[AutoLogin]" + Environment.NewLine
                     + "User = \\"" + _accountIdBox.Text.Trim() + "\\"";
             }
-            string rootCfg = Path.Combine(ActiveServer.InstallDir, "config.ini");
+            string rootCfg = Path.Combine(clientDir, "config.ini");
             if (File.Exists(rootCfg)) return File.ReadAllText(rootCfg);
             string[] msaaMap = new string[] { "0", "2", "4", "8" };
             return "[Graphics]" + Environment.NewLine
@@ -4371,10 +4710,14 @@ ${seedServersCode}
             _playButton.Click += async delegate
             {
                 var srv = ActiveServer;
-                if (!File.Exists(Path.Combine(srv.InstallDir, srv.ExecutableName)))
+                if (_launcherUpdateAvailable)
+                    await SelfUpdateLauncherAsync(null);
+                else if (!IsClientInstalled(srv))
                     await InstallZipClientAsync(srv);
+                else if ((_pendingUpdateCounts.ContainsKey(srv.Id) ? _pendingUpdateCounts[srv.Id] : 0) > 0)
+                    await RunAutoUpdateAsync(srv);
                 else
-                    await LaunchMainExeAsync(srv);
+                    await CheckAndPlayAsync(srv);
             };
 
             int dockBtnX = 258;
@@ -4389,8 +4732,7 @@ ${seedServersCode}
             _dockRegisterButton.SetBounds(dockBtnX, dockBtnY, dockBtnW, dockBtnH);
             _dockRegisterButton.Click += delegate
             {
-                string baseUrl = (ActiveServer.WebsiteUrl ?? "https://aethelgardmu.net").TrimEnd('/');
-                OpenExternalUrl(baseUrl + "/register");
+                OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.RegisterUrl, ActiveServer.WebsiteUrl, "/register"));
             };
 
             _dockStoreButton.Glyph = HextechGlyphKind.Store;
@@ -4399,8 +4741,7 @@ ${seedServersCode}
             _dockStoreButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap), dockBtnY, dockBtnW, dockBtnH);
             _dockStoreButton.Click += delegate
             {
-                string baseUrl = (ActiveServer.WebsiteUrl ?? "https://aethelgardmu.net").TrimEnd('/');
-                OpenExternalUrl(baseUrl + "/store");
+                OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.StoreUrl, ActiveServer.WebsiteUrl, "/store"));
             };
 
             _dockRankingsButton.Glyph = HextechGlyphKind.Rankings;
@@ -4409,8 +4750,7 @@ ${seedServersCode}
             _dockRankingsButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 2, dockBtnY, dockBtnW, dockBtnH);
             _dockRankingsButton.Click += delegate
             {
-                string baseUrl = (ActiveServer.WebsiteUrl ?? "https://aethelgardmu.net").TrimEnd('/');
-                OpenExternalUrl(baseUrl + "/rankings");
+                OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.RankingsUrl, ActiveServer.WebsiteUrl, "/rankings"));
             };
 
             _statusLabel.Font = new Font("Consolas", 8f);
@@ -4533,7 +4873,8 @@ ${seedServersCode}
             _chatInputBox.SetBounds(8, 7, inputWrapW - 16, 18);
 
             // Settings Module (responsive reflow for display, FPS/shaders, audio & Commander ID)
-            _configFormatSubLabel.SetBounds(16, 34, Math.Max(140, mainW - 376), 16);
+            _configFormatSubLabel.SetBounds(16, 34, Math.Max(140, mainW - 456), 16);
+            _browseClientDirBtn.SetBounds(mainW - 432, 14, 78, 28);
             _detectIniBtn.SetBounds(mainW - 348, 14, 92, 28);
             _configFormatBtn.SetBounds(mainW - 250, 14, 108, 28);
             _rawConfigToggleBtn.SetBounds(mainW - 136, 14, 120, 28);
@@ -4998,94 +5339,459 @@ ${seedServersCode}
             try { return Convert.ToInt32(d[key]); } catch { return fallback; }
         }
 
-        private async Task RefreshLiveServerStateAsync()
+        private static long DictLong(Dictionary<string, object> d, string key, long fallback)
+        {
+            if (d == null || !d.ContainsKey(key) || d[key] == null) return fallback;
+            try { return Convert.ToInt64(d[key]); } catch { return fallback; }
+        }
+
+        private static string FormatSizeShort(long bytes)
+        {
+            if (bytes < 1024) return bytes + " B";
+            if (bytes < 1048576) return (bytes / 1024.0).ToString("0.0") + " KB";
+            return (bytes / 1048576.0).ToString("0.00") + " MB";
+        }
+
+        private string GetInstallPathsFile()
+        {
+            string assetBase = LauncherIniConfig.ResolveLauncherRoot(_launcherRoot);
+            return Path.Combine(assetBase, _cfg.AssetsDir, "install_paths.ini");
+        }
+
+        private void LoadInstallPathOverrides()
+        {
+            _installPathOverrides.Clear();
+            try
+            {
+                string fp = GetInstallPathsFile();
+                if (!File.Exists(fp)) return;
+                foreach (string raw in File.ReadAllLines(fp))
+                {
+                    string line = raw.Trim();
+                    if (line.Length == 0 || line.StartsWith(";")) continue;
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string id = line.Substring(0, eq).Trim();
+                    string dir = line.Substring(eq + 1).Trim();
+                    if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(dir))
+                        _installPathOverrides[id] = dir;
+                }
+            }
+            catch { }
+        }
+
+        private void SaveInstallPathOverrides()
         {
             try
             {
-                string origin = ActiveServer.GetOriginBase();
-                string raw = await GetStringWithPhpFallbackAsync(origin + "/api/state", origin + "/api.php?route=state");
+                string fp = GetInstallPathsFile();
+                Directory.CreateDirectory(Path.GetDirectoryName(fp));
+                var sb = new StringBuilder();
+                foreach (var kv in _installPathOverrides)
+                    sb.AppendLine(kv.Key + "=" + kv.Value);
+                File.WriteAllText(fp, sb.ToString(), Encoding.UTF8);
+            }
+            catch { }
+        }
+
+        private static string FindExecutableDirectory(string rootDir, string exeName)
+        {
+            if (string.IsNullOrWhiteSpace(rootDir) || !Directory.Exists(rootDir)) return null;
+            string target = string.IsNullOrWhiteSpace(exeName) ? "main.exe" : exeName.Trim();
+            try
+            {
+                if (File.Exists(Path.Combine(rootDir, target))) return rootDir;
+                foreach (string f in Directory.GetFiles(rootDir, "*.exe"))
+                {
+                    if (string.Equals(Path.GetFileName(f), target, StringComparison.OrdinalIgnoreCase))
+                        return rootDir;
+                }
+                foreach (string sub in Directory.GetDirectories(rootDir))
+                {
+                    if (File.Exists(Path.Combine(sub, target))) return sub;
+                    foreach (string f in Directory.GetFiles(sub, "*.exe"))
+                    {
+                        if (string.Equals(Path.GetFileName(f), target, StringComparison.OrdinalIgnoreCase))
+                            return sub;
+                    }
+                    foreach (string sub2 in Directory.GetDirectories(sub))
+                    {
+                        if (File.Exists(Path.Combine(sub2, target))) return sub2;
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private string ReadVersionDatServerId(string dirPath)
+        {
+            try
+            {
+                string vp = Path.Combine(dirPath, _cfg.AssetsDir, "version.dat");
+                if (!File.Exists(vp)) return "";
+                foreach (string raw in File.ReadAllLines(vp))
+                {
+                    string line = raw.Trim();
+                    if (line.StartsWith("ServerId=", StringComparison.OrdinalIgnoreCase))
+                        return line.Substring(9).Trim();
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private string ResolveEffectiveClientDir(ServerProfileEntry srv)
+        {
+            if (srv == null) return _launcherRoot;
+            string exeName = string.IsNullOrWhiteSpace(srv.ExecutableName) ? "main.exe" : srv.ExecutableName;
+
+            string ov;
+            if (_installPathOverrides.TryGetValue(srv.Id, out ov) && !string.IsNullOrWhiteSpace(ov))
+            {
+                string foundOv = FindExecutableDirectory(ov, exeName);
+                if (foundOv != null) return foundOv;
+                if (Directory.Exists(ov)) return ov;
+            }
+
+            if (!string.IsNullOrWhiteSpace(srv.InstallDir))
+            {
+                string foundCfg = FindExecutableDirectory(srv.InstallDir, exeName);
+                if (foundCfg != null) return foundCfg;
+            }
+
+            string slug = new string(Array.FindAll((srv.ShortCode ?? srv.Id).ToCharArray(), c => char.IsLetterOrDigit(c)));
+            string[] candidates = new string[] {
+                Path.Combine(_launcherRoot, "Clients", srv.Id),
+                Path.Combine(_launcherRoot, srv.Id),
+                string.IsNullOrEmpty(slug) ? "" : Path.Combine(_launcherRoot, slug)
+            };
+            foreach (string cand in candidates)
+            {
+                if (string.IsNullOrEmpty(cand)) continue;
+                string foundCand = FindExecutableDirectory(cand, exeName);
+                if (foundCand != null) return foundCand;
+            }
+
+            string verSrvId = ReadVersionDatServerId(_launcherRoot);
+            bool singleSrv = _cfg.Servers != null && _cfg.Servers.Count <= 1;
+            bool isPrimary = _cfg.Servers != null && _cfg.Servers.Count > 0 && _cfg.Servers[0].Id == srv.Id;
+            if (singleSrv || string.Equals(verSrvId, srv.Id, StringComparison.OrdinalIgnoreCase) || (string.IsNullOrEmpty(verSrvId) && isPrimary))
+            {
+                if (FindExecutableDirectory(_launcherRoot, exeName) != null)
+                    return _launcherRoot;
+            }
+
+            return !string.IsNullOrWhiteSpace(srv.InstallDir)
+                ? srv.InstallDir
+                : Path.Combine(_launcherRoot, "Clients", srv.Id);
+        }
+
+        private bool IsClientInstalled(ServerProfileEntry srv)
+        {
+            if (srv == null) return false;
+            string dir = ResolveEffectiveClientDir(srv);
+            string exeName = string.IsNullOrWhiteSpace(srv.ExecutableName) ? "main.exe" : srv.ExecutableName;
+            return FindExecutableDirectory(dir, exeName) != null;
+        }
+
+        private async Task BootstrapFromWebServerAsync()
+        {
+            await RefreshLiveServerStateAsync();
+            await SyncLauncherAssetsFromWebServerAsync(null);
+            await CheckServerPendingUpdatesAsync(ActiveServer);
+            RefreshServerStateUi();
+        }
+
+        private async Task SyncLauncherAssetsFromWebServerAsync(ArrayList preloadedAssets)
+        {
+            if (_syncingAssets || !_webServerOnline) return;
+            _syncingAssets = true;
+            try
+            {
+                string origin = !string.IsNullOrWhiteSpace(ActiveServer.GetOriginBase()) ? ActiveServer.GetOriginBase() : _cfg.GetOriginBase();
+                ArrayList assets = preloadedAssets;
+                if (assets == null)
+                {
+                    string raw = await GetStringWithPhpFallbackAsync(origin + "/api/launcher-assets", origin + "/api.php?route=launcher_assets");
+                    var dto = Json.Deserialize<Dictionary<string, object>>(raw);
+                    if (dto != null && dto.ContainsKey("assets")) assets = dto["assets"] as ArrayList;
+                }
+                if (assets == null || assets.Count == 0) return;
+
+                string assetBase = LauncherIniConfig.ResolveLauncherRoot(_launcherRoot);
+                string assetsFolder = Path.Combine(assetBase, _cfg.AssetsDir, "assets");
+                Directory.CreateDirectory(assetsFolder);
+
+                var pending = new List<Dictionary<string, object>>();
+                foreach (Dictionary<string, object> item in assets)
+                {
+                    string name = DictStr(item, "name", "");
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    string dest = Path.Combine(assetsFolder, Path.GetFileName(name));
+                    string expectedCrc = DictStr(item, "crc32", "");
+                    bool missingOrChanged = !File.Exists(dest)
+                        || (!string.IsNullOrEmpty(expectedCrc) && !string.Equals(Crc32Helper.ComputeFileHex(dest), expectedCrc, StringComparison.OrdinalIgnoreCase));
+                    if (missingOrChanged) pending.Add(item);
+                }
+
+                if (pending.Count == 0) return;
+
+                bool changedAny = false;
+                for (int i = 0; i < pending.Count; i++)
+                {
+                    var item = pending[i];
+                    string name = Path.GetFileName(DictStr(item, "name", ""));
+                    string dest = Path.Combine(assetsFolder, name);
+                    string url = DictStr(item, "url", origin + "/api/launcher-assets/" + Uri.EscapeDataString(name));
+                    string phpUrl = DictStr(item, "phpUrl", origin + "/api.php?route=launcher_asset&file=" + Uri.EscapeDataString(name));
+                    try
+                    {
+                        if (!_isBusy)
+                            _statusLabel.Text = "Installing assets (" + (i + 1) + "/" + pending.Count + "): " + name;
+                        byte[] bytes = await GetBytesWithPhpFallbackAsync(url, phpUrl);
+                        if (bytes != null && bytes.Length > 0)
+                        {
+                            File.WriteAllBytes(dest, bytes);
+                            changedAny = true;
+                        }
+                    }
+                    catch { }
+                }
+
+                if (changedAny)
+                {
+                    PreloadBundledAssets();
+                    ApplyLauncherWindowIcon();
+                    RefreshServerStateUi();
+                }
+            }
+            catch { }
+            finally
+            {
+                _syncingAssets = false;
+            }
+        }
+
+        private void ApplyRemoteServerFields(ServerProfileEntry srv, Dictionary<string, object> remote, string originFallback)
+        {
+            string baseWeb = !string.IsNullOrWhiteSpace(originFallback) ? originFallback : srv.WebBaseUrl;
+            if (!string.IsNullOrWhiteSpace(baseWeb)) srv.WebBaseUrl = baseWeb;
+
+            var cfgMap = remote.ContainsKey("config") ? remote["config"] as Dictionary<string, object> : null;
+            if (cfgMap != null)
+            {
+                srv.Name = DictStr(cfgMap, "serverName", srv.Name);
+                srv.Season = DictStr(cfgMap, "seasonLabel", srv.Season);
+                srv.ExpRate = DictStr(cfgMap, "expRate", srv.ExpRate);
+                srv.DropRate = DictStr(cfgMap, "dropRate", srv.DropRate);
+                srv.ClientVersion = DictStr(cfgMap, "clientVersion", srv.ClientVersion);
+                srv.WebsiteUrl = DictStr(cfgMap, "websiteUrl", srv.WebsiteUrl);
+                srv.RegisterUrl = DictStr(cfgMap, "registerUrl", srv.RegisterUrl);
+                srv.StoreUrl = DictStr(cfgMap, "storeUrl", srv.StoreUrl);
+                srv.RankingsUrl = DictStr(cfgMap, "rankingsUrl", srv.RankingsUrl);
+                string cfgDiscord = DictStr(cfgMap, "discordUrl", "");
+                if (!string.IsNullOrWhiteSpace(cfgDiscord)) srv.DiscordInvite = cfgDiscord;
+                srv.MaintenanceMode = DictBool(cfgMap, "maintenanceMode", srv.MaintenanceMode);
+                srv.MaintenanceMessage = DictStr(cfgMap, "maintenanceMessage", srv.MaintenanceMessage);
+                srv.ConnectServerHost = DictStr(cfgMap, "connectServerHost", srv.ConnectServerHost);
+                srv.ConnectServerPort = DictInt(cfgMap, "connectServerPort", srv.ConnectServerPort);
+                string upd = DictStr(cfgMap, "updateBaseUrl", "");
+                if (!string.IsNullOrWhiteSpace(upd)) srv.UpdateBaseUrl = upd;
+                else if (!string.IsNullOrWhiteSpace(baseWeb)) srv.UpdateBaseUrl = baseWeb.TrimEnd('/') + "/api/servers/" + srv.Id + "/updates";
+            }
+            string shortCode = DictStr(remote, "shortCode", "");
+            if (!string.IsNullOrWhiteSpace(shortCode)) srv.ShortCode = shortCode;
+            string heroAsset = DictStr(remote, "heroAssetName", "");
+            if (!string.IsNullOrWhiteSpace(heroAsset)) srv.HeroAssetName = heroAsset;
+            string defDir = DictStr(remote, "defaultInstallDir", "");
+            if (!string.IsNullOrWhiteSpace(defDir) && !_installPathOverrides.ContainsKey(srv.Id)) srv.InstallDir = defDir;
+
+            var zipMap = remote.ContainsKey("fullClientZip") ? remote["fullClientZip"] as Dictionary<string, object> : null;
+            if (zipMap != null)
+            {
+                srv.DisplayArchiveSize = DictStr(zipMap, "displayArchiveSize", srv.DisplayArchiveSize);
+                srv.ClientZipName = DictStr(zipMap, "packageName", srv.ClientZipName);
+                string archUrl = DictStr(zipMap, "archiveUrl", "");
+                if (!string.IsNullOrWhiteSpace(archUrl)) srv.ClientZipUrl = archUrl;
+                else if (!string.IsNullOrWhiteSpace(baseWeb)) srv.ClientZipUrl = baseWeb.TrimEnd('/') + "/api/servers/" + srv.Id + "/client-package.zip";
+            }
+
+            var mainMap = remote.ContainsKey("mainExe") ? remote["mainExe"] as Dictionary<string, object> : null;
+            if (mainMap != null)
+            {
+                srv.ExecutableName = DictStr(mainMap, "executableName", srv.ExecutableName);
+                srv.CliTemplate = DictStr(mainMap, "cliTemplate", srv.CliTemplate);
+                srv.MutexName = DictStr(mainMap, "mutexName", srv.MutexName);
+            }
+
+            if (!string.IsNullOrWhiteSpace(baseWeb))
+            {
+                string trimOrigin = baseWeb.TrimEnd('/');
+                srv.ManifestUrl = trimOrigin + "/api/servers/" + srv.Id + "/manifest";
+                srv.HandshakeUrl = trimOrigin + "/api/servers/" + srv.Id + "/launch-handshake";
+                srv.ChatUrl = trimOrigin + "/api/servers/" + srv.Id + "/chat";
+            }
+
+            var discordMap = remote.ContainsKey("discord") ? remote["discord"] as Dictionary<string, object> : null;
+            if (discordMap != null)
+            {
+                srv.DiscordEnabled = DictBool(discordMap, "enabled", srv.DiscordEnabled);
+                string dcInvite = DictStr(discordMap, "inviteUrl", "");
+                if (!string.IsNullOrWhiteSpace(dcInvite)) srv.DiscordInvite = dcInvite;
+                srv.DiscordChannel = DictStr(discordMap, "channelName", srv.DiscordChannel);
+            }
+
+            var realmsRaw = remote.ContainsKey("realms") ? remote["realms"] as ArrayList : null;
+            if (realmsRaw != null)
+            {
+                srv.Realms.Clear();
+                foreach (Dictionary<string, object> rr in realmsRaw)
+                {
+                    srv.Realms.Add(new RealmEntry {
+                        Name = DictStr(rr, "name", "Realm"),
+                        Type = DictStr(rr, "type", "PvP"),
+                        PlayersOnline = DictInt(rr, "playersOnline", 0),
+                        MaxPlayers = Math.Max(1, DictInt(rr, "maxPlayers", 400)),
+                        Online = DictBool(rr, "online", true)
+                    });
+                }
+            }
+            var newsRaw = remote.ContainsKey("news") ? remote["news"] as ArrayList : null;
+            if (newsRaw != null)
+            {
+                srv.News.Clear();
+                foreach (Dictionary<string, object> nr in newsRaw)
+                {
+                    srv.News.Add(new NewsEntry {
+                        Title = DictStr(nr, "title", ""),
+                        Category = DictStr(nr, "category", "Update"),
+                        Summary = DictStr(nr, "summary", ""),
+                        PublishedAt = DictStr(nr, "publishedAt", "")
+                    });
+                }
+            }
+            var eventsRaw = remote.ContainsKey("events") ? remote["events"] as ArrayList : null;
+            if (eventsRaw != null)
+            {
+                srv.Events.Clear();
+                foreach (Dictionary<string, object> er in eventsRaw)
+                {
+                    srv.Events.Add(new EventEntry {
+                        Name = DictStr(er, "name", "Event"),
+                        MapName = DictStr(er, "mapName", "Lorencia"),
+                        IntervalMinutes = Math.Max(1, DictInt(er, "intervalMinutes", 120)),
+                        OffsetMinutes = DictInt(er, "offsetMinutes", 0)
+                    });
+                }
+            }
+        }
+
+        private async Task RefreshLiveServerStateAsync()
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            try
+            {
+                string origin = !string.IsNullOrWhiteSpace(ActiveServer.GetOriginBase()) ? ActiveServer.GetOriginBase() : _cfg.GetOriginBase();
+                string raw = "";
+                try
+                {
+                    raw = await GetStringWithPhpFallbackAsync(origin + "/api/launcher-config", origin + "/api.php?route=launcher_config");
+                }
+                catch
+                {
+                    raw = await GetStringWithPhpFallbackAsync(origin + "/api/state", origin + "/api.php?route=state");
+                }
+                sw.Stop();
+
                 var root = Json.Deserialize<Dictionary<string, object>>(raw);
                 var list = root != null && root.ContainsKey("servers") ? root["servers"] as ArrayList : null;
-                if (list == null) return;
+                _webServerChecked = true;
+                _webServerOnline = root != null && list != null;
+                _webServerLatencyMs = sw.ElapsedMilliseconds;
+                _webServerLastError = "";
 
+                if (list == null)
+                {
+                    RefreshServerStateUi();
+                    return;
+                }
+
+                string remoteNet = DictStr(root, "networkName", "");
+                if (!string.IsNullOrWhiteSpace(remoteNet)) _cfg.NetworkName = remoteNet;
+
+                string remoteIni = DictStr(root, "launcherIni", "");
+                if (!string.IsNullOrWhiteSpace(remoteIni))
+                {
+                    try
+                    {
+                        string iniPath = _cfg.GetIniPath(_launcherRoot);
+                        Directory.CreateDirectory(Path.GetDirectoryName(iniPath));
+                        File.WriteAllText(iniPath, remoteIni, Encoding.UTF8);
+                        if (_activeTab == "ini") _iniEditorBox.Text = remoteIni;
+                    }
+                    catch { }
+                }
+
+                string selectedId = ActiveServer != null ? ActiveServer.Id : "";
+                var nextServers = new List<ServerProfileEntry>();
                 foreach (Dictionary<string, object> remote in list)
                 {
                     string id = DictStr(remote, "id", "");
-                    foreach (var srv in _cfg.Servers)
+                    if (string.IsNullOrWhiteSpace(id)) continue;
+                    ServerProfileEntry existing = null;
+                    foreach (var s in _cfg.Servers) { if (s.Id == id) { existing = s; break; } }
+                    if (existing == null)
                     {
-                        if (srv.Id != id) continue;
-                        var cfgMap = remote.ContainsKey("config") ? remote["config"] as Dictionary<string, object> : null;
-                        if (cfgMap != null)
-                        {
-                            srv.Name = DictStr(cfgMap, "serverName", srv.Name);
-                            srv.Season = DictStr(cfgMap, "seasonLabel", srv.Season);
-                            srv.ExpRate = DictStr(cfgMap, "expRate", srv.ExpRate);
-                            srv.DropRate = DictStr(cfgMap, "dropRate", srv.DropRate);
-                            srv.ClientVersion = DictStr(cfgMap, "clientVersion", srv.ClientVersion);
-                            srv.WebsiteUrl = DictStr(cfgMap, "websiteUrl", srv.WebsiteUrl);
-                            srv.MaintenanceMode = DictBool(cfgMap, "maintenanceMode", srv.MaintenanceMode);
-                            srv.MaintenanceMessage = DictStr(cfgMap, "maintenanceMessage", srv.MaintenanceMessage);
-                        }
-                        var zipMap = remote.ContainsKey("fullClientZip") ? remote["fullClientZip"] as Dictionary<string, object> : null;
-                        if (zipMap != null)
-                            srv.DisplayArchiveSize = DictStr(zipMap, "displayArchiveSize", srv.DisplayArchiveSize);
+                        existing = new ServerProfileEntry {
+                            Id = id,
+                            WebBaseUrl = origin,
+                            InstallDir = Path.Combine(_launcherRoot, "Clients", id)
+                        };
+                    }
+                    ApplyRemoteServerFields(existing, remote, origin);
+                    nextServers.Add(existing);
+                }
 
-                        var discordMap = remote.ContainsKey("discord") ? remote["discord"] as Dictionary<string, object> : null;
-                        if (discordMap != null)
+                if (nextServers.Count > 0)
+                {
+                    bool listChanged = nextServers.Count != _cfg.Servers.Count;
+                    if (!listChanged)
+                    {
+                        for (int i = 0; i < nextServers.Count; i++)
                         {
-                            srv.DiscordEnabled = DictBool(discordMap, "enabled", srv.DiscordEnabled);
-                            srv.DiscordInvite = DictStr(discordMap, "inviteUrl", srv.DiscordInvite);
-                            srv.DiscordChannel = DictStr(discordMap, "channelName", srv.DiscordChannel);
-                        }
-
-                        var realmsRaw = remote.ContainsKey("realms") ? remote["realms"] as ArrayList : null;
-                        if (realmsRaw != null)
-                        {
-                            srv.Realms.Clear();
-                            foreach (Dictionary<string, object> rr in realmsRaw)
-                            {
-                                srv.Realms.Add(new RealmEntry {
-                                    Name = DictStr(rr, "name", "Realm"),
-                                    Type = DictStr(rr, "type", "PvP"),
-                                    PlayersOnline = DictInt(rr, "playersOnline", 0),
-                                    MaxPlayers = Math.Max(1, DictInt(rr, "maxPlayers", 400)),
-                                    Online = DictBool(rr, "online", true)
-                                });
-                            }
-                        }
-                        var newsRaw = remote.ContainsKey("news") ? remote["news"] as ArrayList : null;
-                        if (newsRaw != null)
-                        {
-                            srv.News.Clear();
-                            foreach (Dictionary<string, object> nr in newsRaw)
-                            {
-                                srv.News.Add(new NewsEntry {
-                                    Title = DictStr(nr, "title", ""),
-                                    Category = DictStr(nr, "category", "Update"),
-                                    Summary = DictStr(nr, "summary", ""),
-                                    PublishedAt = DictStr(nr, "publishedAt", "")
-                                });
-                            }
-                        }
-                        var eventsRaw = remote.ContainsKey("events") ? remote["events"] as ArrayList : null;
-                        if (eventsRaw != null)
-                        {
-                            srv.Events.Clear();
-                            foreach (Dictionary<string, object> er in eventsRaw)
-                            {
-                                srv.Events.Add(new EventEntry {
-                                    Name = DictStr(er, "name", "Event"),
-                                    MapName = DictStr(er, "mapName", "Lorencia"),
-                                    IntervalMinutes = Math.Max(1, DictInt(er, "intervalMinutes", 120)),
-                                    OffsetMinutes = DictInt(er, "offsetMinutes", 0)
-                                });
-                            }
+                            if (_cfg.Servers[i].Id != nextServers[i].Id) { listChanged = true; break; }
                         }
                     }
+                    _cfg.Servers = nextServers;
+                    int newIdx = 0;
+                    for (int i = 0; i < _cfg.Servers.Count; i++)
+                    {
+                        if (_cfg.Servers[i].Id == selectedId) { newIdx = i; break; }
+                    }
+                    _activeServerIndex = newIdx;
+                    if (listChanged) RebuildMergedServerCards();
                 }
+
+                var remoteAssets = root.ContainsKey("assets") ? root["assets"] as ArrayList : null;
+                if (remoteAssets != null && !_syncingAssets)
+                    await SyncLauncherAssetsFromWebServerAsync(remoteAssets);
+
+                var launcherUpdateDto = root.ContainsKey("launcherUpdate") ? root["launcherUpdate"] as Dictionary<string, object> : null;
+                await CheckLauncherSelfUpdateAsync(launcherUpdateDto);
+                await CheckServerPendingUpdatesAsync(ActiveServer);
+
                 RefreshServerStateUi();
             }
-            catch { }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                _webServerChecked = true;
+                _webServerOnline = false;
+                _webServerLatencyMs = 0;
+                _webServerLastError = ex.Message;
+                RefreshServerStateUi();
+            }
         }
 
         private async Task LoadChatMessagesAsync(ServerProfileEntry srv)
@@ -5200,7 +5906,9 @@ ${seedServersCode}
         private void RefreshServerStateUi()
         {
             var srv = ActiveServer;
-            bool isInstalled = File.Exists(Path.Combine(srv.InstallDir, srv.ExecutableName));
+            string resolvedDir = ResolveEffectiveClientDir(srv);
+            if (!string.IsNullOrWhiteSpace(resolvedDir)) srv.InstallDir = resolvedDir;
+            bool isInstalled = IsClientInstalled(srv);
             string[] presetNames = new string[] { "Low", "Medium", "High", "Ultra" };
             string presetWord = presetNames[Math.Max(0, Math.Min(3, _selectedPreset))];
             int clsIdx = ResolveMuClassIndex(_playerClassId, "", _playerName);
@@ -5214,10 +5922,26 @@ ${seedServersCode}
             _configFormatSubLabel.Text = "Detected: " + cfgDetail;
             _configFormatBtn.Text = _configFormatMode == "auto" ? "FMT: AUTO" : (cfgFmt == "settings_ini_s6" ? "FMT: S6 INI" : "FMT: V4 INI");
             if (!_showingRawConfigIni) _rawConfigToggleBtn.Text = cfgFmt == "settings_ini_s6" ? "RAW SETTINGS" : "RAW CONFIG.INI";
-            _installPathLabel.Text = "Client Root (%root%): " + srv.InstallDir + Environment.NewLine + "Detected Config: " + cfgDetail;
+            _installPathLabel.Text = "Client Root (%root%): " + resolvedDir + (isInstalled ? " [INSTALLED]" : " [NOT FOUND]") + Environment.NewLine + "Detected Config: " + cfgDetail;
+            string resolvedPortalUrl = ResolveConfiguredUrl(srv.WebsiteUrl, "https://aethelgardmu.net", "");
+            string resolvedDiscordUrl = ResolveConfiguredUrl(srv.DiscordInvite, resolvedPortalUrl, "");
+            string resolvedRegisterUrl = ResolveConfiguredUrl(srv.RegisterUrl, resolvedPortalUrl, "/register");
+            string resolvedStoreUrl = ResolveConfiguredUrl(srv.StoreUrl, resolvedPortalUrl, "/store");
+            string resolvedRankingsUrl = ResolveConfiguredUrl(srv.RankingsUrl, resolvedPortalUrl, "/rankings");
+            bool hasDiscord = srv.DiscordEnabled && !string.IsNullOrWhiteSpace(srv.DiscordInvite);
             _chatDiscordLink.Text = "Discord " + (string.IsNullOrWhiteSpace(srv.DiscordChannel) ? "#global-chat" : srv.DiscordChannel);
-            _chatDiscordLink.Visible = srv.DiscordEnabled && !string.IsNullOrWhiteSpace(srv.DiscordInvite);
-            _discordTopButton.Enabled = srv.DiscordEnabled && !string.IsNullOrWhiteSpace(srv.DiscordInvite);
+            _chatDiscordLink.Visible = hasDiscord;
+            _discordTopButton.Enabled = hasDiscord;
+            _discordFooterBtn.Enabled = hasDiscord;
+            _compactDiscordBtn.Enabled = hasDiscord;
+            _toolTip.SetToolTip(_portalFooterBtn, "Open Web Portal (" + resolvedPortalUrl + ")");
+            _toolTip.SetToolTip(_compactPortalBtn, "Open Web Portal (" + resolvedPortalUrl + ")");
+            _toolTip.SetToolTip(_discordTopButton, "Join Discord (" + resolvedDiscordUrl + ")");
+            _toolTip.SetToolTip(_discordFooterBtn, "Join Discord (" + resolvedDiscordUrl + ")");
+            _toolTip.SetToolTip(_compactDiscordBtn, "Join Discord (" + resolvedDiscordUrl + ")");
+            _toolTip.SetToolTip(_dockRegisterButton, "Register Account (" + resolvedRegisterUrl + ")");
+            _toolTip.SetToolTip(_dockStoreButton, "Web Store (" + resolvedStoreUrl + ")");
+            _toolTip.SetToolTip(_dockRankingsButton, "Rankings (" + resolvedRankingsUrl + ")");
 
             _chatPromoCard.BackgroundArt = null;
             if (_cachedChat.Count > 0)
@@ -5241,6 +5965,8 @@ ${seedServersCode}
 
             if (!_isBusy)
             {
+                int activePending = _pendingUpdateCounts.ContainsKey(srv.Id) ? _pendingUpdateCounts[srv.Id] : 0;
+                long activePendingBytes = _pendingUpdateBytes.ContainsKey(srv.Id) ? _pendingUpdateBytes[srv.Id] : 0L;
                 if (srv.MaintenanceMode)
                 {
                     _playButton.Text = "MAINT";
@@ -5251,31 +5977,74 @@ ${seedServersCode}
                     _progressBar.Value = 0;
                     _progressBar.FillColor = HextechColors.RedAlert;
                 }
+                else if (_launcherUpdateAvailable)
+                {
+                    _playButton.Text = "UPDATE LAUNCHER";
+                    _playButton.Tone = PlayBevelTone.AmberSync;
+                    _playButton.Enabled = true;
+                    _statusLabel.Text = "LAUNCHER UPDATE v" + _remoteLauncherVersion + " (" + FormatSizeShort(_remoteLauncherBytes) + ")";
+                    _progressPctLabel.Text = "0%";
+                    _progressBar.Value = 0;
+                    _progressBar.FillColor = HextechColors.GoldPrimary;
+                }
                 else if (!isInstalled)
                 {
                     _playButton.Text = "INSTALL .ZIP";
                     _playButton.Tone = PlayBevelTone.CyanInstall;
                     _playButton.Enabled = true;
-                    _statusLabel.Text = "READY / " + srv.DisplayArchiveSize;
+                    _statusLabel.Text = (!_webServerChecked || _webServerOnline) ? ("READY / " + srv.DisplayArchiveSize) : "WEBSERVER OFFLINE";
                     _progressPctLabel.Text = "0%";
                     _progressBar.Value = 0;
-                    _progressBar.FillColor = HextechColors.CyanAccent;
+                    _progressBar.FillColor = (_webServerChecked && !_webServerOnline) ? HextechColors.RedAlert : HextechColors.CyanAccent;
+                }
+                else if (activePending > 0)
+                {
+                    _playButton.Text = "UPDATE (" + activePending + ")";
+                    _playButton.Tone = PlayBevelTone.AmberSync;
+                    _playButton.Enabled = true;
+                    _statusLabel.Text = "UPDATE READY: " + activePending + " FILE(S) (" + FormatSizeShort(activePendingBytes) + ")";
+                    _progressPctLabel.Text = "0%";
+                    _progressBar.Value = 0;
+                    _progressBar.FillColor = HextechColors.GoldPrimary;
                 }
                 else
                 {
                     _playButton.Text = "PLAY";
                     _playButton.Tone = PlayBevelTone.GoldPlay;
                     _playButton.Enabled = true;
-                    _statusLabel.Text = "READY / v" + srv.ClientVersion;
+                    _statusLabel.Text = (_webServerChecked && !_webServerOnline) ? ("OFFLINE / v" + srv.ClientVersion) : ("READY / v" + srv.ClientVersion);
                     _progressPctLabel.Text = "100%";
                     _progressBar.Value = 100;
                     _progressBar.FillColor = HextechColors.CyanAccent;
                 }
             }
 
-            _dockOnlineLabel.Text = srv.MaintenanceMode ? "MAINT" : "ONLINE";
-            _dockOnlineLabel.ForeColor = srv.MaintenanceMode ? HextechColors.RedAlert : HextechColors.EmeraldOnline;
+            if (srv.MaintenanceMode)
+            {
+                _dockOnlineLabel.Text = "MAINT";
+                _dockOnlineLabel.ForeColor = HextechColors.RedAlert;
+                _toolTip.SetToolTip(_dockOnlineLabel, srv.MaintenanceMessage);
+            }
+            else if (!_webServerChecked)
+            {
+                _dockOnlineLabel.Text = "CHECKING";
+                _dockOnlineLabel.ForeColor = HextechColors.MaterialBlue;
+                _toolTip.SetToolTip(_dockOnlineLabel, "Checking WebServer connection...");
+            }
+            else if (_webServerOnline)
+            {
+                _dockOnlineLabel.Text = "ONLINE";
+                _dockOnlineLabel.ForeColor = HextechColors.EmeraldOnline;
+                _toolTip.SetToolTip(_dockOnlineLabel, "WebServer Online (" + _webServerLatencyMs + "ms) - " + srv.GetOriginBase());
+            }
+            else
+            {
+                _dockOnlineLabel.Text = "OFFLINE";
+                _dockOnlineLabel.ForeColor = HextechColors.RedAlert;
+                _toolTip.SetToolTip(_dockOnlineLabel, "WebServer Offline (" + srv.GetOriginBase() + "): " + _webServerLastError);
+            }
 
+            _topBar.Invalidate();
             _homeHeaderBar.Invalidate();
             foreach (var c in _mergedServerCards) c.Invalidate();
             _railSectionHead.Invalidate();
@@ -5292,7 +6061,7 @@ ${seedServersCode}
         // STAGE 1: Full Client .zip Install
         private async Task InstallZipClientAsync(ServerProfileEntry srv)
         {
-            if (File.Exists(Path.Combine(srv.InstallDir, srv.ExecutableName)))
+            if (IsClientInstalled(srv))
             {
                 await RunAutoUpdateAsync(srv);
                 return;
@@ -5306,7 +6075,12 @@ ${seedServersCode}
             _progressPctLabel.Text = "5%";
             try
             {
-                Directory.CreateDirectory(srv.InstallDir);
+                string targetInstallDir = ResolveEffectiveClientDir(srv);
+                if (!LauncherIniConfig.IsDirectoryWritable(targetInstallDir))
+                    targetInstallDir = Path.Combine(_launcherRoot, "Clients", srv.Id);
+                Directory.CreateDirectory(targetInstallDir);
+                srv.InstallDir = targetInstallDir;
+
                 string assetBase = LauncherIniConfig.ResolveLauncherRoot(_launcherRoot);
                 string cacheZipPath = Path.Combine(assetBase, _cfg.CacheDir, srv.ClientZipName);
                 Directory.CreateDirectory(Path.GetDirectoryName(cacheZipPath));
@@ -5326,6 +6100,8 @@ ${seedServersCode}
                 using (resp)
                 {
                     resp.EnsureSuccessStatusCode();
+                    _webServerChecked = true;
+                    _webServerOnline = true;
                     long totalBytes = resp.Content.Headers.ContentLength ?? -1;
                     using (var netStream = await resp.Content.ReadAsStreamAsync())
                     using (var fileStream = File.Create(cacheZipPath))
@@ -5353,12 +6129,36 @@ ${seedServersCode}
                     using (var archive = ZipFile.OpenRead(cacheZipPath))
                     {
                         int count = Math.Max(1, archive.Entries.Count);
+                        string commonPrefix = null;
+                        bool hasRootExe = false;
+                        foreach (var entry in archive.Entries)
+                        {
+                            if (string.IsNullOrEmpty(entry.Name)) continue;
+                            string norm = entry.FullName.Replace('\\\\', '/').TrimStart('/');
+                            if (!norm.Contains("/") && string.Equals(norm, srv.ExecutableName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                hasRootExe = true;
+                                break;
+                            }
+                            int slash = norm.IndexOf('/');
+                            if (slash <= 0) { commonPrefix = ""; break; }
+                            string firstSeg = norm.Substring(0, slash + 1);
+                            if (commonPrefix == null) commonPrefix = firstSeg;
+                            else if (!string.Equals(commonPrefix, firstSeg, StringComparison.OrdinalIgnoreCase)) { commonPrefix = ""; break; }
+                        }
+                        if (hasRootExe || commonPrefix == null) commonPrefix = "";
+
                         int done = 0;
-                        string fullRoot = Path.GetFullPath(srv.InstallDir);
+                        string fullRoot = Path.GetFullPath(targetInstallDir);
                         foreach (var entry in archive.Entries)
                         {
                             if (string.IsNullOrEmpty(entry.Name)) { done++; continue; }
-                            string destPath = Path.GetFullPath(Path.Combine(fullRoot, entry.FullName));
+                            string norm = entry.FullName.Replace('\\\\', '/').TrimStart('/');
+                            if (commonPrefix.Length > 0 && norm.StartsWith(commonPrefix, StringComparison.OrdinalIgnoreCase))
+                                norm = norm.Substring(commonPrefix.Length);
+                            if (string.IsNullOrWhiteSpace(norm)) { done++; continue; }
+
+                            string destPath = Path.GetFullPath(Path.Combine(fullRoot, norm.Replace('/', Path.DirectorySeparatorChar)));
                             if (!destPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase)) continue;
                             Directory.CreateDirectory(Path.GetDirectoryName(destPath));
                             entry.ExtractToFile(destPath, true);
@@ -5369,12 +6169,20 @@ ${seedServersCode}
                     }
                 });
 
+                string detectedDir = FindExecutableDirectory(targetInstallDir, srv.ExecutableName) ?? targetInstallDir;
+                srv.InstallDir = detectedDir;
+                _installPathOverrides[srv.Id] = detectedDir;
+                SaveInstallPathOverrides();
+
                 _isBusy = false;
                 RefreshServerStateUi();
-                await RunAutoUpdateAsync(srv);
+                if (_webServerOnline) await RunAutoUpdateAsync(srv);
             }
             catch (Exception ex)
             {
+                _webServerChecked = true;
+                _webServerOnline = false;
+                _webServerLastError = ex.Message;
                 _statusLabel.Text = "Install failed: " + ex.Message;
                 _progressBar.FillColor = HextechColors.RedAlert;
             }
@@ -5385,22 +6193,237 @@ ${seedServersCode}
             }
         }
 
+        private async Task CheckLauncherSelfUpdateAsync(Dictionary<string, object> preloaded)
+        {
+            try
+            {
+                string origin = !string.IsNullOrWhiteSpace(ActiveServer.GetOriginBase()) ? ActiveServer.GetOriginBase() : _cfg.GetOriginBase();
+                Dictionary<string, object> dto = preloaded;
+                if (dto == null)
+                {
+                    string raw = await GetStringWithPhpFallbackAsync(origin + "/api/launcher-update", origin + "/api.php?route=launcher_update");
+                    dto = Json.Deserialize<Dictionary<string, object>>(raw);
+                }
+                if (dto == null) return;
+
+                bool hasDisk = DictBool(dto, "hasDiskBinary", false);
+                string remoteCrc = DictStr(dto, "crc32", "");
+                string remoteVer = DictStr(dto, "version", "");
+                long remoteBytes = DictLong(dto, "sizeBytes", 0L);
+                string dlUrl = DictStr(dto, "downloadUrl", origin + "/api/launcher-update/download");
+                string phpDlUrl = DictStr(dto, "phpDownloadUrl", origin + "/api.php?route=launcher_update_download");
+
+                _remoteLauncherVersion = remoteVer;
+                _remoteLauncherCrc = remoteCrc;
+                _remoteLauncherBytes = remoteBytes;
+                _remoteLauncherUrl = dlUrl;
+                _remoteLauncherPhpUrl = phpDlUrl;
+
+                string localExeCrc = (!string.IsNullOrEmpty(_currentExePath) && File.Exists(_currentExePath))
+                    ? Crc32Helper.ComputeFileHex(_currentExePath)
+                    : "";
+                _launcherUpdateAvailable = hasDisk
+                    && !string.IsNullOrEmpty(remoteCrc)
+                    && !string.IsNullOrEmpty(localExeCrc)
+                    && !string.Equals(localExeCrc, remoteCrc, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                _launcherUpdateAvailable = false;
+            }
+        }
+
+        private async Task<int> CheckServerPendingUpdatesAsync(ServerProfileEntry srv)
+        {
+            if (srv == null) return 0;
+            if (!IsClientInstalled(srv))
+            {
+                _pendingUpdateCounts[srv.Id] = 0;
+                _pendingUpdateBytes[srv.Id] = 0;
+                return 0;
+            }
+            try
+            {
+                string rawJson = await GetStringWithPhpFallbackAsync(srv.ManifestUrl, srv.GetPhpRouteUrl("manifest"));
+                var manifest = Json.Deserialize<Dictionary<string, object>>(rawJson);
+                _webServerChecked = true;
+                _webServerOnline = true;
+                _webServerLastError = "";
+
+                if (DictBool(manifest, "maintenanceMode", false))
+                {
+                    srv.MaintenanceMode = true;
+                    srv.MaintenanceMessage = DictStr(manifest, "maintenanceMessage", srv.MaintenanceMessage);
+                    return -1;
+                }
+
+                string clientDir = ResolveEffectiveClientDir(srv);
+                string fullClientRoot = Path.GetFullPath(clientDir);
+                var files = manifest.ContainsKey("files") ? manifest["files"] as ArrayList : null;
+                int pending = 0;
+                long pendingBytes = 0;
+                if (files != null)
+                {
+                    foreach (Dictionary<string, object> entry in files)
+                    {
+                        string rel = DictStr(entry, "relativePath", "");
+                        string expectedCrc = DictStr(entry, "crc32", "");
+                        if (string.IsNullOrEmpty(rel)) continue;
+                        string safeRel = rel.Replace('/', Path.DirectorySeparatorChar);
+                        string targetPath = Path.GetFullPath(Path.Combine(clientDir, safeRel));
+                        if (!targetPath.StartsWith(fullClientRoot, StringComparison.OrdinalIgnoreCase)) continue;
+
+                        if (!string.IsNullOrEmpty(_currentExePath)
+                            && string.Equals(targetPath, Path.GetFullPath(_currentExePath), StringComparison.OrdinalIgnoreCase))
+                        {
+                            string selfCrc = File.Exists(_currentExePath) ? Crc32Helper.ComputeFileHex(_currentExePath) : "";
+                            if (!string.Equals(selfCrc, expectedCrc, StringComparison.OrdinalIgnoreCase))
+                            {
+                                pending++;
+                                pendingBytes += DictLong(entry, "sizeBytes", 0L);
+                            }
+                            continue;
+                        }
+
+                        bool needsDownload = !File.Exists(targetPath)
+                            || !string.Equals(Crc32Helper.ComputeFileHex(targetPath), expectedCrc, StringComparison.OrdinalIgnoreCase);
+                        if (needsDownload)
+                        {
+                            pending++;
+                            pendingBytes += DictLong(entry, "sizeBytes", 0L);
+                        }
+                    }
+                }
+                _pendingUpdateCounts[srv.Id] = pending;
+                _pendingUpdateBytes[srv.Id] = pendingBytes;
+                return pending;
+            }
+            catch
+            {
+                return -1;
+            }
+        }
+
+        private async Task SelfUpdateLauncherAsync(byte[] preloadedBytes)
+        {
+            if (string.IsNullOrEmpty(_currentExePath)) return;
+            _isBusy = true;
+            _syncTopButton.Enabled = false;
+            _playButton.Enabled = false;
+            _playButton.Tone = PlayBevelTone.AmberSync;
+            _playButton.Text = "UPDATING...";
+            _progressBar.FillColor = HextechColors.GoldPrimary;
+            _progressBar.Value = 15;
+            _progressPctLabel.Text = "15%";
+            try
+            {
+                _statusLabel.Text = "Downloading Launcher v" + (_remoteLauncherVersion.Length > 0 ? _remoteLauncherVersion : "new") + "...";
+                byte[] bytes = preloadedBytes;
+                if (bytes == null || bytes.Length == 0)
+                {
+                    string origin = !string.IsNullOrWhiteSpace(ActiveServer.GetOriginBase()) ? ActiveServer.GetOriginBase() : _cfg.GetOriginBase();
+                    string dlUrl = !string.IsNullOrWhiteSpace(_remoteLauncherUrl) ? _remoteLauncherUrl : (origin + "/api/launcher-update/download");
+                    string phpUrl = !string.IsNullOrWhiteSpace(_remoteLauncherPhpUrl) ? _remoteLauncherPhpUrl : (origin + "/api.php?route=launcher_update_download");
+                    bytes = await GetBytesWithPhpFallbackAsync(dlUrl, phpUrl);
+                }
+                if (bytes == null || bytes.Length == 0)
+                    throw new InvalidOperationException("Downloaded Launcher binary is empty.");
+
+                string dlCrc = Crc32Helper.ComputeBytesHex(bytes);
+                if (!string.IsNullOrEmpty(_remoteLauncherCrc)
+                    && !string.Equals(dlCrc, _remoteLauncherCrc, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("Launcher binary CRC32 mismatch.");
+                }
+
+                _progressBar.Value = 75;
+                _progressPctLabel.Text = "75%";
+                _statusLabel.Text = "Applying Launcher update...";
+
+                string stagedNew = _currentExePath + ".new";
+                File.WriteAllBytes(stagedNew, bytes);
+
+                string batPath = Path.Combine(Path.GetTempPath(), "mu_launcher_selfupdate_" + Process.GetCurrentProcess().Id + ".cmd");
+                string bat = "@echo off" + Environment.NewLine
+                    + "set /a tries=0" + Environment.NewLine
+                    + ":retry" + Environment.NewLine
+                    + "set /a tries+=1" + Environment.NewLine
+                    + "ping 127.0.0.1 -n 2 > nul" + Environment.NewLine
+                    + "move /Y \\"" + stagedNew + "\\" \\"" + _currentExePath + "\\" > nul 2>&1" + Environment.NewLine
+                    + "if errorlevel 1 (" + Environment.NewLine
+                    + "  if %tries% LSS 15 goto retry" + Environment.NewLine
+                    + "  exit /b 1" + Environment.NewLine
+                    + ")" + Environment.NewLine
+                    + "start \\"\\" \\"" + _currentExePath + "\\"" + Environment.NewLine
+                    + "del \\"%~f0\\"" + Environment.NewLine;
+                File.WriteAllText(batPath, bat, Encoding.ASCII);
+
+                _progressBar.Value = 100;
+                _progressPctLabel.Text = "100%";
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = "/c \\"" + batPath + "\\"",
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    UseShellExecute = false
+                };
+                Process.Start(psi);
+                Application.Exit();
+            }
+            catch (Exception ex)
+            {
+                _statusLabel.Text = "Launcher update failed: " + ex.Message;
+                _progressBar.FillColor = HextechColors.RedAlert;
+            }
+            finally
+            {
+                _isBusy = false;
+                _syncTopButton.Enabled = true;
+                RefreshServerStateUi();
+            }
+        }
+
+        private async Task CheckAndPlayAsync(ServerProfileEntry srv)
+        {
+            await CheckLauncherSelfUpdateAsync(null);
+            if (_launcherUpdateAvailable)
+            {
+                await SelfUpdateLauncherAsync(null);
+                return;
+            }
+            if (!IsClientInstalled(srv))
+            {
+                await InstallZipClientAsync(srv);
+                if (!IsClientInstalled(srv)) return;
+            }
+            bool syncOk = await RunAutoUpdateAsync(srv);
+            if (!syncOk || srv.MaintenanceMode || _launcherUpdateAvailable) return;
+            await LaunchMainExeAsync(srv);
+        }
+
         // STAGE 2: Incremental CRC32 Delta AutoUpdate
-        private async Task RunAutoUpdateAsync(ServerProfileEntry srv)
+        private async Task<bool> RunAutoUpdateAsync(ServerProfileEntry srv)
         {
             _isBusy = true;
             _syncTopButton.Enabled = false;
             _playButton.Enabled = false;
             _playButton.Tone = PlayBevelTone.AmberSync;
-            _playButton.Text = "SYNCING...";
+            _playButton.Text = "UPDATING...";
             _progressBar.FillColor = HextechColors.CyanAccent;
             _progressBar.Value = 10;
             _progressPctLabel.Text = "10%";
+            byte[] stagedSelfUpdate = null;
+            bool ok = false;
             try
             {
                 _statusLabel.Text = "Checking manifest...";
                 string rawJson = await GetStringWithPhpFallbackAsync(srv.ManifestUrl, srv.GetPhpRouteUrl("manifest"));
                 var manifest = Json.Deserialize<Dictionary<string, object>>(rawJson);
+                _webServerChecked = true;
+                _webServerOnline = true;
+                _webServerLastError = "";
 
                 bool maint = manifest.ContainsKey("maintenanceMode") && Convert.ToBoolean(manifest["maintenanceMode"]);
                 if (maint)
@@ -5409,8 +6432,13 @@ ${seedServersCode}
                     srv.MaintenanceMessage = Convert.ToString(manifest["maintenanceMessage"]);
                     _statusLabel.Text = "MAINTENANCE";
                     _progressBar.FillColor = HextechColors.RedAlert;
-                    return;
+                    return false;
                 }
+
+                string clientDir = ResolveEffectiveClientDir(srv);
+                Directory.CreateDirectory(clientDir);
+                srv.InstallDir = clientDir;
+                string fullClientRoot = Path.GetFullPath(clientDir);
 
                 string clientVersion = Convert.ToString(manifest["clientVersion"]);
                 string updateBaseUrl = Convert.ToString(manifest["updateBaseUrl"]).TrimEnd('/');
@@ -5423,20 +6451,48 @@ ${seedServersCode}
                     string rel = Convert.ToString(entry["relativePath"]);
                     string expectedCrc = Convert.ToString(entry["crc32"]);
                     string safeRel = rel.Replace('/', Path.DirectorySeparatorChar);
-                    string targetPath = Path.GetFullPath(Path.Combine(srv.InstallDir, safeRel));
-                    if (!targetPath.StartsWith(Path.GetFullPath(srv.InstallDir), StringComparison.OrdinalIgnoreCase))
+                    string targetPath = Path.GetFullPath(Path.Combine(clientDir, safeRel));
+                    if (!targetPath.StartsWith(fullClientRoot, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException("Unsafe manifest path: " + rel);
+
+                    bool isRunningSelf = !string.IsNullOrEmpty(_currentExePath)
+                        && string.Equals(targetPath, Path.GetFullPath(_currentExePath), StringComparison.OrdinalIgnoreCase);
+
+                    if (isRunningSelf)
+                    {
+                        string selfCrc = File.Exists(_currentExePath) ? Crc32Helper.ComputeFileHex(_currentExePath) : "";
+                        if (!string.Equals(selfCrc, expectedCrc, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _statusLabel.Text = "Fetching self-update " + Path.GetFileName(rel);
+                            string directFileUrl = updateBaseUrl + "/" + rel.TrimStart('/');
+                            string phpFileUrl = srv.GetPhpRouteUrl("update_file") + "&file=" + Uri.EscapeDataString(rel.TrimStart('/'));
+                            stagedSelfUpdate = await GetBytesWithPhpFallbackAsync(directFileUrl, phpFileUrl);
+                            _remoteLauncherCrc = expectedCrc;
+                            _remoteLauncherVersion = clientVersion;
+                        }
+                        processed++;
+                        int selfPct = Math.Min(100, (int)(processed * 100.0 / total));
+                        _progressBar.Value = selfPct;
+                        _progressPctLabel.Text = selfPct + "%";
+                        continue;
+                    }
 
                     bool needsDownload = !File.Exists(targetPath) ||
                         !string.Equals(Crc32Helper.ComputeFileHex(targetPath), expectedCrc, StringComparison.OrdinalIgnoreCase);
 
                     if (needsDownload)
                     {
-                        _statusLabel.Text = "Syncing (" + (processed + 1) + "/" + total + ") " + Path.GetFileName(rel);
+                        _statusLabel.Text = "Updating (" + (processed + 1) + "/" + total + ") " + Path.GetFileName(rel);
                         Directory.CreateDirectory(Path.GetDirectoryName(targetPath));
                         string directFileUrl = updateBaseUrl + "/" + rel.TrimStart('/');
                         string phpFileUrl = srv.GetPhpRouteUrl("update_file") + "&file=" + Uri.EscapeDataString(rel.TrimStart('/'));
                         byte[] bytes = await GetBytesWithPhpFallbackAsync(directFileUrl, phpFileUrl);
+                        if (!string.IsNullOrEmpty(expectedCrc))
+                        {
+                            string gotCrc = Crc32Helper.ComputeBytesHex(bytes);
+                            if (!string.Equals(gotCrc, expectedCrc, StringComparison.OrdinalIgnoreCase))
+                                throw new InvalidOperationException("CRC32 mismatch on " + rel);
+                        }
                         File.WriteAllBytes(targetPath, bytes);
                     }
                     processed++;
@@ -5446,12 +6502,31 @@ ${seedServersCode}
                 }
 
                 srv.ClientVersion = clientVersion;
+                _pendingUpdateCounts[srv.Id] = 0;
+                _pendingUpdateBytes[srv.Id] = 0;
+                try
+                {
+                    string assetBase = LauncherIniConfig.ResolveLauncherRoot(clientDir);
+                    string vdatDir = Path.Combine(assetBase, _cfg.AssetsDir);
+                    Directory.CreateDirectory(vdatDir);
+                    File.WriteAllText(
+                        Path.Combine(vdatDir, "version.dat"),
+                        "ServerId=" + srv.Id + Environment.NewLine + "Version=" + clientVersion + Environment.NewLine,
+                        Encoding.UTF8
+                    );
+                }
+                catch { }
                 _statusLabel.Text = "READY / v" + clientVersion;
+                ok = true;
             }
             catch (Exception ex)
             {
-                _statusLabel.Text = "Sync error: " + ex.Message;
+                _webServerChecked = true;
+                _webServerOnline = false;
+                _webServerLastError = ex.Message;
+                _statusLabel.Text = "Update error: " + ex.Message;
                 _progressBar.FillColor = HextechColors.RedAlert;
+                ok = false;
             }
             finally
             {
@@ -5459,6 +6534,13 @@ ${seedServersCode}
                 _syncTopButton.Enabled = true;
                 RefreshServerStateUi();
             }
+            if (stagedSelfUpdate != null && stagedSelfUpdate.Length > 0)
+            {
+                _launcherUpdateAvailable = true;
+                await SelfUpdateLauncherAsync(stagedSelfUpdate);
+                return false;
+            }
+            return ok;
         }
 
         private void ApplyMuRegistryAndConfigIni(ServerProfileEntry srv, string mainExeFullPath)
@@ -5512,7 +6594,8 @@ ${seedServersCode}
                 return;
             }
 
-            string rootConfigPath = Path.Combine(srv.InstallDir, "config.ini");
+            string clientDir = ResolveEffectiveClientDir(srv);
+            string rootConfigPath = Path.Combine(clientDir, "config.ini");
             if (File.Exists(rootConfigPath))
             {
                 int[] msaaMap = new int[] { 0, 2, 4, 8 };
@@ -5552,7 +6635,7 @@ ${seedServersCode}
 
         private void ApplySettingsIni(ServerProfileEntry srv, string accountUser)
         {
-            string settingsPath = Path.Combine(srv.InstallDir, "Settings.ini");
+            string settingsPath = Path.Combine(ResolveEffectiveClientDir(srv), "Settings.ini");
             if (!File.Exists(settingsPath)) return;
             int pIdx = Math.Max(0, Math.Min(3, _selectedPreset));
             var lines = new List<string>(File.ReadAllLines(settingsPath));
@@ -5592,10 +6675,11 @@ ${seedServersCode}
         {
             try
             {
-                string mainExePath = Path.Combine(srv.InstallDir, srv.ExecutableName);
+                string clientDir = ResolveEffectiveClientDir(srv);
+                string mainExePath = Path.Combine(clientDir, srv.ExecutableName);
                 if (!File.Exists(mainExePath))
                 {
-                    MessageBox.Show("Client not installed at " + srv.InstallDir, srv.Name);
+                    MessageBox.Show("Client not installed at " + clientDir, srv.Name);
                     return;
                 }
 
@@ -5604,20 +6688,23 @@ ${seedServersCode}
                     _heldMutexes.Add(new Mutex(false, srv.MutexName));
 
                 string token = "LOCAL_LAUNCH";
-                try
+                if (_webServerOnline || !_webServerChecked)
                 {
-                    var bodyJson = "{\\"launcherVersion\\":\\"${escapeCSharpString(primary.config.minLauncherVersion)}\\"}";
-                    var resp = await PostWithPhpFallbackAsync(srv.HandshakeUrl, srv.GetPhpRouteUrl("handshake"), bodyJson);
-                    var dto = Json.Deserialize<Dictionary<string, object>>(await resp.Content.ReadAsStringAsync());
-                    if (dto != null && dto.ContainsKey("allowed") && !Convert.ToBoolean(dto["allowed"]))
+                    try
                     {
-                        MessageBox.Show(dto.ContainsKey("reason") ? Convert.ToString(dto["reason"]) : "Launch blocked.", srv.Name);
-                        return;
+                        var bodyJson = "{\\"launcherVersion\\":\\"${escapeCSharpString(primary.config.minLauncherVersion)}\\"}";
+                        var resp = await PostWithPhpFallbackAsync(srv.HandshakeUrl, srv.GetPhpRouteUrl("handshake"), bodyJson);
+                        var dto = Json.Deserialize<Dictionary<string, object>>(await resp.Content.ReadAsStringAsync());
+                        if (dto != null && dto.ContainsKey("allowed") && !Convert.ToBoolean(dto["allowed"]))
+                        {
+                            MessageBox.Show(dto.ContainsKey("reason") ? Convert.ToString(dto["reason"]) : "Launch blocked.", srv.Name);
+                            return;
+                        }
+                        if (dto != null && dto.ContainsKey("launchToken") && dto["launchToken"] != null)
+                            token = Convert.ToString(dto["launchToken"]);
                     }
-                    if (dto != null && dto.ContainsKey("launchToken") && dto["launchToken"] != null)
-                        token = Convert.ToString(dto["launchToken"]);
+                    catch { }
                 }
-                catch { }
 
                 string args = srv.CliTemplate
                     .Replace("{HOST}", srv.ConnectServerHost)
@@ -5630,7 +6717,7 @@ ${seedServersCode}
                 {
                     FileName = mainExePath,
                     Arguments = args,
-                    WorkingDirectory = _cfg.EnforceWorkingDir ? srv.InstallDir : Environment.CurrentDirectory,
+                    WorkingDirectory = _cfg.EnforceWorkingDir ? clientDir : Environment.CurrentDirectory,
                     UseShellExecute = _cfg.RequireAdmin,
                     Verb = _cfg.RequireAdmin ? "runas" : string.Empty
                 };
@@ -5653,11 +6740,12 @@ export function generateReadmeMd(stateOrServer: WebServerState | ServerProfile, 
   const assetsDirWin = normalizeAssetsDir(srv.config.launcherAssetsDir).replace(/\//g, '\\');
   const servers = 'servers' in stateOrServer ? stateOrServer.servers : [stateOrServer];
 
-  return `# ${srv.config.serverName} — Multi-Server Launcher.exe Windows Build Kit
+  return `# ${srv.config.serverName} — Single-EXE Self-Installing Multi-Server Launcher
 
-Engineered in a **League of Legends Hextech-style multi-server shell** supporting **Win7 SP1 through Win11 (32-bit & 64-bit)**.
+Engineered in a **Battle.net/Hextech multi-server shell** supporting **Win7 SP1 through Win11 (32-bit & 64-bit)**.
 
-## Multi-Server Support & Full .zip Client Installation
+## Single-EXE First-Run Auto-Install & WebServer Config Hosting
+- Distribute ONLY \`dist\\Launcher.exe\` (compiled with \`app.ico\` via \`/win32icon:app.ico\` and the embedded ZendaMU emblem logo). On first launch, it automatically creates \`${assetsDirWin}\\\` (\`assets\\\`, \`cache\\\`, \`launcher.ini\`, \`version.dat\`), syncs all server/launcher configurations from \`${resolved.origin}/api/launcher-config\`, downloads UI assets from \`/api/launcher-assets\`, and reports live \`WEB ONLINE\` / \`WEB OFFLINE\` status.
 ${servers
   .map(
     (s) =>
@@ -5665,7 +6753,7 @@ ${servers
   )
   .join('\n')}
 
-- **Stage 1 (Full Client Install)**: Downloads the selected server's \`.zip\` archive and extracts \`main.exe\`, \`config.ini\`, and base \`Data/\` into its dedicated server folder.
+- **Stage 1 (Full Client Install)**: Downloads the selected server's \`.zip\` archive, automatically strips outer wrapper folders if present, and detects installed \`main.exe\` paths.
 - **Stage 2 (AutoUpdate)**: Separate IEEE 802.3 CRC32 delta patch verification against \`/api/servers/<id>/manifest\`.
 
 ## Client Folder Layout (\`%root%\`)
@@ -5675,10 +6763,11 @@ ${servers
 ├── ${srv.mainExe.executableName}
 ├── config.ini                (Graphics, Presets, CEffect, Language)
 └── ${assetsDirWin}\\
-    ├── launcher.ini          (WebServer IP/Domain: ${resolved.origin} + [ServerList])
+    ├── launcher.ini          (Synced live from WebServer: ${resolved.origin})
+    ├── install_paths.ini     (Persisted local client directories per server)
     ├── version.dat           (Current version: ${srv.config.clientVersion})
     ├── cache\\                (Downloaded .zip installers & delta patches)
-    └── assets\\
+    └── assets\\               (Downloaded automatically from WebServer)
 \`\`\`
 `;
 }

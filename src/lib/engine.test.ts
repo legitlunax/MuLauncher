@@ -9,7 +9,10 @@ import {
   generateVersionDat,
   normalizeBasePath,
   parseLauncherIni,
+  resolveExternalLink,
+  resolveServerLinks,
   resolveWebServerOrigin,
+  sanitizeExternalLinkInput,
 } from './launcherIni';
 import {
   appendChatMessage,
@@ -628,7 +631,7 @@ test('Hextech GDI+ WinForms Launcher.cs is strictly C# 5 compatible and supports
   assert.equal(/\n[ \t]*[A-Za-z0-9_]+\s*=\s*"[^"\r\n]*\r?\n/.test(cs), false, 'No unescaped multiline C# string literals');
 
   // Guard against CS0192: no readonly fields passed via out or ref
-  const readonlyFields = [...cs.matchAll(/private\s+(?:static\s+)?readonly\s+\S+\s+(_?[A-Za-z0-9_]+)/g)].map(
+  const readonlyFields = [...cs.matchAll(/private\s+(?:static\s+)?readonly\s+[^\r\n;=]+\s+(_?[A-Za-z0-9_]+)\s*(?:=|;)/g)].map(
     (m) => m[1]
   );
   for (const field of readonlyFields) {
@@ -757,6 +760,288 @@ test('Settings.ini parser, serializer, presets, and client config version detect
   const apiPhp = generateXamppApiPhp(state);
   assert.match(apiPhp, /serialize_settings_ini/);
   assert.match(apiPhp, /case 'settings_ini':/);
+  assert.match(apiPhp, /case 'launcher_config':/);
+  assert.match(apiPhp, /case 'launcher_assets':/);
+  assert.match(apiPhp, /case 'launcher_asset':/);
+  assert.match(apiPhp, /LAUNCHER_ASSETS_DIR/);
+
+  const htaccess = generateXamppHtaccess('/mu-launcher');
+  assert.match(htaccess, /api\/launcher-config/);
+  assert.match(htaccess, /api\/launcher-assets/);
+});
+
+test('Single-EXE self-install, WebServer config/asset sync, smart client detection, and WebServer online/offline status', () => {
+  const state = makeMockState();
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+
+  // Single-EXE self-installation & first-run bootstrap
+  assert.match(cs, /EnsureFirstRunSetup/);
+  assert.match(cs, /ResolveWritableRoot/);
+  assert.match(cs, /BuildDefaultIniText/);
+  assert.match(cs, /BootstrapFromWebServerAsync/);
+  assert.match(cs, /SyncLauncherAssetsFromWebServerAsync/);
+  assert.match(cs, /\/api\/launcher-config/);
+  assert.match(cs, /\/api\/launcher-assets/);
+
+  // Smart client detection + wrapper folder stripping + manual folder browse
+  assert.match(cs, /FindExecutableDirectory/);
+  assert.match(cs, /ResolveEffectiveClientDir/);
+  assert.match(cs, /IsClientInstalled/);
+  assert.match(cs, /install_paths\.ini/);
+  assert.match(cs, /_browseClientDirBtn/);
+  assert.match(cs, /RunBrowseClientFolderDialog/);
+  assert.match(cs, /FolderBrowserDialog/);
+  assert.match(cs, /commonPrefix/);
+
+  // Real WebServer Online/Offline health telemetry
+  assert.match(cs, /_webServerChecked/);
+  assert.match(cs, /_webServerOnline/);
+  assert.match(cs, /_webServerLatencyMs/);
+  assert.match(cs, /WEB ONLINE/);
+  assert.match(cs, /WEB OFFLINE/);
+  assert.match(cs, /WEBSERVER OFFLINE/);
+
+  const bat = generateBuildBat(state);
+  assert.match(bat, /Single-EXE self-install enabled/);
+});
+
+test('Special drop folder sync (updateFolder.ts), Launcher.cs Update-Before-Play + Self-Updater, and PHP routes', async () => {
+  const {
+    compareVersions,
+    inferPatchCategory,
+    mergeDiskFilesIntoPatches,
+    normalizeRelativePatchPath,
+    shouldIgnoreUpdateFile,
+  } = await import('./updateFolder');
+
+  assert.equal(normalizeRelativePatchPath('\\\\Data\\\\World1\\\\EncTerrain1.att'), 'Data/World1/EncTerrain1.att');
+  assert.equal(shouldIgnoreUpdateFile('DROP-FILES-HERE.txt'), true);
+  assert.equal(shouldIgnoreUpdateFile('.DS_Store'), true);
+  assert.equal(shouldIgnoreUpdateFile('Data/Local/ServerList.bmd'), false);
+  assert.equal(inferPatchCategory('Main.exe'), 'executable');
+  assert.equal(inferPatchCategory('Main.dll'), 'library');
+  assert.equal(inferPatchCategory('Launcher.exe'), 'launcher');
+  assert.equal(inferPatchCategory('Data/World1/EncTerrain1.att'), 'data');
+  assert.equal(compareVersions('2.4.1', '2.4.0'), 1);
+  assert.equal(compareVersions('2.4.0', '2.4.0'), 0);
+
+  const state = makeMockState();
+  const basePatches = state.servers[0].patches;
+  const merged = mergeDiskFilesIntoPatches(
+    basePatches,
+    [
+      {
+        relativePath: 'Data/Local/ServerList.bmd',
+        sizeBytes: 512,
+        crc32: 'AABBCCDD',
+        sha256: 'deadbeef01',
+        updatedAt: '2026-11-16T08:00:00.000Z',
+      },
+      {
+        relativePath: 'Data/World1/EncTerrain1.att',
+        sizeBytes: 2048,
+        crc32: '11223344',
+        sha256: 'deadbeef02',
+        updatedAt: '2026-11-16T08:00:00.000Z',
+      },
+    ],
+    '1.04.23'
+  );
+  assert.equal(merged.added, 2);
+  assert.equal(merged.changed, true);
+  assert.equal(merged.patches.some((p) => p.relativePath === 'Data/Local/ServerList.bmd' && p.source === 'disk'), true);
+  assert.equal(merged.patches.some((p) => p.relativePath === 'Data/World1/EncTerrain1.att' && p.category === 'data'), true);
+
+  // Removing one disk file removes its disk entry cleanly while preserving seeded entries
+  const mergedAfterDelete = mergeDiskFilesIntoPatches(
+    merged.patches,
+    [
+      {
+        relativePath: 'Data/World1/EncTerrain1.att',
+        sizeBytes: 2048,
+        crc32: '11223344',
+        sha256: 'deadbeef02',
+        updatedAt: '2026-11-16T08:00:00.000Z',
+      },
+    ],
+    '1.04.23'
+  );
+  assert.equal(mergedAfterDelete.removed, 1);
+  assert.equal(mergedAfterDelete.patches.some((p) => p.relativePath === 'Data/Local/ServerList.bmd'), false);
+  assert.equal(mergedAfterDelete.patches.some((p) => p.relativePath === 'main.exe'), true);
+
+  // Launcher C# Update-Before-Play + Update-On-Play + Self-Updater
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  assert.match(cs, /CheckServerPendingUpdatesAsync/);
+  assert.match(cs, /CheckLauncherSelfUpdateAsync/);
+  assert.match(cs, /SelfUpdateLauncherAsync/);
+  assert.match(cs, /CheckAndPlayAsync/);
+  assert.match(cs, /"UPDATE \(" \+ activePending \+ "\)"/);
+  assert.match(cs, /"UPDATE LAUNCHER"/);
+  assert.match(cs, /mu_launcher_selfupdate_/);
+  assert.match(cs, /ComputeBytesHex/);
+  assert.equal(/[^\x00-\x7F]/.test(cs), false, 'Generated Launcher.cs must remain pure ASCII');
+
+  // Verify C# 5 guards still hold after edits
+  assert.equal(cs.includes('$"'), false);
+  assert.equal(cs.includes('?.'), false);
+  assert.equal(cs.includes('nameof('), false);
+  assert.equal(/\bout\s+var\b/.test(cs), false);
+
+  // Verify XAMPP PHP + apiBase mappings
+  const apiPhp = generateXamppApiPhp(state);
+  assert.match(apiPhp, /sync_server_updates_dir/);
+  assert.match(apiPhp, /case 'launcher_update':/);
+  assert.match(apiPhp, /case 'launcher_update_download':/);
+  assert.match(apiPhp, /case 'admin_launcher_update':/);
+  assert.equal(apiPhp.includes('str_ends_with'), false);
+
+  assert.equal(mapApiPathToPhpQuery('/api/launcher-update'), 'api.php?route=launcher_update');
+  assert.equal(
+    mapApiPathToPhpQuery('/api/launcher-update/download'),
+    'api.php?route=launcher_update_download'
+  );
+  assert.equal(
+    mapApiPathToPhpQuery('/api/admin/scan-all-updates'),
+    'api.php?route=admin_scan_all'
+  );
+  assert.equal(
+    mapApiPathToPhpQuery('/api/admin/launcher-update'),
+    'api.php?route=admin_launcher_update'
+  );
+});
+
+test('WebServer-configurable button links resolve Portal, Discord, Register, Store, Rankings across INI, C# Launcher, and XAMPP PHP', () => {
+  assert.equal(sanitizeExternalLinkInput('javascript:alert(1)'), '');
+  assert.equal(sanitizeExternalLinkInput('data:text/html,xss'), '');
+  assert.equal(sanitizeExternalLinkInput('  https://mu.example.com/shop  '), 'https://mu.example.com/shop');
+
+  assert.equal(
+    resolveExternalLink('/account/create', 'https://mu.example.com/', '/register'),
+    'https://mu.example.com/account/create'
+  );
+  assert.equal(
+    resolveExternalLink('https://shop.other.net/wcoins', 'https://mu.example.com', '/store'),
+    'https://shop.other.net/wcoins'
+  );
+  assert.equal(
+    resolveExternalLink('', 'https://mu.example.com', '/rankings'),
+    'https://mu.example.com/rankings'
+  );
+
+  const state = makeMockState();
+  state.servers[0] = {
+    ...state.servers[0],
+    config: {
+      ...state.servers[0].config,
+      websiteUrl: 'https://portal.custommu.net',
+      discordUrl: 'https://discord.gg/custommu',
+      registerUrl: 'https://auth.custommu.net/signup',
+      storeUrl: '/webshop',
+      rankingsUrl: 'https://ladder.custommu.net/top100',
+    },
+    discord: {
+      ...state.servers[0].discord,
+      inviteUrl: 'https://discord.gg/custommu',
+    },
+  };
+
+  const resolved = resolveServerLinks(state.servers[0].config, state.servers[0].discord);
+  assert.equal(resolved.portalUrl, 'https://portal.custommu.net');
+  assert.equal(resolved.discordUrl, 'https://discord.gg/custommu');
+  assert.equal(resolved.registerUrl, 'https://auth.custommu.net/signup');
+  assert.equal(resolved.storeUrl, 'https://portal.custommu.net/webshop');
+  assert.equal(resolved.rankingsUrl, 'https://ladder.custommu.net/top100');
+
+  const ini = generateLauncherIni(state, 'http://localhost:3000');
+  assert.match(ini, /WebsiteUrl=https:\/\/portal\.custommu\.net/);
+  assert.match(ini, /RegisterUrl=https:\/\/auth\.custommu\.net\/signup/);
+  assert.match(ini, /StoreUrl=https:\/\/portal\.custommu\.net\/webshop/);
+  assert.match(ini, /RankingsUrl=https:\/\/ladder\.custommu\.net\/top100/);
+  assert.match(ini, /DiscordInvite=https:\/\/discord\.gg\/custommu/);
+
+  const parsedIni = parseLauncherIni(ini);
+  assert.equal(parsedIni.websiteUrl, 'https://portal.custommu.net');
+  assert.equal(parsedIni.registerUrl, 'https://auth.custommu.net/signup');
+  assert.equal(parsedIni.storeUrl, 'https://portal.custommu.net/webshop');
+  assert.equal(parsedIni.rankingsUrl, 'https://ladder.custommu.net/top100');
+
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  assert.match(cs, /ResolveConfiguredUrl/);
+  assert.match(cs, /RegisterUrl = "https:\/\/auth\.custommu\.net\/signup"/);
+  assert.match(cs, /StoreUrl = "https:\/\/portal\.custommu\.net\/webshop"/);
+  assert.match(cs, /RankingsUrl = "https:\/\/ladder\.custommu\.net\/top100"/);
+  assert.match(cs, /DictStr\(cfgMap, "registerUrl"/);
+  assert.match(cs, /DictStr\(cfgMap, "storeUrl"/);
+  assert.match(cs, /DictStr\(cfgMap, "rankingsUrl"/);
+  assert.match(cs, /DictStr\(cfgMap, "discordUrl"/);
+  assert.equal(/[^\x00-\x7F]/.test(cs), false);
+  assert.equal(cs.includes('$"'), false);
+  assert.equal(cs.includes('?.'), false);
+
+  const apiPhp = generateXamppApiPhp(state);
+  assert.match(apiPhp, /resolve_external_link/);
+  assert.match(apiPhp, /RegisterUrl=/);
+  assert.match(apiPhp, /StoreUrl=/);
+  assert.match(apiPhp, /RankingsUrl=/);
+  assert.equal(apiPhp.includes('str_ends_with'), false);
+
+  const adminPhp = generateXamppAdminPhp(state);
+  assert.match(adminPhp, /save_links/);
+  assert.match(adminPhp, /name="register_url"/);
+  assert.match(adminPhp, /name="store_url"/);
+  assert.match(adminPhp, /name="rankings_url"/);
+});
+
+test('Compilable Launcher.exe icon (app.ico) and embedded ZendaMU emblem logo across build kit & XAMPP', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { EMBEDDED_LAUNCHER_LOGO_PNG_BASE64, LAUNCHER_ICON_ASSET_URL, LAUNCHER_LOGO_ASSET_URL } =
+    await import('./launcherBranding');
+
+  const icoPath = path.resolve(process.cwd(), 'public/assets/aistudio/launcher_app.ico');
+  assert.equal(fs.existsSync(icoPath), true, 'launcher_app.ico must exist on disk');
+  const icoBuf = fs.readFileSync(icoPath);
+  assert.equal(icoBuf.readUInt16LE(0), 0, 'ICO reserved header must be 0');
+  assert.equal(icoBuf.readUInt16LE(2), 1, 'ICO type header must be 1');
+  const imgCount = icoBuf.readUInt16LE(4);
+  assert.ok(imgCount >= 6, `Expected multi-resolution ICO (>=6 sizes), found ${imgCount}`);
+
+  assert.equal(LAUNCHER_ICON_ASSET_URL, '/assets/aistudio/launcher_app.ico');
+  assert.equal(
+    LAUNCHER_LOGO_ASSET_URL,
+    '/assets/aistudio/Caballero_Alado_del_Emblema_ZENDA_MU_eceffcc0.png'
+  );
+  const embeddedPng = Buffer.from(EMBEDDED_LAUNCHER_LOGO_PNG_BASE64, 'base64');
+  assert.equal(embeddedPng.subarray(0, 4).toString('hex'), '89504e47', 'Embedded logo must be valid PNG');
+
+  const state = makeMockState();
+  const bat = generateBuildBat(state);
+  assert.match(bat, /\/win32icon:app\.ico/);
+
+  const csproj472 = generateCsproj(state);
+  assert.match(csproj472, /<ApplicationIcon Condition="Exists\('app\.ico'\)">app\.ico<\/ApplicationIcon>/);
+
+  const net8State = makeMockState();
+  net8State.servers[0] = {
+    ...net8State.servers[0],
+    mainExe: { ...net8State.servers[0].mainExe, targetArchitecture: 'net8-x64' },
+  };
+  const csprojNet8 = generateCsproj(net8State);
+  assert.match(csprojNet8, /<ApplicationIcon Condition="Exists\('app\.ico'\)">app\.ico<\/ApplicationIcon>/);
+
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  assert.match(cs, /EmbeddedLogoPngBase64/);
+  assert.match(cs, /LoadEmbeddedLogoImage/);
+  assert.match(cs, /ApplyLauncherWindowIcon/);
+  assert.match(cs, /ExtractAssociatedIcon/);
+  assert.match(cs, /Image cachedLogo;/);
+  assert.equal(/[^\x00-\x7F]/.test(cs), false, 'Launcher.cs must remain pure ASCII');
+  assert.equal(cs.includes('$"'), false);
+  assert.equal(cs.includes('?.'), false);
+
+  const apiPhp = generateXamppApiPhp(state);
+  assert.match(apiPhp, /'image\/x-icon'/);
 });
 
 

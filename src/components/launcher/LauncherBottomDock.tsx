@@ -9,6 +9,7 @@ import {
   Trophy,
   UserPlus,
 } from 'lucide-react';
+import { resolveServerLinks } from '../../lib/launcherIni';
 import type { ServerProfile } from '../../lib/types';
 import type { AutoUpdatePhase } from './AutoUpdateModule';
 import { HeroLaunchCrestButton } from './HexagonalFrameArt';
@@ -40,29 +41,29 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
   onOpenChat,
 }) => {
   const isOnline = !activeServer.config.maintenanceMode;
-  const siteBase = (activeServer.config.websiteUrl || 'https://aethelgardmu.net').replace(/\/+$/, '');
+  const resolvedLinks = resolveServerLinks(activeServer.config, activeServer.discord);
 
   const quickLinks = [
     {
       id: 'register',
       label: 'Register',
-      href: `${siteBase}/register`,
+      href: resolvedLinks.registerUrl,
       icon: <UserPlus className="h-3.5 w-3.5 text-[#81C995]" aria-hidden="true" />,
-      title: `Create an account on ${activeServer.shortCode}`,
+      title: `Create an account on ${activeServer.shortCode} (${resolvedLinks.registerUrl})`,
     },
     {
       id: 'store',
       label: 'Store',
-      href: `${siteBase}/store`,
+      href: resolvedLinks.storeUrl,
       icon: <ShoppingBag className="h-3.5 w-3.5 text-[#FDD663]" aria-hidden="true" />,
-      title: `Open ${activeServer.shortCode} Web Shop & WCoins Store`,
+      title: `Open ${activeServer.shortCode} Web Shop (${resolvedLinks.storeUrl})`,
     },
     {
       id: 'rankings',
       label: 'Rankings',
-      href: `${siteBase}/rankings`,
+      href: resolvedLinks.rankingsUrl,
       icon: <Trophy className="h-3.5 w-3.5 text-[#A8C7FA]" aria-hidden="true" />,
-      title: `View ${activeServer.shortCode} Hall of Fame & Rankings`,
+      title: `View ${activeServer.shortCode} Hall of Fame (${resolvedLinks.rankingsUrl})`,
     },
   ];
 

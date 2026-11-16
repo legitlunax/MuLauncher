@@ -231,7 +231,7 @@ export const HeroLaunchCrestButton: React.FC<HeroLaunchCrestButtonProps> = ({
       onClick={onClick}
       disabled={disabled}
       data-testid="hextech-primary-cta"
-      className={`group inline-flex select-none items-center justify-center gap-2 rounded-xl border px-5 font-display text-[13px] font-bold tracking-[0.14em] uppercase whitespace-nowrap transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA] ${
+      className={`group inline-flex select-none items-center justify-center gap-2 rounded-xl border px-3.5 font-display text-[13px] font-bold tracking-[0.12em] uppercase whitespace-nowrap transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA] ${
         compact ? 'h-[40px] w-[204px]' : 'h-[42px] w-[228px]'
       } ${toneClasses}`}
     >

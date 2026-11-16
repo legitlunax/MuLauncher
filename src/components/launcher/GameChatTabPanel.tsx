@@ -6,6 +6,7 @@ import {
   MAX_CHAT_MESSAGES,
   MAX_CHAT_TEXT_LENGTH,
 } from '../../lib/chatEngine';
+import { resolveServerLinks } from '../../lib/launcherIni';
 import { getMuClassAvatar } from '../../lib/muClassAvatars';
 import { getMuClassById, type MuClassId, resolveMuClassId } from '../../lib/muClasses';
 import type { ChatChannel, ChatMessage, DiscordConfig, ServerProfile } from '../../lib/types';
@@ -112,7 +113,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
           </span>
           {discord.enabled && (discord.inviteUrl || server.config.discordUrl) && (
             <a
-              href={discord.inviteUrl || server.config.discordUrl}
+              href={resolveServerLinks(server.config, discord).discordUrl}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1.5 font-medium text-[#A8B7F5] hover:text-[#C7D2FE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
