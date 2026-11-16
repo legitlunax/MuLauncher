@@ -746,6 +746,12 @@ test('Settings.ini parser, serializer, presets, and client config version detect
   assert.match(cs, /_discordFooterBtn/);
   assert.match(cs, /AvatarArt/);
   assert.match(cs, /\\u00b7/);
+  assert.match(cs, /ControlStyles\.StandardDoubleClick, false/);
+  const mouseUpBlocks = cs.match(/protected override void OnMouseUp\([\s\S]*?\n        \}/g) ?? [];
+  assert.ok(mouseUpBlocks.length >= 3, 'Expected custom button OnMouseUp overrides');
+  for (const block of mouseUpBlocks) {
+    assert.doesNotMatch(block, /OnClick\(/, 'OnMouseUp must not invoke OnClick manually while ControlStyles.StandardClick is active');
+  }
   assert.equal(/[^\x00-\x7F]/.test(cs), false, 'Generated Launcher.cs must not contain raw non-ASCII bytes that break ANSI csc.exe');
 
   const apiPhp = generateXamppApiPhp(state);

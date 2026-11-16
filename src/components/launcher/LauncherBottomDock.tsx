@@ -121,8 +121,8 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
           </div>
 
           <nav
-            aria-label="Server Web Links"
-            className="flex flex-wrap items-center gap-2"
+            aria-label="Server Web Links & Launcher Quick Actions"
+            className="flex flex-wrap items-center gap-1.5"
             data-testid="dock-quick-links"
           >
             {quickLinks.map((item) => (
@@ -133,35 +133,37 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
                 rel="noopener noreferrer"
                 title={item.title}
                 data-testid={`dock-link-${item.id}`}
-                className="gaming-btn-secondary inline-flex min-w-[54px] flex-col items-center gap-0.5 px-2.5 py-1.5 font-display text-[9px] font-bold tracking-wider uppercase text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+                className="gaming-btn-secondary inline-flex w-[68px] flex-col items-center justify-center gap-0.5 px-2 py-1.5 font-display text-[9px] font-bold tracking-wider uppercase text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
               >
                 {item.icon}
                 <span>{item.label}</span>
               </a>
             ))}
+
+            <button
+              type="button"
+              onClick={onOpenPatchNotes}
+              data-testid="dock-link-notes"
+              className="gaming-btn-secondary inline-flex w-[68px] flex-col items-center justify-center gap-0.5 px-2 py-1.5 font-display text-[9px] font-bold tracking-wider uppercase text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+            >
+              <FileText className="h-3.5 w-3.5 text-[#FDD663]" aria-hidden="true" />
+              <span>Notes</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenChat}
+              data-testid="dock-link-chat"
+              className="gaming-btn-secondary inline-flex w-[68px] flex-col items-center justify-center gap-0.5 px-2 py-1.5 font-display text-[9px] font-bold tracking-wider uppercase text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+            >
+              <MessageSquare className="h-3.5 w-3.5 text-[#A8B7F5]" aria-hidden="true" />
+              <span>Chat</span>
+            </button>
           </nav>
         </div>
 
-        {/* Right Side: Material Tonal Quick Action Tiles (Notes + Chat) & Server Online */}
-        <div className="flex items-center justify-between gap-2 md:shrink-0 md:justify-end">
-          <button
-            type="button"
-            onClick={onOpenPatchNotes}
-            className="gaming-btn-secondary inline-flex min-w-[54px] flex-col items-center gap-0.5 px-2.5 py-1.5 font-display text-[9px] font-bold tracking-wider uppercase text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
-          >
-            <FileText className="h-3.5 w-3.5 text-[#FDD663]" aria-hidden="true" />
-            <span>Notes</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenChat}
-            className="gaming-btn-secondary inline-flex min-w-[54px] flex-col items-center gap-0.5 px-2.5 py-1.5 font-display text-[9px] font-bold tracking-wider uppercase text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
-          >
-            <MessageSquare className="h-3.5 w-3.5 text-[#A8B7F5]" aria-hidden="true" />
-            <span>Chat</span>
-          </button>
-
+        {/* Right Side: Server Online / Maintenance Status */}
+        <div className="flex items-center justify-end md:shrink-0">
           <div className="shrink-0 pl-1 text-right font-mono text-[10px] font-semibold uppercase">
             <span className={isOnline ? 'text-[#81C995]' : 'text-[#F28B82]'}>
               {isOnline ? 'Online' : 'Maint'}

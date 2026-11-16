@@ -736,6 +736,7 @@ namespace MuOnlineLauncher
         public HextechButton()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.StandardDoubleClick, false);
             Cursor = Cursors.Hand;
             Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
             Size = new Size(100, 30);
@@ -757,10 +758,8 @@ namespace MuOnlineLauncher
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
-            bool wasDown = _down;
             _down = false;
             Invalidate();
-            if (wasDown && Enabled && ClientRectangle.Contains(e.Location)) OnClick(EventArgs.Empty);
             base.OnMouseUp(e);
         }
 
@@ -884,6 +883,7 @@ namespace MuOnlineLauncher
         public HextechPlayBevelButton()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.StandardDoubleClick, false);
             Cursor = Cursors.Hand;
             Font = new Font("Georgia", 11.5f, FontStyle.Bold);
             Size = new Size(212, 40);
@@ -905,10 +905,8 @@ namespace MuOnlineLauncher
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
-            bool wasDown = _down;
             _down = false;
             Invalidate();
-            if (wasDown && Enabled && ClientRectangle.Contains(e.Location)) OnClick(EventArgs.Empty);
             base.OnMouseUp(e);
         }
 
@@ -1047,6 +1045,7 @@ namespace MuOnlineLauncher
         public HextechIconButton()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.StandardDoubleClick, false);
             Cursor = Cursors.Hand;
             Size = new Size(28, 28);
         }
@@ -1067,10 +1066,8 @@ namespace MuOnlineLauncher
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
-            bool wasDown = _down;
             _down = false;
             Invalidate();
-            if (wasDown && Enabled && ClientRectangle.Contains(e.Location)) OnClick(EventArgs.Empty);
             base.OnMouseUp(e);
         }
 
@@ -1337,6 +1334,7 @@ namespace MuOnlineLauncher
         public HextechPromoCard()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.StandardDoubleClick, false);
             Cursor = Cursors.Hand;
             Font = new Font("Georgia", 8.2f, FontStyle.Bold);
             Size = new Size(228, 54);
@@ -1344,11 +1342,6 @@ namespace MuOnlineLauncher
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            if (e.Button == MouseButtons.Left && ClientRectangle.Contains(e.Location)) OnClick(EventArgs.Empty);
-            base.OnMouseUp(e);
-        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -4384,10 +4377,16 @@ ${seedServersCode}
                     await LaunchMainExeAsync(srv);
             };
 
+            int dockBtnX = 258;
+            int dockBtnW = 66;
+            int dockBtnH = 44;
+            int dockBtnY = 23;
+            int dockBtnGap = 6;
+
             _dockRegisterButton.Glyph = HextechGlyphKind.Register;
             _dockRegisterButton.Text = "Register";
             _dockRegisterButton.AccessibleName = "Register Account";
-            _dockRegisterButton.SetBounds(254, 23, 64, 44);
+            _dockRegisterButton.SetBounds(dockBtnX, dockBtnY, dockBtnW, dockBtnH);
             _dockRegisterButton.Click += delegate
             {
                 string baseUrl = (ActiveServer.WebsiteUrl ?? "https://aethelgardmu.net").TrimEnd('/');
@@ -4397,7 +4396,7 @@ ${seedServersCode}
             _dockStoreButton.Glyph = HextechGlyphKind.Store;
             _dockStoreButton.Text = "Store";
             _dockStoreButton.AccessibleName = "Open Web Store";
-            _dockStoreButton.SetBounds(324, 23, 58, 44);
+            _dockStoreButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap), dockBtnY, dockBtnW, dockBtnH);
             _dockStoreButton.Click += delegate
             {
                 string baseUrl = (ActiveServer.WebsiteUrl ?? "https://aethelgardmu.net").TrimEnd('/');
@@ -4407,7 +4406,7 @@ ${seedServersCode}
             _dockRankingsButton.Glyph = HextechGlyphKind.Rankings;
             _dockRankingsButton.Text = "Rankings";
             _dockRankingsButton.AccessibleName = "View Rankings";
-            _dockRankingsButton.SetBounds(388, 23, 72, 44);
+            _dockRankingsButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 2, dockBtnY, dockBtnW, dockBtnH);
             _dockRankingsButton.Click += delegate
             {
                 string baseUrl = (ActiveServer.WebsiteUrl ?? "https://aethelgardmu.net").TrimEnd('/');
@@ -4431,13 +4430,13 @@ ${seedServersCode}
             _dockNotesButton.Glyph = HextechGlyphKind.Notes;
             _dockNotesButton.Text = "Notes";
             _dockNotesButton.AccessibleName = "Open Patch Notes Tab";
-            _dockNotesButton.SetBounds(480, 23, 58, 44);
+            _dockNotesButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 3, dockBtnY, dockBtnW, dockBtnH);
             _dockNotesButton.Click += delegate { SwitchModuleTab("news"); };
 
             _dockChatButton.Glyph = HextechGlyphKind.Chat;
             _dockChatButton.Text = "Chat";
             _dockChatButton.AccessibleName = "Open Game Chat Tab";
-            _dockChatButton.SetBounds(544, 23, 58, 44);
+            _dockChatButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 4, dockBtnY, dockBtnW, dockBtnH);
             _dockChatButton.Click += async delegate { SwitchModuleTab("chat"); await LoadChatMessagesAsync(ActiveServer); };
 
             _dockOnlineLabel.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
@@ -4597,18 +4596,23 @@ ${seedServersCode}
             _iniBackButton.SetBounds(mainW - 106, 12, 90, 28);
             _iniEditorFrame.SetBounds(16, 48, mainW - 32, stageH - 64);
 
-            // Bottom Dock: Battle.net bottom-left anchored PLAY + Register / Store / Rankings tiles
+            // Bottom Dock: Unified aligned Register / Store / Rankings / Notes / Chat row beside PLAY
             _bottomDock.SetBounds(1, dockY, mainW, dockH);
             _playButton.SetBounds(12, 8, 232, 44);
-            _dockRegisterButton.SetBounds(254, 23, 64, 44);
-            _dockStoreButton.SetBounds(324, 23, 58, 44);
-            _dockRankingsButton.SetBounds(388, 23, 72, 44);
+            int dockBtnX = 258;
+            int dockBtnW = 66;
+            int dockBtnH = 44;
+            int dockBtnY = 23;
+            int dockBtnGap = 6;
+            _dockRegisterButton.SetBounds(dockBtnX, dockBtnY, dockBtnW, dockBtnH);
+            _dockStoreButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap), dockBtnY, dockBtnW, dockBtnH);
+            _dockRankingsButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 2, dockBtnY, dockBtnW, dockBtnH);
+            _dockNotesButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 3, dockBtnY, dockBtnW, dockBtnH);
+            _dockChatButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 4, dockBtnY, dockBtnW, dockBtnH);
             _statusLabel.SetBounds(14, 58, 184, 15);
             _progressPctLabel.SetBounds(202, 58, 40, 15);
             _progressBar.SetBounds(14, 75, 228, 7);
             _dockOnlineLabel.SetBounds(mainW - 66, 35, 54, 18);
-            _dockChatButton.SetBounds(mainW - 130, 23, 58, 44);
-            _dockNotesButton.SetBounds(mainW - 194, 23, 58, 44);
 
             // Right Sidebar Rail: collapses to compact 64px icon-only strip at <=1060px width
             _serverRail.SetBounds(mainW + 2, 1, railW, ch - 2);
