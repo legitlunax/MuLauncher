@@ -16,7 +16,7 @@ export const PatchNotesTabPanel: React.FC<PatchNotesTabPanelProps> = ({ news }) 
       {news.map((item) => (
         <article
           key={item.id}
-          className="glow-border-sm rounded-xl bg-[#1D2026] p-3.5 transition-transform duration-150 hover:-translate-y-0.5 hover:bg-[#232730]"
+          className="glow-border-sm rounded-xl bg-[#0E1320]/50 p-3.5 transition-transform duration-150 hover:-translate-y-0.5 hover:bg-[#161E32]/65"
         >
           <div className="flex items-center gap-2 text-[11px] text-[#C4C6D0]">
             <span className="font-semibold text-[#FDD663]">{item.category}</span>

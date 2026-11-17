@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import JSZip from 'jszip';
 import { AlertTriangle, Maximize2, Minimize2, MoveDiagonal2 } from 'lucide-react';
 import { apiFetch } from '../lib/apiBase';
+import { BUNDLED_LAUNCHER_ASSETS } from '../lib/bundledAssets';
 import { computeCastleSiegeSchedule } from '../lib/castleSiege';
 import { getRecentChatMessages, MAX_CHAT_MESSAGES } from '../lib/chatEngine';
 import { computeCrc32Bytes, diffClientManifest, formatBytes } from '../lib/crc32';
@@ -870,10 +871,24 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
         <div
           data-testid="launcher-shell"
           style={isDesktopFrame ? { width: `${effectiveWidth}px`, height: `${effectiveHeight}px` } : undefined}
-          className="relative z-10 flex w-full flex-col overflow-hidden rounded-[15px] bg-[#111318]"
+          className="relative z-10 flex w-full flex-col overflow-hidden rounded-[15px] bg-[#090B11]"
         >
+          {/* Gothic Dark Fantasy Castles Backdrop Layer */}
+          <div
+            data-testid="launcher-castles-backdrop"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0 overflow-hidden select-none"
+          >
+            <img
+              src="/assets/aistudio/bg_image_launcher_d0058289.jpg"
+              alt=""
+              className="h-full w-full object-cover object-center opacity-92"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#090B11]/25 via-transparent to-[#090B11]/55" />
+          </div>
+
           {/* Slim Desktop Window Frame Bar: WindowSize readout + Size Presets + Maximize */}
-          <div className="glow-divider-b hidden h-[28px] shrink-0 items-center justify-between bg-[#181B20] px-3 text-[10px] md:flex">
+          <div className="glow-divider-b relative z-10 hidden h-[28px] shrink-0 items-center justify-between bg-[#0A0D14]/56 px-3 text-[10px] backdrop-blur-[2px] md:flex">
             <div className="flex items-center gap-2 font-mono text-[#C4C6D0]">
               <span className="h-2 w-2 rounded-full bg-[#81C995]" aria-hidden="true" />
               <span className="font-semibold tracking-wider uppercase text-[#E3E2E6]">
@@ -948,7 +963,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
             </div>
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+          <div className="relative z-10 flex min-h-0 flex-1 flex-col md:flex-row">
             {/* Left/Center Gaming Main Column (~78–93% depending on compact/expanded rail) */}
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <LauncherActionBar
@@ -972,7 +987,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
               )}
 
               {/* Center Stage: Home (Merged Servers, Realms & Castle Siege), News, Game Chat, or Gaming Configuration */}
-              <div className="min-h-0 flex-1 overflow-y-auto bg-[#111318]">
+              <div className="min-h-0 flex-1 overflow-y-auto bg-transparent">
                 {lolTab === 'home' && (
                   <HomeShowcasePanel
                     servers={state.servers}

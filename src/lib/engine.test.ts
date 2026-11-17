@@ -1192,6 +1192,71 @@ test('Production hardening: TCP ConnectServer status/probe, telemetry ingestion,
   assert.equal(apiPhp.includes('str_ends_with'), false);
 });
 
+test('Deliverable A: WebServer password lock (LegitServer2026-), admin auth routes, and XAMPP password/rescan parity', () => {
+  const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  assert.match(serverSource, /DEFAULT_WEBSERVER_PASSWORD\s*=\s*'LegitServer2026-'/);
+  assert.match(serverSource, /requireAdminAuth/);
+  assert.match(serverSource, /\/api\/auth\/login/);
+  assert.match(serverSource, /\/api\/auth\/admin-status/);
+  assert.match(serverSource, /'bg_castles\.png'/);
+
+  assert.equal(mapApiPathToPhpQuery('/api/auth/admin-status'), 'api.php?route=auth_status');
+  assert.equal(mapApiPathToPhpQuery('/api/auth/login'), 'api.php?route=auth_login');
+
+  const state = makeMockState();
+  const apiPhp = generateXamppApiPhp(state);
+  assert.match(apiPhp, /LegitServer2026-/);
+  assert.match(apiPhp, /WEBSERVER_PASSWORD/);
+  assert.match(apiPhp, /function require_admin_auth/);
+  assert.match(apiPhp, /function require_telemetry_auth/);
+  assert.match(apiPhp, /case 'auth_status':/);
+  assert.match(apiPhp, /case 'auth_login':/);
+
+  const adminPhp = generateXamppAdminPhp(state);
+  assert.match(adminPhp, /mu_admin_unlocked/);
+  assert.match(adminPhp, /LegitServer2026-/);
+  assert.match(adminPhp, /Rescan updates\/ CRC32/);
+  assert.match(adminPhp, /name="action" value="rescan_updates"/);
+});
+
+test('Deliverable B: Character-free transparent 32-bit RGBA castles background and WinForms alpha transparency compositing', async () => {
+  const { EMBEDDED_CASTLES_BG_PNG_BASE64, LAUNCHER_CASTLES_BG_ASSET_URL, LAUNCHER_UPLOADED_CASTLES_BG_URL } =
+    await import('./launcherBranding');
+  const bundledAssetsSource = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/bundledAssets.ts'), 'utf8');
+
+  assert.equal(LAUNCHER_CASTLES_BG_ASSET_URL, '/assets/aistudio/bg_castles.png');
+  assert.equal(LAUNCHER_UPLOADED_CASTLES_BG_URL, '/assets/aistudio/bg_image_launcher_d0058289.jpg');
+  assert.match(bundledAssetsSource, /'bg_castles\.png':\s*'\/assets\/aistudio\/bg_castles\.png'/);
+  assert.match(bundledAssetsSource, /'bg_image_launcher_d0058289\.jpg':\s*'\/assets\/aistudio\/bg_image_launcher_d0058289\.jpg'/);
+
+  const diskPngPath = path.resolve(process.cwd(), 'public/assets/aistudio/bg_castles.png');
+  assert.equal(fs.existsSync(diskPngPath), true, 'bg_castles.png must exist on disk');
+  const diskPng = fs.readFileSync(diskPngPath);
+  assert.equal(diskPng.subarray(0, 4).toString('hex'), '89504e47', 'bg_castles.png must be a valid PNG');
+  assert.equal(diskPng[25], 6, 'bg_castles.png IHDR color type must be 6 (32-bit RGBA with alpha transparency)');
+
+  const embeddedPng = Buffer.from(EMBEDDED_CASTLES_BG_PNG_BASE64, 'base64');
+  assert.equal(embeddedPng.subarray(0, 4).toString('hex'), '89504e47', 'Embedded castles BG must be valid PNG');
+  assert.equal(embeddedPng[25], 6, 'Embedded castles BG IHDR color type must be 6 (RGBA)');
+
+  const state = makeMockState();
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  assert.match(cs, /EmbeddedCastlesBgPngBase64/);
+  assert.match(cs, /LoadEmbeddedCastlesBgImage/);
+  assert.match(cs, /DrawTransparentCastleBackdrop/);
+  assert.match(cs, /PixelFormat\.Format32bppArgb/);
+  assert.match(cs, /SupportsTransparentBackColor/);
+  assert.match(cs, /AllowTransparency\s*=\s*true/);
+  assert.match(cs, /ColorMatrix/);
+  assert.match(cs, /Color\.FromArgb\(\s*1[0-4][0-9],\s*15,\s*27,\s*51\)/);
+  assert.equal(/[^\x00-\x7F]/.test(cs), false, 'Launcher.cs must remain pure ASCII');
+  assert.equal(cs.includes('$"'), false, 'No C# 6+ string interpolation allowed');
+  assert.equal(cs.includes('?.'), false, 'No C# 6+ null-conditional operator allowed');
+  assert.equal(cs.includes('nameof('), false, 'No C# 6+ nameof() allowed');
+  assert.equal(/\bout\s+var\b/.test(cs), false, 'No C# 7+ inline out var allowed');
+});
+
+
 
 
 

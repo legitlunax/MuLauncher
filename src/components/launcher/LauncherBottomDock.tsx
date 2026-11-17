@@ -68,7 +68,7 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
   ];
 
   return (
-    <div className="glow-divider-t flex shrink-0 items-center bg-[#181B20] px-4 py-2 md:h-[92px]">
+    <div className="glow-divider-t flex shrink-0 items-center bg-[#0A0D14]/60 px-4 py-2 backdrop-blur-[2px] md:h-[92px]">
       <div className="flex w-full flex-col gap-2.5 md:flex-row md:items-center md:justify-between md:gap-3">
         {/* Bottom-Left Anchor: Primary Play/Install Button + Quick Realm Portal Links */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
@@ -105,7 +105,7 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={progressPct}
-                className="h-1.5 w-full overflow-hidden rounded-full bg-[#2B303A]"
+                className="h-1.5 w-full overflow-hidden rounded-full bg-[#1C2232]/72"
               >
                 <div
                   className={`h-full rounded-full transition-all duration-200 ${
@@ -126,20 +126,27 @@ export const LauncherBottomDock: React.FC<LauncherBottomDockProps> = ({
             className="flex flex-wrap items-center gap-1.5"
             data-testid="dock-quick-links"
           >
-            {quickLinks.map((item) => (
-              <a
-                key={item.id}
-                href={item.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={item.title}
-                data-testid={`dock-link-${item.id}`}
-                className="gaming-btn-secondary inline-flex w-[68px] flex-col items-center justify-center gap-0.5 px-2 py-1.5 font-display text-[9px] font-bold tracking-wider uppercase text-[#C4C6D0] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </a>
-            ))}
+            {quickLinks.map((item) => {
+              const warmGold = item.id === 'store' || item.id === 'rankings';
+              return (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={item.title}
+                  data-testid={`dock-link-${item.id}`}
+                  className={`gaming-btn-secondary inline-flex w-[68px] flex-col items-center justify-center gap-0.5 px-2 py-1.5 font-display text-[9px] font-bold tracking-wider uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA] ${
+                    warmGold
+                      ? 'border-[#C89B42]/50 bg-[#231B0E]/54 text-[#F3DFB6] hover:border-[#FDD663]/75 hover:text-[#FFF3D1]'
+                      : 'text-[#C4C6D0] hover:text-[#E3E2E6]'
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </a>
+              );
+            })}
 
             <button
               type="button"

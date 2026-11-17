@@ -1890,6 +1890,77 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     $srvId = $_POST['serverId'] ?? '';
     foreach ($state['servers'] as &$srv) {
         if ($srv['id'] !== $srvId) continue;
+        if ($_POST['action'] === 'rescan_updates') {
+            $srvDir = __DIR__ . '/updates/' . basename((string)$srv['id']);
+            if (!is_dir($srvDir)) @mkdir($srvDir, 0775, true);
+            $diskFiles = [];
+            $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($srvDir, FilesystemIterator::SKIP_DOTS));
+            foreach ($it as $file) {
+                if (!$file->isFile()) continue;
+                $rel = ltrim(str_replace([$srvDir, '\\'], ['', '/'], $file->getPathname()), '/');
+                $baseLower = strtolower(basename($rel));
+                if ($baseLower === '' || $baseLower[0] === '.' || in_array($baseLower, ['drop-files-here.txt', 'drop_files_here.txt', 'thumbs.db', 'desktop.ini'], true)) {
+                    continue;
+                }
+                $diskFiles[strtolower($rel)] = [
+                    'relativePath' => $rel,
+                    'sizeBytes' => $file->getSize(),
+                    'crc32' => strtoupper(hash_file('crc32b', $file->getPathname())),
+                    'sha256' => hash_file('sha256', $file->getPathname()),
+                    'updatedAt' => gmdate('c', $file->getMTime()),
+                ];
+            }
+            $nextPatches = [];
+            $seen = [];
+            $added = 0; $updated = 0; $removed = 0;
+            foreach (($srv['patches'] ?? []) as $p) {
+                $rel = trim(str_replace(['\\', '..'], ['/', ''], ltrim((string)($p['relativePath'] ?? ''), '/')), '/');
+                $k = strtolower($rel);
+                if (isset($diskFiles[$k])) {
+                    $df = $diskFiles[$k];
+                    $seen[$k] = true;
+                    if (strtoupper((string)($p['crc32'] ?? '')) !== $df['crc32'] || (int)($p['sizeBytes'] ?? -1) !== (int)$df['sizeBytes'] || (($p['source'] ?? '') !== 'disk')) {
+                        $updated++;
+                        $p['relativePath'] = $df['relativePath'];
+                        $p['sizeBytes'] = $df['sizeBytes'];
+                        $p['crc32'] = $df['crc32'];
+                        $p['sha256'] = $df['sha256'];
+                        $p['updatedAt'] = $df['updatedAt'];
+                        $p['source'] = 'disk';
+                        unset($p['content']);
+                    }
+                    $nextPatches[] = $p;
+                } elseif (($p['source'] ?? '') === 'disk') {
+                    $removed++;
+                } else {
+                    $nextPatches[] = $p;
+                }
+            }
+            foreach ($diskFiles as $k => $df) {
+                if (isset($seen[$k])) continue;
+                $added++;
+                $extLower = strtolower($df['relativePath']);
+                $cat = 'data';
+                if (basename($extLower) === 'launcher.exe' || strpos($extLower, 'data/launcher/') === 0) $cat = 'launcher';
+                elseif (substr($extLower, -4) === '.exe') $cat = 'executable';
+                elseif (in_array(substr($extLower, -4), ['.dll', '.asi', '.ocx'], true)) $cat = 'library';
+                $nextPatches[] = [
+                    'id' => 'disk-' . substr(md5($k), 0, 8),
+                    'relativePath' => $df['relativePath'],
+                    'category' => $cat,
+                    'version' => (string)($srv['config']['clientVersion'] ?? '1.00.00'),
+                    'sizeBytes' => $df['sizeBytes'],
+                    'crc32' => $df['crc32'],
+                    'sha256' => $df['sha256'],
+                    'required' => true,
+                    'updatedAt' => $df['updatedAt'],
+                    'source' => 'disk',
+                ];
+            }
+            $srv['patches'] = $nextPatches;
+            file_put_contents($stateFile, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+            $message = "Rescanned updates/{$srv['id']}/ CRC32: {$added} added, {$updated} updated, {$removed} removed (" . count($diskFiles) . " disk files).";
+        }
         if ($_POST['action'] === 'save_links') {
             $clean = function ($v) {
                 $t = trim((string)$v);
@@ -2039,10 +2110,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
       Updates Folder: <code>updates/<?= htmlspecialchars($srv['id']) ?>/</code> ·
       Client .zip: <code>clients/<?= htmlspecialchars($srv['fullClientZip']['packageName']) ?></code>
     </p>
-    <p>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px;">
+      <form method="post" style="margin:0;">
+        <input type="hidden" name="action" value="rescan_updates" />
+        <input type="hidden" name="serverId" value="<?= htmlspecialchars($srv['id']) ?>" />
+        <button type="submit">Rescan updates/ CRC32</button>
+      </form>
       <a class="btn btn-cyan" href="api.php?route=manifest&serverId=<?= urlencode($srv['id']) ?>" target="_blank">View JSON Manifest</a>
       <a class="btn" href="api.php?route=launcher_ini&serverId=<?= urlencode($srv['id']) ?>">Download launcher.ini</a>
-    </p>
+    </div>
     <form method="post" style="margin-bottom:18px; border-bottom:1px solid #1E2837; padding-bottom:16px;">
       <input type="hidden" name="action" value="save_links" />
       <input type="hidden" name="serverId" value="<?= htmlspecialchars($srv['id']) ?>" />

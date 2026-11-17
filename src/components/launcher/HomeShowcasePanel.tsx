@@ -68,7 +68,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
 
       {/* Merged Game Servers + Active Realms Cards */}
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5">
-        {servers.map((serverItem) => {
+        {servers.map((serverItem, idx) => {
           const selected = serverItem.id === activeServer.id;
           const rec = installs[serverItem.id];
           const isInstalled = rec?.installed ?? serverItem.installedByDefault;
@@ -79,6 +79,19 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
           );
           const srvCap = serverItem.realms.reduce((sum, r) => sum + r.maxPlayers, 0);
 
+          const cardGlassClass =
+            idx % 3 === 0
+              ? selected
+                ? 'border-[1.5px] border-[#5D95FF] bg-[#0F1B33]/48 shadow-[0_0_20px_rgba(77,124,255,0.22)]'
+                : 'border border-[#4767B2]/55 bg-[#0F1B33]/38 hover:border-[#6EA2FF]/75 hover:bg-[#132240]/48'
+              : idx % 3 === 1
+                ? selected
+                  ? 'border-[1.5px] border-[#829BFF] bg-[#141A33]/48 shadow-[0_0_20px_rgba(110,136,245,0.22)]'
+                  : 'border border-[#4C5C96]/52 bg-[#141932]/38 hover:border-[#7B8ED4]/75 hover:bg-[#192040]/48'
+                : selected
+                  ? 'border-[1.5px] border-[#E0B15A] bg-[#261B0E]/50 shadow-[0_0_20px_rgba(224,177,90,0.20)]'
+                  : 'border border-[#9A743B]/52 bg-[#23190E]/40 hover:border-[#C99B54]/75 hover:bg-[#2C2012]/50';
+
           return (
             <button
               key={serverItem.id}
@@ -86,11 +99,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
               aria-pressed={selected}
               onClick={() => onSelectServer(serverItem.id)}
               data-testid={`server-select-${serverItem.id}`}
-              className={`group relative flex w-full flex-col gap-2 rounded-xl px-3 py-2.5 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA] ${
-                selected
-                  ? 'glow-border-card bg-[#202733]'
-                  : 'glow-border-subtle bg-[#1D2026] hover:bg-[#232730]'
-              }`}
+              className={`group relative flex w-full flex-col gap-2 rounded-xl px-3 py-2.5 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA] ${cardGlassClass}`}
             >
               {/* Server Identity & Status Row */}
               <div className="flex items-center justify-between gap-2.5">
@@ -171,8 +180,8 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
                       key={realm.id}
                       className={`rounded-lg border px-2 py-1 ${
                         selected
-                          ? 'border-[#3C485C] bg-[#181B20]'
-                          : 'border-[#2F333C] bg-[#16191E]'
+                          ? 'border-white/15 bg-[#080B12]/52'
+                          : 'border-white/10 bg-[#080B12]/46'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
@@ -197,7 +206,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
                         <span className="shrink-0 font-mono text-[8.5px] uppercase text-[#C4C6D0]">
                           {realm.type}
                         </span>
-                        <div className="h-1 flex-1 overflow-hidden rounded-full bg-[#2B303A]">
+                        <div className="h-1 flex-1 overflow-hidden rounded-full bg-[#1C2334]/75">
                           <div
                             className={`h-full rounded-full transition-all duration-300 ${
                               online ? 'bg-[#A8C7FA]' : 'bg-[#F28B82]/50'
@@ -216,7 +225,7 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
       </div>
 
       {/* Bottom Row: Clean 4-Column Live Telemetry & Castle Siege Strip */}
-      <div className="glow-border-sm grid shrink-0 grid-cols-1 divide-y divide-[#2F333C] rounded-xl bg-[#181B20] px-3 py-1.5 sm:grid-cols-[0.72fr_0.82fr_1.06fr_1.15fr] sm:divide-x sm:divide-y-0">
+      <div className="glow-border-sm grid shrink-0 grid-cols-1 divide-y divide-white/10 rounded-xl bg-[#0A0D14]/56 px-3 py-1.5 backdrop-blur-[2px] sm:grid-cols-[0.72fr_0.82fr_1.06fr_1.15fr] sm:divide-x sm:divide-y-0">
         <div className="min-w-0 pb-1 sm:pb-0 sm:pr-2.5">
           <div className="text-[9px] font-semibold tracking-wider uppercase text-[#C4C6D0]">
             Active Players

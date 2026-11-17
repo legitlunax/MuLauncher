@@ -317,7 +317,7 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
         </div>
 
         {/* Client Config Version Auto-Detection & Alternative Format Switcher */}
-        <div className="glow-border-sm flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#181B20] px-3 py-1.5">
+        <div className="glow-border-sm flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0B0F18]/54 px-3 py-1.5">
           <div className="flex min-w-0 items-center gap-2">
             <span className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider text-[#81C995]">
               Detected
@@ -422,7 +422,7 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
         {formatDraft === 'config_ini_v4' ? (
           /* ====================== STANDARD CONFIG.INI (v4 CEffect) ====================== */
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <div className="glow-border-sm relative space-y-2 overflow-hidden rounded-xl bg-[#1D2026] p-3">
+            <div className="glow-border-sm relative space-y-2 overflow-hidden rounded-xl bg-[#0E1320]/52 p-3">
               <div className="relative z-10 flex items-center gap-1.5 text-[11px] font-semibold text-[#E3E2E6]">
                 <Monitor className="h-3.5 w-3.5 text-[#A8C7FA]" aria-hidden="true" />
                 <span>Display &amp; Resolution</span>
@@ -496,7 +496,7 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
             </div>
 
             {/* FPS Cap + Visual Effects */}
-            <div className="glow-border-sm relative space-y-2 overflow-hidden rounded-xl bg-[#1D2026] p-3">
+            <div className="glow-border-sm relative space-y-2 overflow-hidden rounded-xl bg-[#0E1320]/52 p-3">
               <div className="relative z-10 flex items-center justify-between text-[11px] font-semibold text-[#E3E2E6]">
                 <span className="inline-flex items-center gap-1.5">
                   <CircleDot className="h-3.5 w-3.5 text-[#FDD663]" aria-hidden="true" />
@@ -562,7 +562,7 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
           /* ====================== ALTERNATIVE SETTINGS.INI (MuEmu S6) ====================== */
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid="s6-settings-ini-grid">
             {/* Card 1: CustomInterface, Graphics & Configuracion */}
-            <div className="glow-border-sm relative space-y-2 overflow-hidden rounded-xl bg-[#1D2026] p-2.5">
+            <div className="glow-border-sm relative space-y-2 overflow-hidden rounded-xl bg-[#0E1320]/52 p-2.5">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#E3E2E6]">
                 <span className="inline-flex items-center gap-1.5">
                   <Monitor className="h-3.5 w-3.5 text-[#A8C7FA]" aria-hidden="true" />
@@ -666,7 +666,7 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
             </div>
 
             {/* Card 2: [AntiLag] & [Options]/[Discord] */}
-            <div className="glow-border-sm relative space-y-2 overflow-hidden rounded-xl bg-[#1D2026] p-2.5">
+            <div className="glow-border-sm relative space-y-2 overflow-hidden rounded-xl bg-[#0E1320]/52 p-2.5">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#E3E2E6]">
                 <span className="inline-flex items-center gap-1.5">
                   <ShieldAlert className="h-3.5 w-3.5 text-[#FDD663]" aria-hidden="true" />
@@ -780,7 +780,7 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
         )}
 
         {/* Audio, Account & Client Root Row */}
-        <div className="glow-border-sm relative overflow-hidden rounded-xl bg-[#1D2026] px-3.5 py-2">
+        <div className="glow-border-sm relative overflow-hidden rounded-xl bg-[#0E1320]/52 px-3.5 py-2">
           <div className="relative z-10 grid grid-cols-1 gap-2.5 sm:grid-cols-12 sm:items-center">
             <div className="flex items-center gap-1.5 sm:col-span-6">
               <button

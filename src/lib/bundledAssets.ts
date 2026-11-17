@@ -18,6 +18,8 @@ export const BUNDLED_LAUNCHER_ASSETS: Record<string, string> = {
   'crest.jpg': crestImg,
   'siege.jpg': siegeImg,
   'logo_zendamu.png': '/assets/aistudio/Caballero_Alado_del_Emblema_ZENDA_MU_eceffcc0.png',
+  'bg_castles.png': '/assets/aistudio/bg_castles.png',
+  'bg_image_launcher_d0058289.jpg': '/assets/aistudio/bg_image_launcher_d0058289.jpg',
   ...CLASS_BUNDLED_ASSETS,
 };
 

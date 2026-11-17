@@ -47,7 +47,7 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
   };
 
   return (
-    <div className="glow-divider-b flex flex-wrap items-center justify-between gap-2 bg-[#181B20] px-3 py-2 md:h-[54px] md:flex-nowrap">
+    <div className="glow-divider-b flex flex-wrap items-center justify-between gap-2 bg-[#0A0D14]/52 px-3 py-2 backdrop-blur-[2px] md:h-[54px] md:flex-nowrap">
       <div className="flex min-w-0 flex-wrap items-center gap-2.5 md:flex-nowrap md:gap-3">
         <MuWingedCrest compact />
 
@@ -71,8 +71,8 @@ export const LauncherActionBar: React.FC<LauncherActionBarProps> = ({
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
                 className={`art-nav-tab relative shrink-0 whitespace-nowrap px-3 py-1.5 font-display text-[11px] font-bold tracking-[0.08em] uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA] ${
                   active
-                    ? 'bg-[#272B33] text-[#A8C7FA]'
-                    : 'text-[#C4C6D0] hover:bg-[#232730] hover:text-[#E3E2E6]'
+                    ? 'bg-[#182238]/60 text-[#A8C7FA]'
+                    : 'text-[#C4C6D0] hover:bg-[#161C2B]/50 hover:text-[#E3E2E6]'
                 }`}
               >
                 <span>{tab.label}</span>

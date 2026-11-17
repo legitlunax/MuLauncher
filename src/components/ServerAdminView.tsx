@@ -1039,7 +1039,10 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
                       'MuOnline';
                     void apiDownloadFile('/api/export-xampp-package', `${safeName}-XAMPP-htdocs.zip`).catch(
                       (err) => {
-                        setError(err instanceof Error ? err.message : 'Unable to export XAMPP zip.');
+                        setConfigFeedback({
+                          type: 'err',
+                          text: err instanceof Error ? err.message : 'Unable to export XAMPP zip.',
+                        });
                       }
                     );
                   }}

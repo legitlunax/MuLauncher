@@ -131,7 +131,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
         aria-live="polite"
         aria-label="Game Chat Message History"
         data-testid="game-chat-feed"
-        className="glow-border-sm my-2.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto rounded-xl bg-[#181B20] p-3"
+        className="glow-border-sm my-2.5 min-h-0 flex-1 space-y-1.5 overflow-y-auto rounded-xl bg-[#0B0F18]/50 p-3"
       >
         {visibleMessages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center py-8 text-center text-xs text-[#C4C6D0]">
@@ -165,11 +165,11 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
                 key={msg.id}
                 data-testid="chat-message-row"
                 data-class-id={msgClass.id}
-                className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-xs leading-relaxed transition-colors hover:bg-[#1D2026]/80"
+                className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-xs leading-relaxed transition-colors hover:bg-[#141A29]/55"
               >
                 <div
                   title={`${msg.author} (${msgClass.name})`}
-                  className="relative h-6 w-6 shrink-0 rounded-full border border-[#44474F] bg-[#1D2026]"
+                  className="relative h-6 w-6 shrink-0 rounded-full border border-[#44474F] bg-[#0E1320]/70"
                 >
                   <img
                     src={msgAvatar}
@@ -225,7 +225,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
           data-testid="chat-choose-icon-btn"
           aria-label="Choose Character Icon"
           title={`Class Icon: ${selectedClass.name} — Click to change icon & name`}
-          className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#44474F] bg-[#1D2026] pr-2.5 pl-1 transition-colors hover:border-[#A8C7FA] hover:bg-[#252932] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
+          className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#44474F] bg-[#0F1420]/60 pr-2.5 pl-1 transition-colors hover:border-[#A8C7FA] hover:bg-[#172033]/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
         >
           <img
             src={composerAvatar}

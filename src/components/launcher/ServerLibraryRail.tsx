@@ -68,7 +68,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
       <aside
         aria-label="Compact Highlights Strip"
         data-testid="rail-compact"
-        className="glow-divider-l flex flex-row items-center justify-between bg-[#181B20] px-2 py-2 md:w-[64px] md:shrink-0 md:flex-col md:px-0 md:py-2.5"
+        className="glow-divider-l flex flex-row items-center justify-between bg-[#0A0D14]/56 px-2 py-2 md:w-[64px] md:shrink-0 md:flex-col md:px-0 md:py-2.5"
       >
         <div className="flex items-center gap-2 md:flex-col md:gap-2.5">
           <button
@@ -162,7 +162,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
     <aside
       aria-label="Featured News and Server Highlights"
       data-testid="rail-expanded"
-      className="glow-divider-l flex flex-col justify-between bg-[#181B20] md:w-[258px] lg:w-[272px] md:shrink-0"
+      className="glow-divider-l flex flex-col justify-between bg-[#0A0D14]/56 md:w-[258px] lg:w-[272px] md:shrink-0"
     >
       {/* Top Player / Character Class Profile Header (Selectable Icon & Name) */}
       <button
@@ -171,7 +171,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
         data-testid="edit-player-profile-btn"
         aria-label="Edit Player Name and Character Icon"
         title="Click to change Player Name and Character Class Icon"
-        className="glow-divider-b group flex w-full cursor-pointer items-center gap-2.5 bg-[#1D2026] px-3 py-2.5 text-left transition-colors hover:bg-[#252932] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
+        className="glow-divider-b group flex w-full cursor-pointer items-center gap-2.5 bg-[#0F1420]/54 px-3 py-2.5 text-left transition-colors hover:bg-[#172033]/68 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
       >
         <HexagonalAvatarFrame
           src={playerAvatarSrc}
@@ -194,7 +194,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
             {GRAPHICS_PRESET_LABELS[rootConfig.graphics.GraphicsPreset].split(' ')[0]}
           </div>
         </div>
-        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#33363F] bg-[#181B20] text-[#9AA0A6] transition-colors group-hover:border-[#A8C7FA] group-hover:text-[#A8C7FA]">
+        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#33363F] bg-[#181B20]/80 text-[#9AA0A6] transition-colors group-hover:border-[#A8C7FA] group-hover:text-[#A8C7FA]">
           <Pencil className="h-3 w-3" aria-hidden="true" />
         </span>
       </button>
@@ -210,7 +210,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
         </div>
 
         {/* Hero Key-Art Spotlight Card */}
-        <div className="glow-border-sm relative flex h-[146px] shrink-0 flex-col justify-end overflow-hidden rounded-xl bg-[#1D2026] p-3">
+        <div className="glow-border-sm relative flex h-[146px] shrink-0 flex-col justify-end overflow-hidden rounded-xl bg-[#1D2026]/72 p-3">
           {!heroFailed ? (
             <img
               src={heroSrc}
@@ -220,13 +220,13 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
               className="absolute inset-0 h-full w-full object-cover object-center"
             />
           ) : (
-            <div className="absolute inset-0 flex items-center justify-center bg-[#1D2026]">
+            <div className="absolute inset-0 flex items-center justify-center bg-[#1D2026]/75">
               <Shield className="h-10 w-10 text-[#C4C6D0]/35" aria-hidden="true" />
             </div>
           )}
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-t from-[#111318] via-[#111318]/65 to-black/15"
+            className="absolute inset-0 bg-gradient-to-t from-[#111318]/90 via-[#111318]/55 to-black/10"
           />
           <div className="relative z-10 space-y-1">
             <div className="truncate text-[9.5px] font-semibold tracking-[0.14em] uppercase text-[#FDD663]">
@@ -255,7 +255,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
               key={item.id}
               type="button"
               onClick={onReadMore}
-              className="glow-border-subtle block w-full rounded-lg bg-[#1D2026] p-2.5 text-left transition-colors hover:bg-[#272B33] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
+              className="glow-border-subtle block w-full rounded-lg bg-[#0F1420]/48 p-2.5 text-left transition-colors hover:bg-[#182136]/66 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
             >
               <div className="flex items-center justify-between gap-1 font-mono text-[8.5px] font-bold uppercase text-[#A8C7FA]">
                 <span className="truncate text-[#FDD663]">{item.category}</span>
@@ -277,7 +277,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
             type="button"
             onClick={onSelectHome}
             data-testid="rail-castle-siege-card"
-            className="glow-border-sm group relative flex items-center justify-between gap-2 overflow-hidden rounded-lg bg-[#1D2026] px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
+            className="glow-border-sm group relative flex items-center justify-between gap-2 overflow-hidden rounded-lg bg-[#1D2026]/70 px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
           >
             <img
               src={siegeBannerImg}
@@ -287,7 +287,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
             />
             <div
               aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-r from-[#111318]/95 via-[#111318]/80 to-[#111318]/55"
+              className="absolute inset-0 bg-gradient-to-r from-[#111318]/88 via-[#111318]/70 to-[#111318]/45"
             />
             <div className="relative z-10 min-w-0">
               <div className="inline-flex items-center gap-1 font-display text-[10px] font-bold uppercase text-[#E3E2E6]">
@@ -311,7 +311,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
           <button
             type="button"
             onClick={onOpenChat}
-            className="glow-border-subtle flex items-center justify-between gap-2 rounded-lg bg-[#1D2026] px-3 py-2 text-left transition-colors hover:bg-[#272B33] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
+            className="glow-border-subtle flex items-center justify-between gap-2 rounded-lg bg-[#0F1420]/48 px-3 py-2 text-left transition-colors hover:bg-[#182136]/66 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
           >
             <div className="flex min-w-0 items-center gap-2">
               {latestChatMessage && (
@@ -345,7 +345,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
       </div>
 
       {/* Footer Links */}
-      <div className="glow-divider-t hidden shrink-0 items-center justify-between gap-2 bg-[#181B20] px-2.5 py-2 text-[10px] md:flex">
+      <div className="glow-divider-t hidden shrink-0 items-center justify-between gap-2 bg-[#0A0D14]/60 px-2.5 py-2 text-[10px] md:flex">
         <a
           href={websiteUrl}
           target="_blank"

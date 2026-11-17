@@ -678,6 +678,10 @@ const ASSET_DISK_FILES: Record<string, string> = {
     process.cwd(),
     'public/assets/aistudio/Caballero_Alado_del_Emblema_ZENDA_MU_eceffcc0.png'
   ),
+  'bg_castles.png': path.resolve(
+    process.cwd(),
+    'public/assets/aistudio/bg_castles.png'
+  ),
   'app.ico': path.resolve(
     process.cwd(),
     'public/assets/aistudio/launcher_app.ico'
