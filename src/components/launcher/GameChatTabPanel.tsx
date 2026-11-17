@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, MessageSquare, Send } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  CheckCheck,
+  ExternalLink,
+  MessageSquare,
+  RotateCcw,
+  Send,
+} from 'lucide-react';
 import {
   filterChatByChannel,
   formatChatTime,
@@ -19,6 +27,7 @@ interface GameChatTabPanelProps {
   defaultAuthor: string;
   selectedClassId: MuClassId;
   sending: boolean;
+  syncOnline: boolean;
   chatError: string;
   discordNotice: string;
   onOpenProfilePicker: () => void;
@@ -28,6 +37,7 @@ interface GameChatTabPanelProps {
     text: string,
     characterClassId: MuClassId
   ) => Promise<boolean>;
+  onRetryMessage?: (message: ChatMessage) => void;
 }
 
 const CHANNEL_FILTERS: Array<'All' | ChatChannel> = ['All', 'Global', 'Trade', 'Guild', 'Discord'];
@@ -40,10 +50,12 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
   defaultAuthor,
   selectedClassId,
   sending,
+  syncOnline,
   chatError,
   discordNotice,
   onOpenProfilePicker,
   onSendMessage,
+  onRetryMessage,
 }) => {
   const [channelFilter, setChannelFilter] = useState<'All' | ChatChannel>('All');
   const [composerChannel, setComposerChannel] = useState<ChatChannel>('Global');
@@ -65,16 +77,19 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
     [messages, channelFilter]
   );
 
+  const latestMsgKey = visibleMessages[visibleMessages.length - 1]?.id ?? '';
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [visibleMessages.length, server.id]);
+  }, [visibleMessages.length, latestMsgKey, server.id]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim() || sending) return;
-    const ok = await onSendMessage(author, composerChannel, text, selectedClass.id);
-    if (ok) {
-      setText('');
+    const draft = text;
+    setText('');
+    const ok = await onSendMessage(author, composerChannel, draft, selectedClass.id);
+    if (!ok && author.trim().length < 2) {
+      setText(draft);
     }
   };
 
@@ -86,7 +101,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
       data-testid="game-chat-panel"
       className="flex h-full flex-col justify-between p-3.5"
     >
-      {/* Top Chat Filter & Discord Community Strip */}
+      {/* Top Chat Filter, 1s Auto-Sync Pill & Discord Community Strip */}
       <div className="glow-divider-b flex flex-wrap items-center justify-between gap-2 pb-2.5">
         <div className="flex flex-wrap items-center gap-1">
           {CHANNEL_FILTERS.map((ch) => {
@@ -108,6 +123,26 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-3 text-[11px]">
+          <span
+            data-testid="chat-sync-indicator"
+            data-sync-online={syncOnline ? 'true' : 'false'}
+            title={
+              syncOnline
+                ? 'Auto-updating chat history from WebServer every 1 second'
+                : 'WebServer unreachable — retrying every 1 second'
+            }
+            className={`inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold ${
+              syncOnline ? 'text-[#81C995]' : 'text-[#F28B82]'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${
+                syncOnline ? 'animate-pulse bg-[#81C995]' : 'bg-[#F28B82]'
+              }`}
+            />
+            <span>{syncOnline ? 'Live · 1s sync' : 'WebServer offline · 1s retry'}</span>
+          </span>
           <span className="font-mono tabular-nums text-[#C4C6D0]">
             Last {Math.min(messages.length, MAX_CHAT_MESSAGES)}/{MAX_CHAT_MESSAGES}
           </span>
@@ -126,7 +161,7 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
         </div>
       </div>
 
-      {/* Scrollable 30-Message Game Chat Feed */}
+      {/* Scrollable 30-Message Game Chat Feed with WhatsApp-Style WebServer Verification */}
       <div
         aria-live="polite"
         aria-label="Game Chat Message History"
@@ -143,6 +178,10 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
             const msgClassId = resolveMuClassId(msg.characterClassId, msg.characterClass, msg.author);
             const msgClass = getMuClassById(msgClassId);
             const msgAvatar = getMuClassAvatar(msgClassId);
+            const deliveryStatus =
+              msg.deliveryStatus ?? (msg.verifiedByServer ? 'verified' : 'sending');
+            const isVerified = deliveryStatus === 'verified' || msg.verifiedByServer === true;
+            const isFailed = deliveryStatus === 'failed';
             const authorColor =
               msg.role === 'gm'
                 ? 'text-[#FDD663]'
@@ -165,7 +204,12 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
                 key={msg.id}
                 data-testid="chat-message-row"
                 data-class-id={msgClass.id}
-                className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-xs leading-relaxed transition-colors hover:bg-[#141A29]/55"
+                data-delivery-status={isVerified ? 'verified' : deliveryStatus}
+                className={`flex items-center gap-2 rounded-lg px-2 py-1 text-xs leading-relaxed transition-colors ${
+                  isFailed
+                    ? 'border border-[#F28B82]/35 bg-[#3A1619]/35'
+                    : 'hover:bg-[#141A29]/55'
+                }`}
               >
                 <div
                   title={`${msg.author} (${msgClass.name})`}
@@ -199,7 +243,55 @@ export const GameChatTabPanel: React.FC<GameChatTabPanelProps> = ({
                   {msgClass.shortTag}
                 </span>
                 <span className={`shrink-0 font-semibold ${authorColor}`}>{msg.author}:</span>
-                <span className="min-w-0 break-words text-[#E3E2E6]">{msg.text}</span>
+                <span className="min-w-0 flex-1 break-words text-[#E3E2E6]">{msg.text}</span>
+
+                {/* WhatsApp-style WebServer delivery verification indicator */}
+                <span
+                  data-testid="chat-delivery-badge"
+                  data-status={isVerified ? 'verified' : deliveryStatus}
+                  className="ml-auto inline-flex shrink-0 items-center gap-1"
+                >
+                  {isVerified ? (
+                    <span
+                      title="Verified on WebServer · Visible to everyone"
+                      aria-label="Verified on WebServer"
+                      className="inline-flex items-center text-[#53BDEB]"
+                    >
+                      <CheckCheck className="h-3.5 w-3.5 stroke-[2.4]" aria-hidden="true" />
+                    </span>
+                  ) : isFailed ? (
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        title="Not sent through WebServer · Only visible locally"
+                        aria-label="Not delivered to WebServer"
+                        className="inline-flex items-center gap-1 text-[10px] font-medium text-[#F28B82]"
+                      >
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span className="hidden sm:inline">Local only</span>
+                      </span>
+                      {onRetryMessage && (
+                        <button
+                          type="button"
+                          onClick={() => onRetryMessage(msg)}
+                          data-testid={`chat-retry-${msg.id}`}
+                          aria-label={`Retry sending message from ${msg.author}`}
+                          className="inline-flex items-center gap-1 rounded border border-[#F28B82]/40 bg-[#4A1C20]/60 px-1.5 py-0.5 text-[10px] font-semibold text-[#F8D7DA] hover:bg-[#5F2329]"
+                        >
+                          <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
+                          <span>Retry</span>
+                        </button>
+                      )}
+                    </span>
+                  ) : (
+                    <span
+                      title="Sending to WebServer..."
+                      aria-label="Sending to WebServer"
+                      className="inline-flex items-center text-[#8E9099]"
+                    >
+                      <Check className="h-3.5 w-3.5 stroke-[2.2]" aria-hidden="true" />
+                    </span>
+                  )}
+                </span>
               </div>
             );
           })

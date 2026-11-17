@@ -14,6 +14,7 @@ import { getActiveServer } from './lib/seedState';
 import {
   type ClientConfigFormat,
   createDefaultSettingsIni,
+  inferClientConfigFormatFromFiles,
   type SettingsIniConfig,
 } from './lib/settingsIni';
 import type { ClientOptions, WebServerState } from './lib/types';
@@ -26,10 +27,11 @@ const CONFIG_FORMAT_BY_SERVER_KEY = 'mu_config_format_by_srv_v1';
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('launcher');
   const [state, setState] = useState<WebServerState | null>(null);
-  const [selectedServerId, setSelectedServerId] = useState<string>('srv-seasonx');
+  const [selectedServerId, setSelectedServerId] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string>('');
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [modalDetectedFormat, setModalDetectedFormat] = useState<ClientConfigFormat | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [adminAuth, setAdminAuth] = useState<{
     checked: boolean;
@@ -103,7 +105,9 @@ export default function App() {
       const data = (await res.json()) as WebServerState;
       setState(data);
       setSelectedServerId((prev) =>
-        data.servers.some((s) => s.id === prev) ? prev : data.activeServerId || data.servers[0]?.id
+        prev && data.servers.some((s) => s.id === prev)
+          ? prev
+          : data.activeServerId || data.servers[0]?.id
       );
       setLoadError('');
     } catch (err) {
@@ -235,9 +239,14 @@ export default function App() {
     });
   };
 
-  const handleSaveConfigFormat = (serverId: string, fmt: ClientConfigFormat) => {
+  const handleSaveConfigFormat = (serverId: string, fmt: ClientConfigFormat | null) => {
     setConfigFormatByServer((prev) => {
-      const next = { ...prev, [serverId]: fmt };
+      const next = { ...prev };
+      if (fmt === null) {
+        delete next[serverId];
+      } else {
+        next[serverId] = fmt;
+      }
       try {
         localStorage.setItem(CONFIG_FORMAT_BY_SERVER_KEY, JSON.stringify(next));
       } catch {
@@ -385,9 +394,13 @@ export default function App() {
   const activeSettingsIni =
     settingsIniByServer[activeSrv.id] ?? activeSrv.settingsIni ?? createDefaultSettingsIni();
   const activeConfigFormat: ClientConfigFormat =
-    configFormatByServer[activeSrv.id] ??
-    activeSrv.clientConfigFormat ??
-    (activeSrv.id === 'srv-season6' ? 'settings_ini_s6' : 'config_ini_v4');
+    modalDetectedFormat ??
+    inferClientConfigFormatFromFiles({
+      manualFormat: configFormatByServer[activeSrv.id],
+      serverId: activeSrv.id,
+      shortCode: activeSrv.shortCode,
+      seasonLabel: activeSrv.config.seasonLabel,
+    }).format;
 
   return (
     <div className="min-h-screen bg-[#111318] text-[#E3E2E6]">
@@ -413,7 +426,10 @@ export default function App() {
             onSaveServerSettingsIni={handleSaveServerSettingsIni}
             onSaveConfigFormat={handleSaveConfigFormat}
             onSaveOptions={handleSaveClientOptions}
-            onOpenOptions={() => setOptionsOpen(true)}
+            onOpenOptions={(detectedFmt) => {
+              setModalDetectedFormat(detectedFmt ?? null);
+              setOptionsOpen(true);
+            }}
             onRefreshState={fetchState}
           />
         )}

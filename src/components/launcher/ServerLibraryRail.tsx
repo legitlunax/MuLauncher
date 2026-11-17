@@ -32,9 +32,11 @@ interface ServerLibraryRailProps {
   onHeroError: () => void;
   onEditProfile: () => void;
   onReadMore: () => void;
+  onSelectNewsItem?: (newsId: string) => void;
   onSelectHome: () => void;
   onOpenChat: () => void;
   onExpandRail?: () => void;
+  onCollapseRail?: () => void;
   websiteUrl: string;
   discordUrl: string;
 }
@@ -51,9 +53,11 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
   onHeroError,
   onEditProfile,
   onReadMore,
+  onSelectNewsItem,
   onSelectHome,
   onOpenChat,
   onExpandRail,
+  onCollapseRail,
   websiteUrl,
   discordUrl,
 }) => {
@@ -91,7 +95,8 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
             <button
               type="button"
               onClick={onExpandRail}
-              title="Expand Window to Standard Size (1280×800)"
+              data-testid="expand-rail-btn"
+              title="Show Featured News Sidebar"
               aria-label="Expand Sidebar"
               className="gaming-btn-secondary inline-flex h-8 w-8 items-center justify-center text-[#A8C7FA] hover:text-[#E3E2E6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
             >
@@ -162,42 +167,57 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
     <aside
       aria-label="Featured News and Server Highlights"
       data-testid="rail-expanded"
-      className="glow-divider-l flex flex-col justify-between bg-[#0A0D14]/56 md:w-[258px] lg:w-[272px] md:shrink-0"
+      className="glow-divider-l flex flex-col justify-between bg-[#0B0F19] md:w-[258px] lg:w-[272px] md:shrink-0"
     >
-      {/* Top Player / Character Class Profile Header (Selectable Icon & Name) */}
-      <button
-        type="button"
-        onClick={onEditProfile}
-        data-testid="edit-player-profile-btn"
-        aria-label="Edit Player Name and Character Icon"
-        title="Click to change Player Name and Character Class Icon"
-        className="glow-divider-b group flex w-full cursor-pointer items-center gap-2.5 bg-[#0F1420]/54 px-3 py-2.5 text-left transition-colors hover:bg-[#172033]/68 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
-      >
-        <HexagonalAvatarFrame
-          src={playerAvatarSrc}
-          alt={`${displayUser} — ${selectedClass.name}`}
-          size="md"
-          active
-        />
-        <div className="min-w-0 flex-1">
-          <div
-            data-testid="player-profile-name"
-            className="truncate font-display text-xs font-bold tracking-wide text-[#E3E2E6] group-hover:text-white"
-          >
-            {displayUser}
+      {/* Top Player / Character Class Profile Header + Optional News Collapse Toggle */}
+      <div className="glow-divider-b flex w-full items-center gap-1.5 bg-[#101522] px-2.5 py-2.5">
+        <button
+          type="button"
+          onClick={onEditProfile}
+          data-testid="edit-player-profile-btn"
+          aria-label="Edit Player Name and Character Icon"
+          title="Click to change Player Name and Character Class Icon"
+          className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-0.5 text-left transition-colors hover:bg-[#172033]/68 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
+        >
+          <HexagonalAvatarFrame
+            src={playerAvatarSrc}
+            alt={`${displayUser} — ${selectedClass.name}`}
+            size="md"
+            active
+          />
+          <div className="min-w-0 flex-1">
+            <div
+              data-testid="player-profile-name"
+              className="truncate font-display text-xs font-bold tracking-wide text-[#E3E2E6] group-hover:text-white"
+            >
+              {displayUser}
+            </div>
+            <div
+              data-testid="player-profile-class"
+              className="truncate font-mono text-[10px] text-[#A8C7FA]"
+            >
+              {selectedClass.name} · {activeServer.shortCode} ·{' '}
+              {GRAPHICS_PRESET_LABELS[rootConfig.graphics.GraphicsPreset].split(' ')[0]}
+            </div>
           </div>
-          <div
-            data-testid="player-profile-class"
-            className="truncate font-mono text-[10px] text-[#A8C7FA]"
+          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#33363F] bg-[#181B20]/80 text-[#9AA0A6] transition-colors group-hover:border-[#A8C7FA] group-hover:text-[#A8C7FA]">
+            <Pencil className="h-3 w-3" aria-hidden="true" />
+          </span>
+        </button>
+
+        {onCollapseRail && (
+          <button
+            type="button"
+            onClick={onCollapseRail}
+            data-testid="collapse-rail-btn"
+            title="Hide News Sidebar (Compact Strip)"
+            aria-label="Collapse Sidebar"
+            className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[#33363F] bg-[#181B20]/90 text-[#9AA0A6] transition-colors hover:border-[#A8C7FA] hover:text-[#A8C7FA] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA]"
           >
-            {selectedClass.name} · {activeServer.shortCode} ·{' '}
-            {GRAPHICS_PRESET_LABELS[rootConfig.graphics.GraphicsPreset].split(' ')[0]}
-          </div>
-        </div>
-        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#33363F] bg-[#181B20]/80 text-[#9AA0A6] transition-colors group-hover:border-[#A8C7FA] group-hover:text-[#A8C7FA]">
-          <Pencil className="h-3 w-3" aria-hidden="true" />
-        </span>
-      </button>
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
 
       {/* Hero Spotlight + News Feed + Event & Chat Highlights */}
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-2.5">
@@ -254,7 +274,7 @@ export const ServerLibraryRail: React.FC<ServerLibraryRailProps> = ({
             <button
               key={item.id}
               type="button"
-              onClick={onReadMore}
+              onClick={() => (onSelectNewsItem ? onSelectNewsItem(item.id) : onReadMore())}
               className="glow-border-subtle block w-full rounded-lg bg-[#0F1420]/48 p-2.5 text-left transition-colors hover:bg-[#182136]/66 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#A8C7FA]"
             >
               <div className="flex items-center justify-between gap-1 font-mono text-[8.5px] font-bold uppercase text-[#A8C7FA]">

@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleDot, Download, Eye, FileSearch, Monitor, ShieldAlert, Sliders, Volume2, X } from 'lucide-react';
-import { buildRegistryEntries, RESOLUTION_PRESETS } from '../lib/mainExeEngine';
+import {
+  buildRegistryEntries,
+  buildWebzenRegScript,
+  RESOLUTION_PRESETS,
+} from '../lib/mainExeEngine';
 import {
   applyGraphicsPreset,
   GRAPHICS_PRESET_LABELS,
@@ -42,6 +46,7 @@ const LANGUAGES: Array<{ value: ClientLanguage; label: string }> = [
   { value: 'Eng', label: 'English (Eng)' },
   { value: 'Por', label: 'Portuguese (Por)' },
   { value: 'Spn', label: 'Spanish (Spn)' },
+  { value: 'Chs', label: 'Chinese (Chs)' },
   { value: 'Kor', label: 'Korean (Kor)' },
   { value: 'Vtm', label: 'Vietnamese (Vtm)' },
 ];
@@ -212,11 +217,11 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
               id="client-options-title"
               className="font-display text-lg font-semibold text-[#E3E2E6]"
             >
-              Client Options &amp; %root%\config.ini
+              Client Options &amp; Local INI
             </h2>
             <p className="mt-0.5 text-xs text-[#C4C6D0]">
-              Configures <span className="font-mono text-[#E3E2E6]">{mainExe.registryPath}</span> and{' '}
-              <span className="font-mono text-[#A8C7FA]">%root%\config.ini</span> prior to launching {mainExe.executableName}.
+              Configures <span className="font-mono text-[#E3E2E6]">HKCU\Software\Webzen\Mu\Config + Mu2\Config</span> and{' '}
+              <span className="font-mono text-[#A8C7FA]">%root%\{formatDraft === 'settings_ini_s6' ? 'Settings.ini' : 'config.ini'}</span> prior to launching {mainExe.executableName}.
             </p>
           </div>
           <button
@@ -448,12 +453,31 @@ export const ClientOptionsModal: React.FC<ClientOptionsModalProps> = ({
                 </div>
 
                 <div className="glow-border-subtle rounded-xl bg-[#181B20] p-3">
-                  <div className="mb-2 text-xs font-medium text-[#C4C6D0]">
-                    Registry Payload Preview
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-[#C4C6D0]">
+                      Registry Payload Preview (Webzen\Mu\Config + Webzen\Mu2\Config)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const regText = buildWebzenRegScript(mainExe, draft);
+                        const blob = new Blob([regText], { type: 'text/plain;charset=utf-8' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = 'Mu_Mu2_Config.reg';
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#81C995] hover:underline"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      Download Mu+Mu2 .reg
+                    </button>
                   </div>
                   <div className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-[11px] sm:grid-cols-3">
-                    {registryPreview.slice(0, 6).map((reg) => (
-                      <div key={reg.valueName} className="truncate text-[#E3E2E6]">
+                    {registryPreview.slice(0, 9).map((reg) => (
+                      <div key={`${reg.keyPath}-${reg.valueName}`} className="truncate text-[#E3E2E6]">
                         <span className="text-[#C4C6D0]">{reg.valueName}=</span>
                         <span className="text-[#A8C7FA]">{String(reg.value)}</span>
                       </div>

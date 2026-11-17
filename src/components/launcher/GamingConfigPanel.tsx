@@ -3,6 +3,7 @@ import {
   Check,
   Cpu,
   CircleDot,
+  Download,
   FileSearch,
   Monitor,
   RotateCcw,
@@ -11,7 +12,11 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { DEFAULT_CLIENT_OPTIONS, RESOLUTION_PRESETS } from '../../lib/mainExeEngine';
+import {
+  buildWebzenRegScript,
+  DEFAULT_CLIENT_OPTIONS,
+  RESOLUTION_PRESETS,
+} from '../../lib/mainExeEngine';
 import {
   applyGraphicsPreset,
   type GraphicsPresetId,
@@ -46,8 +51,10 @@ interface GamingConfigPanelProps {
   rootConfig: RootConfigIni;
   settingsIni: SettingsIniConfig;
   configFormat: ClientConfigFormat;
+  isManualFormat?: boolean;
+  autoDetectedLabel?: string;
   mainExe: MainExeRequirements;
-  onChangeConfigFormat: (fmt: ClientConfigFormat) => void;
+  onChangeConfigFormat: (fmt: ClientConfigFormat | null) => void;
   onSave: (
     nextOpts: ClientOptions,
     nextRootConfig: RootConfigIni,
@@ -111,6 +118,7 @@ const LANGUAGES: Array<{ value: ClientLanguage; label: string }> = [
   { value: 'Eng', label: 'English (Eng)' },
   { value: 'Por', label: 'Portuguese (Por)' },
   { value: 'Spn', label: 'Spanish (Spn)' },
+  { value: 'Chs', label: 'Chinese (Chs)' },
   { value: 'Kor', label: 'Korean (Kor)' },
   { value: 'Vtm', label: 'Vietnamese (Vtm)' },
 ];
@@ -122,6 +130,8 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
   rootConfig,
   settingsIni,
   configFormat,
+  isManualFormat = false,
+  autoDetectedLabel,
   mainExe,
   onChangeConfigFormat,
   onSave,
@@ -141,8 +151,11 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
     setRootDraft(rootConfig);
     setSettingsDraft(settingsIni);
     setFormatDraft(configFormat);
-    setDetectionNote(null);
   }, [options, rootConfig, settingsIni, configFormat, server.id]);
+
+  useEffect(() => {
+    setDetectionNote(null);
+  }, [server.id]);
 
   const updateGfx = <K extends keyof RootConfigIni['graphics']>(
     key: K,
@@ -195,7 +208,12 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
     }
   };
 
-  const handleSwitchFormat = (nextFmt: ClientConfigFormat) => {
+  const handleSwitchFormat = (nextFmt: ClientConfigFormat | null) => {
+    if (nextFmt === null) {
+      onChangeConfigFormat(null);
+      setDetectionNote(null);
+      return;
+    }
     setFormatDraft(nextFmt);
     onChangeConfigFormat(nextFmt);
     const sampleIni =
@@ -262,9 +280,11 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
   const activeVersionBadge =
     detectionNote && detectionNote.format !== 'unknown'
       ? detectionNote.versionLabel
-      : formatDraft === 'settings_ini_s6'
-        ? `Settings.ini · S6 Custom (${customIfaceName})`
-        : `config.ini · ConfigVersion v${rootDraft.graphics.ConfigVersion}`;
+      : !isManualFormat && autoDetectedLabel
+        ? autoDetectedLabel
+        : formatDraft === 'settings_ini_s6'
+          ? `Settings.ini · S6 Custom (${customIfaceName})`
+          : `config.ini · ConfigVersion v${rootDraft.graphics.ConfigVersion}`;
 
   return (
     <div
@@ -281,9 +301,9 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
             </h2>
             <p
               className="truncate text-[10.5px] text-[#C4C6D0]"
-              title={`${mainExe.registryPath} · ${installDir}`}
+              title={`HKCU\\Software\\Webzen\\Mu\\Config + Mu2\\Config · ${installDir}`}
             >
-              Syncs <span className="font-mono text-[#A8C7FA]">Webzen\Mu\Config</span> &amp;{' '}
+              Syncs <span className="font-mono text-[#A8C7FA]">Webzen\Mu &amp; Mu2\Config</span> &amp;{' '}
               <span className="font-mono text-[#FDD663]">%root%\{activeTargetFile}</span>
             </p>
           </div>
@@ -307,6 +327,25 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
             </button>
             <button
               type="button"
+              data-testid="cfg-download-reg-btn"
+              onClick={() => {
+                const regText = buildWebzenRegScript(mainExe, draft);
+                const blob = new Blob([regText], { type: 'text/plain;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'Mu_Mu2_Config.reg';
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="gaming-btn-secondary inline-flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-[#81C995]"
+              title="Download Windows Registry script for HKCU\Software\Webzen\Mu\Config and Mu2\Config"
+            >
+              <Download className="h-3 w-3" aria-hidden="true" />
+              <span>.reg</span>
+            </button>
+            <button
+              type="button"
               onClick={onOpenAdvancedModal}
               className="gaming-btn-secondary inline-flex shrink-0 items-center gap-1.5 px-3.5 py-1.5 text-[11px] font-semibold text-[#D3E3FD]"
             >
@@ -319,8 +358,14 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
         {/* Client Config Version Auto-Detection & Alternative Format Switcher */}
         <div className="glow-border-sm flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0B0F18]/54 px-3 py-1.5">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider text-[#81C995]">
-              Detected
+            <span
+              className={`shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider ${
+                !isManualFormat || (detectionNote && detectionNote.format !== 'unknown')
+                  ? 'text-[#81C995]'
+                  : 'text-[#FDD663]'
+              }`}
+            >
+              {!isManualFormat ? 'Auto-Detected' : 'Manual'}
             </span>
             <span
               data-testid="cfg-detected-badge"
@@ -330,6 +375,19 @@ export const GamingConfigPanel: React.FC<GamingConfigPanelProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="cfg-format-auto"
+              aria-pressed={!isManualFormat}
+              onClick={() => handleSwitchFormat(null)}
+              className={`art-chip px-2.5 py-1 font-mono text-[10px] font-semibold ${
+                !isManualFormat
+                  ? 'art-chip-active text-[#81C995]'
+                  : 'text-[#C4C6D0] hover:text-[#E3E2E6]'
+              }`}
+            >
+              Auto
+            </button>
             <button
               type="button"
               data-testid="cfg-format-configini"

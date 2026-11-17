@@ -61,6 +61,47 @@ export function filterChatByChannel(
   return recent.filter((m) => m.channel === channel);
 }
 
+export const CHAT_POLL_INTERVAL_MS = 1000;
+
+export function getChatFeedSignature(messages: ChatMessage[]): string {
+  if (!Array.isArray(messages) || messages.length === 0) return '';
+  return messages
+    .map(
+      (m) =>
+        `${m.id}:${m.clientMessageId || ''}:${m.deliveryStatus || ''}:${m.verifiedByServer ? '1' : '0'}:${m.timestamp}`
+    )
+    .join('|');
+}
+
+export function mergeChatWithPending(
+  serverMessages: ChatMessage[],
+  localMessages: ChatMessage[],
+  confirmedFromServer: boolean
+): ChatMessage[] {
+  const confirmed = (Array.isArray(serverMessages) ? serverMessages : []).map((msg) => {
+    const isVerified = confirmedFromServer || msg.verifiedByServer === true || msg.deliveryStatus === 'verified';
+    return {
+      ...msg,
+      verifiedByServer: isVerified,
+      deliveryStatus: isVerified ? ('verified' as const) : msg.deliveryStatus,
+    };
+  });
+
+  const confirmedClientIds = new Set(
+    confirmed.map((m) => m.clientMessageId).filter((v): v is string => Boolean(v))
+  );
+  const confirmedIds = new Set(confirmed.map((m) => m.id));
+
+  const pendingOnly = (Array.isArray(localMessages) ? localMessages : []).filter((m) => {
+    if (m.deliveryStatus !== 'sending' && m.deliveryStatus !== 'failed') return false;
+    if (confirmedIds.has(m.id)) return false;
+    if (m.clientMessageId && confirmedClientIds.has(m.clientMessageId)) return false;
+    return true;
+  });
+
+  return getRecentChatMessages([...confirmed, ...pendingOnly], MAX_CHAT_MESSAGES);
+}
+
 export function buildDiscordWebhookPayload(
   serverName: string,
   channelName: string,

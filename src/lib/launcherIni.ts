@@ -1,5 +1,6 @@
 import type { DiscordConfig, ServerConfig, ServerProfile, WebServerState } from './types';
 import { normalizeCastleSiegeConfig } from './castleSiege';
+import { normalizeServerCardColor } from './serverColors';
 
 export interface ParsedLauncherIni {
   webServerHost: string;
@@ -192,16 +193,18 @@ export function generateLauncherIni(
 
   const serverKeys = servers.map((srv, idx) => `Server${idx}=${srv.id}`).join('\n');
   const serverSections = servers
-    .map((srv) => {
+    .map((srv, idx) => {
       const srvResolved = resolveWebServerOrigin(srv.config, fallbackOrigin);
       const updateUrl =
         srv.config.updateBaseUrl.trim() || `${srvResolved.baseUrl}/api/servers/${srv.id}/updates`;
       const zipUrl = resolveClientZipUrl(srv, srvResolved.baseUrl);
       const links = resolveServerLinks(srv.config, srv.discord);
       const siege = normalizeCastleSiegeConfig(srv.castleSiege);
+      const cardColor = normalizeServerCardColor(srv.cardColor, idx);
       return `[Server.${srv.id}]
 Name=${srv.config.serverName}
 ShortCode=${srv.shortCode}
+CardColor=${cardColor}
 Season=${srv.config.seasonLabel}
 InstallDir=${srv.defaultInstallDir}
 ClientZipUrl=${zipUrl}

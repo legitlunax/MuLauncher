@@ -44,6 +44,7 @@ export function createInitialWebServerState(): WebServerState {
   const seasonX: ServerProfile = {
     id: 'srv-seasonx',
     shortCode: 'Season X',
+    cardColor: 'blue',
     heroImageUrl: '/src/assets/images/mu_launcher_hero_1794593914592.jpg',
     heroAssetName: 'hero_seasonx.jpg',
     defaultInstallDir: 'C:\\Games\\AethelgardMU\\SeasonX',
@@ -185,6 +186,16 @@ export function createInitialWebServerState(): WebServerState {
         category: 'Patch Notes',
         summary:
           'Refined Dark Wizard AoE cooldown scaling, balanced Blood Angel mastery sets, and reinforced anti-cheat guard.',
+        content: `Maintainers applied build v1.04.22 across all Season X channels (SeasonX-1 Non-PVP, SeasonX-PVP, and Loren-Siege). Restart Launcher.exe so AutoUpdate downloads the updated Item_eng.bmd and Main.dll files before connecting.
+
+Balance & Mastery Updates:
+- Dark Wizard: Reduced Meteor Strike & Evil Spirit AoE global recovery by 120ms at 18,000+ Agility breakpoints to match Rune Wizard clear speeds.
+- Blood Angel & Dark Angel Sets: Normalized mastery stamina bonus on ancient pieces (+8% Boss Damage -> +6% Boss Damage, +10% PvP Defense Rate).
+- Apocalypse Weapons: Adjusted socket bonus probability when slotting Fire (Level) and Lightning (Excellent) Seeds.
+
+Client & Security Hardening:
+- Upgraded MHPClient.dll hook verification and mutex enforcement (WZ_MU_AETHELGARD_SX).
+- Fixed rare DirectX windowed borderless alt-tab flicker when running at 144 FPS or Uncapped frame pacing.`,
         publishedAt: '2026-11-12',
       },
       {
@@ -193,6 +204,16 @@ export function createInitialWebServerState(): WebServerState {
         category: 'Event',
         summary:
           'Guild Masters with 200+ members may submit Sign of Lord seals at Lorencia Guards before Saturday midnight.',
+        content: `Castle Siege preparation for the weekly Aethelgard Season X cycle is officially underway on Loren-Siege (SubCode 19). Make sure your alliance roster is locked before registration closes.
+
+Siege Schedule Overview:
+- Registration Period: Active now until Saturday 23:59 UTC via Guardsman NPC outside Valley of Loren.
+- Sign of Lord Submission: Top 3 defending/challenging alliances by registered Sign of Lord count earn attacking slots.
+- Live Battle Window: Sunday 20:00 UTC (120 minutes continuous siege warfare).
+
+Rewards & Castle Owner Benefits:
+- Senior Mix & Lord Mix access enabled inside Land of Trials for the victorious alliance.
+- Custom 20% Chaos Goblin Ruud bonus and exclusive Senior Castle Guard drops unlocked throughout the week.`,
         publishedAt: '2026-11-11',
       },
       {
@@ -201,6 +222,12 @@ export function createInitialWebServerState(): WebServerState {
         category: 'Notice',
         summary:
           'Speak directly with in-game parties and Discord #global-chat from the Launcher Chat tab.',
+        content: `Launcher v2.4.0 introduces bidirectional synchronization between our #seasonx-global Discord channel and the in-launcher Lobby Chat module.
+
+How to Connect & Customize Your Profile:
+- Open the Chat tab or click Lobby Chat in the sidebar to filter by Global, Trade, Guild, or Discord channels.
+- Click your Character Crest in the top-right rail (or inside the Chat compose bar) to pick any of the 16 MuOnline classes from Season 1 through Season 22 and set your Commander Display Name.
+- Portable Multi-Server Builds: Each server maintains its own isolated client directory and config.ini / Settings.ini graphics presets automatically.`,
         publishedAt: '2026-11-09',
       },
     ],
@@ -311,6 +338,7 @@ export function createInitialWebServerState(): WebServerState {
   const classic99b: ServerProfile = {
     id: 'srv-99b',
     shortCode: '99b',
+    cardColor: 'indigo',
     heroImageUrl: '/src/assets/images/mu_classic_99b_hero_1794594850590.jpg',
     heroAssetName: 'hero_99b.jpg',
     defaultInstallDir: 'C:\\Games\\AethelgardMU\\Classic99b',
@@ -424,6 +452,15 @@ export function createInitialWebServerState(): WebServerState {
         category: 'Notice',
         summary:
           'Install the lightweight 214 MB full client directly into its own folder alongside your Season X installation.',
+        content: `Relive classic early-2000s MU gameplay without bloated cash shops or Overpowered sockets. Lorencia Classic 99b stays faithful to Version 0.99b+ rules.
+
+Server Rates & Progression:
+- Experience: 15x Hardcore dynamic scaling (no Reset stat inflation past 32,767).
+- Drop Rate: 25% — Jewel of Bless, Soul, and Chaos maintain real player-driven Bar Lorencia trade value.
+- Max Item Enhancement: +11 +16 Option with classic high-contrast +11 armor radiance.
+
+One-Click Side-by-Side Installation:
+- Select Lorencia Classic 99b and click INSTALL .ZIP in the bottom Launch Pod to stream and unpack the complete client cleanly into its own isolated directory.`,
         publishedAt: '2026-11-11',
       },
       {
@@ -432,6 +469,12 @@ export function createInitialWebServerState(): WebServerState {
         category: 'Patch Notes',
         summary:
           'Balanced Arena/Stadium monster density and verified Win7-Win11 DirectX compatibility.',
+        content: `A maintenance update for Classic 99b+ focused on smoother leveling progression in Tarkan, Icarus, and Stadium Arenas.
+
+Key Changes in v0.99.62:
+- Adjusted Stadium corner cage respawn timers from 14s to 10s so full 5-member parties stay synchronized.
+- Verified Chaos Machine Mix display percentages match actual server-side probabilities for Wings Level 1 & +10/+11 upgrades.
+- Applied Windows 10/11 DPI scaling compatibility inside main.exe so 1024x768 and 1280x1024 windowed modes remain razor sharp.`,
         publishedAt: '2026-11-08',
       },
     ],
@@ -504,6 +547,7 @@ export function createInitialWebServerState(): WebServerState {
   const season6: ServerProfile = {
     id: 'srv-season6',
     shortCode: 'S6E3',
+    cardColor: 'gold',
     heroImageUrl: '/src/assets/images/mu_season6_hero_1794594850943.jpg',
     heroAssetName: 'hero_s6.jpg',
     defaultInstallDir: 'C:\\Games\\AethelgardMU\\Season6Ep3',
@@ -608,6 +652,12 @@ export function createInitialWebServerState(): WebServerState {
         category: 'Event',
         summary:
           'Download the full 745 MB Season 6 Ep3 client and dive straight into Rage Fighter & Summoner arenas.',
+        content: `Valhalla Season 6 Ep 3 brings fast 500x PvP progression with full support for custom Wings, Rage Fighter, and Summoner builds.
+
+Featured End-Game Boss Encounters:
+- Crywolf Fortress Defense: Form Elf Altar parties every 6 hours to defend the wolf statue and earn Exc/Ancient Jewels.
+- Kanturu Maya & Nightmare Boss: Unlock the Refining Tower (Jewel of Harmony gemstone purification) after clearing Nightmare hands.
+- Weekend Castle Siege on Valhalla-Castle every Saturday at 21:00 UTC.`,
         publishedAt: '2026-11-10',
       },
     ],

@@ -24,7 +24,7 @@
         "seasonLabel": "Season X · Ep 20",
         "expRate": "150x Dynamic",
         "dropRate": "40%",
-        "clientVersion": "1.04.25",
+        "clientVersion": "1.04.26",
         "minLauncherVersion": "2.4.0",
         "connectServerHost": "cs-sx.aethelgardmu.net",
         "connectServerPort": 44405,
@@ -169,21 +169,24 @@
           "title": "Season X Patch 1.04.22: Blood Angel & Apocalypse Socket Balancing",
           "category": "Patch Notes",
           "summary": "Updated Item_eng.bmd, refined Dark Wizard AoE cooldown scaling, and reinforced MHPClient.dll memory guard.",
-          "publishedAt": "2026-11-12"
+          "publishedAt": "2026-11-12",
+          "content": "Maintainers applied build v1.04.22 across all Season X channels (SeasonX-1 Non-PVP, SeasonX-PVP, and Loren-Siege). Restart Launcher.exe so AutoUpdate downloads the updated Item_eng.bmd and Main.dll files before connecting.\n\nBalance & Mastery Updates:\n- Dark Wizard: Reduced Meteor Strike & Evil Spirit AoE global recovery by 120ms at 18,000+ Agility breakpoints to match Rune Wizard clear speeds.\n- Blood Angel & Dark Angel Sets: Normalized mastery stamina bonus on ancient pieces (+8% Boss Damage -> +6% Boss Damage, +10% PvP Defense Rate).\n- Apocalypse Weapons: Adjusted socket bonus probability when slotting Fire (Level) and Lightning (Excellent) Seeds.\n\nClient & Security Hardening:\n- Upgraded MHPClient.dll hook verification and mutex enforcement (WZ_MU_AETHELGARD_SX).\n- Fixed rare DirectX windowed borderless alt-tab flicker when running at 144 FPS or Uncapped frame pacing."
         },
         {
           "id": "sx-news-2",
           "title": "Castle Siege Registration Open for Sunday 20:00 UTC",
           "category": "Event",
           "summary": "Guild Masters with 200+ members may submit Sign of Lord seals at Lorencia Guards before Saturday midnight.",
-          "publishedAt": "2026-11-11"
+          "publishedAt": "2026-11-11",
+          "content": "Castle Siege preparation for the weekly Aethelgard Season X cycle is officially underway on Loren-Siege (SubCode 19). Make sure your alliance roster is locked before registration closes.\n\nSiege Schedule Overview:\n- Registration Period: Active now until Saturday 23:59 UTC via Guardsman NPC outside Valley of Loren.\n- Sign of Lord Submission: Top 3 defending/challenging alliances by registered Sign of Lord count earn attacking slots.\n- Live Battle Window: Sunday 20:00 UTC (120 minutes continuous siege warfare).\n\nRewards & Castle Owner Benefits:\n- Senior Mix & Lord Mix access enabled inside Land of Trials for the victorious alliance.\n- Custom 20% Chaos Goblin Ruud bonus and exclusive Senior Castle Guard drops unlocked throughout the week."
         },
         {
           "id": "sx-news-3",
           "title": "Multi-Server Launcher v2.4.0: Direct .zip Client Install & AutoUpdate",
           "category": "Notice",
           "summary": "Download complete Season X, Classic 99b, or Season 6 Ep 3 clients via streaming .zip installation and keep each folder synced.",
-          "publishedAt": "2026-11-09"
+          "publishedAt": "2026-11-09",
+          "content": "Launcher v2.4.0 introduces bidirectional synchronization between our #seasonx-global Discord channel and the in-launcher Lobby Chat module.\n\nHow to Connect & Customize Your Profile:\n- Open the Chat tab or click Lobby Chat in the sidebar to filter by Global, Trade, Guild, or Discord channels.\n- Click your Character Crest in the top-right rail (or inside the Chat compose bar) to pick any of the 16 MuOnline classes from Season 1 through Season 22 and set your Commander Display Name.\n- Portable Multi-Server Builds: Each server maintains its own isolated client directory and config.ini / Settings.ini graphics presets automatically."
         }
       ],
       "events": [
@@ -243,6 +246,15 @@
           "online": true,
           "playersOnline": 42,
           "maxPlayers": 500
+        },
+        {
+          "id": "srv-seasonx-r-29e5ae",
+          "name": "SeasonX-Event",
+          "subCode": 3,
+          "type": "PVP",
+          "online": true,
+          "playersOnline": 25,
+          "maxPlayers": 400
         }
       ],
       "rootConfigIni": {
@@ -286,7 +298,7 @@
           "HPBarPlayer": 1,
           "LegacyZenDrop": 1,
           "FpsLimitMode": 60,
-          "FpsTarget": 60,
+          "FpsTarget": 144,
           "ZoomWheelKey": 3,
           "NewEngine": 1,
           "TextureQuality": 2,
@@ -504,7 +516,9 @@
           "text": "Welcome to Season X! Double Jewel of Bless drop active in Kanturu Ruins.",
           "timestamp": "2026-11-13T17:12:00.000Z",
           "source": "ingame",
-          "serverId": "srv-seasonx"
+          "serverId": "srv-seasonx",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         },
         {
           "id": "sx-c2",
@@ -515,7 +529,9 @@
           "text": "Anyone hosting a Blood Castle 8 party on SeasonX-1? Need EE + Soul Master.",
           "timestamp": "2026-11-13T17:18:00.000Z",
           "source": "discord",
-          "serverId": "srv-seasonx"
+          "serverId": "srv-seasonx",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         },
         {
           "id": "sx-c3",
@@ -526,7 +542,9 @@
           "text": "Buffing at Lorencia fountain for the next 10 minutes before Devil Square.",
           "timestamp": "2026-11-13T17:24:00.000Z",
           "source": "ingame",
-          "serverId": "srv-seasonx"
+          "serverId": "srv-seasonx",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         },
         {
           "id": "sx-c4",
@@ -537,7 +555,9 @@
           "text": "WTT +13 Dragon Knight Helm Luck+DD for 45 Bless or Ruud.",
           "timestamp": "2026-11-13T17:31:00.000Z",
           "source": "ingame",
-          "serverId": "srv-seasonx"
+          "serverId": "srv-seasonx",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         },
         {
           "id": "sx-c5",
@@ -548,7 +568,9 @@
           "text": "Castle Siege Sign of Lord turn-ins start tonight at 20:00 server time.",
           "timestamp": "2026-11-13T17:40:00.000Z",
           "source": "launcher",
-          "serverId": "srv-seasonx"
+          "serverId": "srv-seasonx",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         },
         {
           "id": "sx-c6",
@@ -559,7 +581,9 @@
           "text": "Just downloaded the client, logging onto SeasonX-PVP now!",
           "timestamp": "2026-11-13T17:46:00.000Z",
           "source": "discord",
-          "serverId": "srv-seasonx"
+          "serverId": "srv-seasonx",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         },
         {
           "id": "chat-e85e4e9d",
@@ -570,7 +594,9 @@
           "characterClass": "Launcher",
           "text": "Ready for Blood Castle 7!",
           "timestamp": "2026-11-14T11:35:20.439Z",
-          "source": "launcher"
+          "source": "launcher",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         },
         {
           "id": "chat-3c14335f",
@@ -581,7 +607,9 @@
           "characterClass": "Launcher",
           "text": "asddsa",
           "timestamp": "2026-11-15T17:07:19.392Z",
-          "source": "launcher"
+          "source": "launcher",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         },
         {
           "id": "chat-2f953183",
@@ -593,7 +621,38 @@
           "characterClass": "Crusader",
           "text": "Hello from Crusader Season 22!",
           "timestamp": "2026-11-15T17:13:21.298Z",
-          "source": "launcher"
+          "source": "launcher",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
+        },
+        {
+          "id": "chat-2fca8242",
+          "serverId": "srv-seasonx",
+          "author": "CastleScout",
+          "role": "player",
+          "channel": "Global",
+          "characterClassId": "fairy-elf",
+          "characterClass": "Fairy Elf",
+          "text": "Broadcast1sSync_1794946954697",
+          "timestamp": "2026-11-17T20:22:34.705Z",
+          "source": "launcher",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
+        },
+        {
+          "id": "chat-711697e4",
+          "serverId": "srv-seasonx",
+          "author": "DARK_KNIGHT_99",
+          "role": "player",
+          "channel": "Global",
+          "characterClassId": "dark-knight",
+          "characterClass": "Dark Knight",
+          "text": "OfflineCheck_1794946956037",
+          "timestamp": "2026-11-17T20:22:38.658Z",
+          "source": "launcher",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified",
+          "clientMessageId": "cmsg-1794946956109-2cfj6"
         }
       ]
     },
@@ -727,14 +786,16 @@
           "title": "Classic 99b+ Nostalgia Server: Pure 3-Class Meta & +11 Glow",
           "category": "Notice",
           "summary": "Install the lightweight 214 MB .zip full client directly into its own folder alongside your Season X installation.",
-          "publishedAt": "2026-11-11"
+          "publishedAt": "2026-11-11",
+          "content": "Relive classic early-2000s MU gameplay without bloated cash shops or Overpowered sockets. Lorencia Classic 99b stays faithful to Version 0.99b+ rules.\n\nServer Rates & Progression:\n- Experience: 15x Hardcore dynamic scaling (no Reset stat inflation past 32,767).\n- Drop Rate: 25% — Jewel of Bless, Soul, and Chaos maintain real player-driven Bar Lorencia trade value.\n- Max Item Enhancement: +11 +16 Option with classic high-contrast +11 armor radiance.\n\nOne-Click Side-by-Side Installation:\n- Select Lorencia Classic 99b and click INSTALL .ZIP in the bottom Launch Pod to stream and unpack the complete client cleanly into its own isolated directory."
         },
         {
           "id": "99b-news-2",
           "title": "Patch 0.99.62: Stadium Spot Respawn & Chaos Mix Rate Polish",
           "category": "Patch Notes",
           "summary": "Balanced Arena/Stadium monster density and verified Win7-Win11 DirectX compatibility.",
-          "publishedAt": "2026-11-08"
+          "publishedAt": "2026-11-08",
+          "content": "A maintenance update for Classic 99b+ focused on smoother leveling progression in Tarkan, Icarus, and Stadium Arenas.\n\nKey Changes in v0.99.62:\n- Adjusted Stadium corner cage respawn timers from 14s to 10s so full 5-member parties stay synchronized.\n- Verified Chaos Machine Mix display percentages match actual server-side probabilities for Wings Level 1 & +10/+11 upgrades.\n- Applied Windows 10/11 DPI scaling compatibility inside main.exe so 1024x768 and 1280x1024 windowed modes remain razor sharp."
         }
       ],
       "events": [
@@ -1039,7 +1100,9 @@
           "text": "Golden Tantallos invading Tarkan in 15 minutes!",
           "timestamp": "2026-11-13T17:10:00.000Z",
           "source": "ingame",
-          "serverId": "srv-99b"
+          "serverId": "srv-99b",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         },
         {
           "id": "99b-c2",
@@ -1050,7 +1113,9 @@
           "text": "B> Black Dragon Armor +9+L+12 at Lorencia Bar.",
           "timestamp": "2026-11-13T17:22:00.000Z",
           "source": "ingame",
-          "serverId": "srv-99b"
+          "serverId": "srv-99b",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         },
         {
           "id": "99b-c3",
@@ -1061,7 +1126,9 @@
           "text": "Need 1 Soul Master for Stadium spot 3, full party bonus!",
           "timestamp": "2026-11-13T17:35:00.000Z",
           "source": "discord",
-          "serverId": "srv-99b"
+          "serverId": "srv-99b",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         }
       ]
     },
@@ -1183,7 +1250,8 @@
           "title": "Valhalla S6 Ep3: Crywolf Fortress & Kanturu Maya Boss",
           "category": "Event",
           "summary": "Download the full 745 MB Season 6 Ep3 .zip client and dive straight into Rage Fighter & Summoner arenas.",
-          "publishedAt": "2026-11-10"
+          "publishedAt": "2026-11-10",
+          "content": "Valhalla Season 6 Ep 3 brings fast 500x PvP progression with full support for custom Wings, Rage Fighter, and Summoner builds.\n\nFeatured End-Game Boss Encounters:\n- Crywolf Fortress Defense: Form Elf Altar parties every 6 hours to defend the wolf statue and earn Exc/Ancient Jewels.\n- Kanturu Maya & Nightmare Boss: Unlock the Refining Tower (Jewel of Harmony gemstone purification) after clearing Nightmare hands.\n- Weekend Castle Siege on Valhalla-Castle every Saturday at 21:00 UTC."
         }
       ],
       "events": [
@@ -1481,7 +1549,9 @@
           "text": "Crywolf Fortress Balgass raid begins in 45 minutes!",
           "timestamp": "2026-11-13T17:15:00.000Z",
           "source": "ingame",
-          "serverId": "srv-season6"
+          "serverId": "srv-season6",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         },
         {
           "id": "s6-c2",
@@ -1492,7 +1562,9 @@
           "text": "LFG Kanturu Relics boss run, 18k agi RF ready.",
           "timestamp": "2026-11-13T17:38:00.000Z",
           "source": "ingame",
-          "serverId": "srv-season6"
+          "serverId": "srv-season6",
+          "verifiedByServer": true,
+          "deliveryStatus": "verified"
         }
       ]
     }

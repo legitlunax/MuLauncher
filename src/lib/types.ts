@@ -11,15 +11,18 @@ export type ResolutionPreset =
   | '1366x768'
   | '1600x900'
   | '1920x1080'
-  | '2560x1440';
+  | '2560x1440'
+  | '3840x2160';
 
-export type ClientLanguage = 'Eng' | 'Por' | 'Spn' | 'Kor' | 'Vtm';
+export type ClientLanguage = 'Eng' | 'Por' | 'Spn' | 'Chs' | 'Kor' | 'Vtm';
 
 export type PatchCategory = 'executable' | 'library' | 'data' | 'launcher';
 
 export type ChatChannel = 'Global' | 'Trade' | 'Guild' | 'Discord';
 
 export type ChatRole = 'player' | 'gm' | 'discord' | 'guild';
+
+export type ChatDeliveryStatus = 'sending' | 'verified' | 'failed';
 
 export interface ChatMessage {
   id: string;
@@ -32,6 +35,9 @@ export interface ChatMessage {
   text: string;
   timestamp: string;
   source: 'launcher' | 'ingame' | 'discord';
+  verifiedByServer?: boolean;
+  deliveryStatus?: ChatDeliveryStatus;
+  clientMessageId?: string;
 }
 
 export interface DiscordConfig {
@@ -138,6 +144,7 @@ export interface NewsItem {
   title: string;
   category: 'Patch Notes' | 'Event' | 'Notice';
   summary: string;
+  content?: string;
   publishedAt: string;
 }
 
@@ -162,6 +169,7 @@ export interface ServerRealm {
 export interface ServerProfile {
   id: string;
   shortCode: string;
+  cardColor?: string;
   heroImageUrl: string;
   heroAssetName: string;
   defaultInstallDir: string;

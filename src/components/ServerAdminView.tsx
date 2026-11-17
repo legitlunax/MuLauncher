@@ -7,11 +7,9 @@ import {
   Download,
   FileText,
   Globe,
-  Megaphone,
   Plus,
   Save,
   Send,
-  Server,
   Swords,
   Trash2,
   UploadCloud,
@@ -39,16 +37,35 @@ import { formatBytes } from '../lib/crc32';
 import { resolveServerLinks } from '../lib/launcherIni';
 import { DiscordIcon } from './launcher/DiscordIcon';
 import { getActiveServer } from '../lib/seedState';
+import {
+  normalizeServerCardColor,
+  resolveServerColorTheme,
+  SERVER_COLOR_PRESETS,
+} from '../lib/serverColors';
 import type {
   ConnectServerProbeResult,
   DiscordConfig,
   FullClientZipPackage,
-  NewsItem,
   ServerConfig,
-  ServerRealm,
   WebServerState,
 } from '../lib/types';
 import { AdminServerSwitcher } from './AdminServerSwitcher';
+import { AdminNetworkAndIsolationBar } from './admin/AdminNetworkAndIsolationBar';
+import { AdminRealmsSection } from './admin/AdminRealmsSection';
+import { AdminNewsSection } from './admin/AdminNewsSection';
+import { AdminBackupSection } from './admin/AdminBackupSection';
+
+type AdminFocusFilter = 'all' | 'identity' | 'realms' | 'news' | 'backup';
+
+const HERO_ASSET_OPTIONS = [
+  'hero_seasonx.jpg',
+  'hero_99b.jpg',
+  'hero_s6.jpg',
+  'siege.jpg',
+  'crest.jpg',
+  'bg_castles.png',
+  'bg_image_launcher_d0058289.jpg',
+];
 
 interface ServerAdminViewProps {
   state: WebServerState;
@@ -64,8 +81,18 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
   onStateChange,
 }) => {
   const srv = getActiveServer(state, selectedServerId);
+  const srvIndex = Math.max(
+    0,
+    state.servers.findIndex((item) => item.id === srv.id)
+  );
 
   const [configDraft, setConfigDraft] = useState<ServerConfig>(srv.config);
+  const [shortCodeDraft, setShortCodeDraft] = useState<string>(srv.shortCode);
+  const [heroAssetDraft, setHeroAssetDraft] = useState<string>(srv.heroAssetName);
+  const [cardColorDraft, setCardColorDraft] = useState<string>(() =>
+    normalizeServerCardColor(srv.cardColor, srvIndex)
+  );
+  const [sectionFilter, setSectionFilter] = useState<AdminFocusFilter>('all');
   const [zipDraft, setZipDraft] = useState<FullClientZipPackage & { defaultInstallDir: string }>({
     ...srv.fullClientZip,
     defaultInstallDir: srv.defaultInstallDir,
@@ -108,11 +135,6 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
   const [newSrvSeason, setNewSrvSeason] = useState('');
   const [newSrvHost, setNewSrvHost] = useState('');
 
-  const [newsTitle, setNewsTitle] = useState('');
-  const [newsCategory, setNewsCategory] = useState<NewsItem['category']>('Patch Notes');
-  const [newsSummary, setNewsSummary] = useState('');
-  const [newsError, setNewsError] = useState('');
-
   // Reset per-server transient banners ONLY when switching selected server
   useEffect(() => {
     setConfigFeedback(null);
@@ -125,14 +147,32 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
   // Keep form drafts synchronized with latest server state
   useEffect(() => {
     setConfigDraft(srv.config);
+    setShortCodeDraft(srv.shortCode);
+    setHeroAssetDraft(srv.heroAssetName);
+    setCardColorDraft(normalizeServerCardColor(srv.cardColor, srvIndex));
     setZipDraft({ ...srv.fullClientZip, defaultInstallDir: srv.defaultInstallDir });
     setDiscordDraft(srv.discord);
     const cs = srv.castleSiege ?? createDefaultCastleSiegeConfig();
     setSiegeDraft(cs);
     setRawEventDat(serializeCastleSiegeEventDat(cs));
-  }, [srv.id, srv.config, srv.fullClientZip, srv.defaultInstallDir, srv.discord, srv.castleSiege]);
+  }, [
+    srv.id,
+    srv.shortCode,
+    srv.heroAssetName,
+    srv.cardColor,
+    srvIndex,
+    srv.config,
+    srv.fullClientZip,
+    srv.defaultInstallDir,
+    srv.discord,
+    srv.castleSiege,
+  ]);
 
   const liveSiegePreview = useMemo(() => computeCastleSiegeSchedule(siegeDraft), [siegeDraft]);
+  const activeColorTheme = useMemo(
+    () => resolveServerColorTheme(cardColorDraft, srvIndex),
+    [cardColorDraft, srvIndex]
+  );
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,7 +182,12 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
       const res1 = await apiFetch(`/api/admin/servers/${srv.id}/config`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(configDraft),
+        body: JSON.stringify({
+          ...configDraft,
+          shortCode: shortCodeDraft.trim() || srv.shortCode,
+          heroAssetName: heroAssetDraft.trim() || srv.heroAssetName,
+          cardColor: normalizeServerCardColor(cardColorDraft, srvIndex),
+        }),
       });
       const data1 = await res1.json();
       if (!res1.ok) {
@@ -242,49 +287,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
     }
   };
 
-  const handleToggleRealm = async (realm: ServerRealm) => {
-    const res = await apiFetch(`/api/admin/servers/${srv.id}/realms/${realm.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ online: !realm.online }),
-    });
-    if (res.ok) {
-      onStateChange((await res.json()) as WebServerState);
-    }
-  };
 
-  const handlePublishNews = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setNewsError('');
-    if (!newsTitle.trim() || !newsSummary.trim()) {
-      setNewsError('Both announcement title and summary are required.');
-      return;
-    }
-    const res = await apiFetch(`/api/admin/servers/${srv.id}/news`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: newsTitle.trim(),
-        category: newsCategory,
-        summary: newsSummary.trim(),
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setNewsError(data.error || 'Failed to publish announcement.');
-      return;
-    }
-    onStateChange(data as WebServerState);
-    setNewsTitle('');
-    setNewsSummary('');
-  };
-
-  const handleDeleteNews = async (id: string) => {
-    const res = await apiFetch(`/api/admin/servers/${srv.id}/news/${id}`, { method: 'DELETE' });
-    if (res.ok) {
-      onStateChange((await res.json()) as WebServerState);
-    }
-  };
 
   const handleApplyXamppPreset = () => {
     setConfigDraft((p) => ({
@@ -553,11 +556,48 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
         )}
       </div>
 
-      <AdminServerSwitcher
-        servers={state.servers}
-        selectedServerId={srv.id}
-        onSelect={onSelectServer}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AdminServerSwitcher
+          servers={state.servers}
+          selectedServerId={srv.id}
+          onSelect={onSelectServer}
+        />
+
+        <div
+          role="tablist"
+          aria-label="Admin Section Filter"
+          className="flex flex-wrap items-center gap-1 rounded-sm border border-[#1E2837] bg-[#091428] p-1"
+        >
+          {(
+            [
+              { id: 'all', label: 'All Settings' },
+              { id: 'identity', label: 'Server & Links' },
+              { id: 'realms', label: 'Realms & Siege' },
+              { id: 'news', label: 'Discord & News' },
+              { id: 'backup', label: 'Data Backup' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={sectionFilter === tab.id}
+              onClick={() => setSectionFilter(tab.id)}
+              className={`rounded-sm px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                sectionFilter === tab.id
+                  ? 'bg-[#C8AA6E] text-[#062E6F] font-semibold'
+                  : 'text-[#A09B8C] hover:text-[#F0E6D2]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {(sectionFilter === 'all' || sectionFilter === 'identity') && (
+        <AdminNetworkAndIsolationBar state={state} onStateChange={onStateChange} />
+      )}
 
       {configFeedback && (
         <div
@@ -578,6 +618,7 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {(sectionFilter === 'all' || sectionFilter === 'identity') && (
         <form
           onSubmit={handleSaveConfig}
           className="space-y-5 rounded-sm border border-[#1E2837] bg-[#091428] p-6 lg:col-span-7"
@@ -587,6 +628,115 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
           </h2>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="adm-short-code" className="mb-1.5 block text-xs font-medium text-[#F0E6D2]">
+                Short Code Badge
+              </label>
+              <input
+                id="adm-short-code"
+                type="text"
+                value={shortCodeDraft}
+                onChange={(e) => setShortCodeDraft(e.target.value)}
+                className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-sm text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="adm-hero-asset" className="mb-1.5 block text-xs font-medium text-[#F0E6D2]">
+                Hero Banner Asset
+              </label>
+              <select
+                id="adm-hero-asset"
+                value={heroAssetDraft}
+                onChange={(e) => setHeroAssetDraft(e.target.value)}
+                className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 font-mono text-xs text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
+              >
+                {Array.from(new Set([heroAssetDraft, ...HERO_ASSET_OPTIONS])).map((asset) => (
+                  <option key={asset} value={asset}>
+                    {asset}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2" data-testid="adm-server-color-picker">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-medium text-[#F0E6D2]">
+                  Launcher Server Card Color
+                </label>
+                <span
+                  data-testid="adm-server-color-preview"
+                  className="inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 font-mono text-[11px] text-[#F0E6D2]"
+                  style={{
+                    borderColor: activeColorTheme.borderSelected,
+                    backgroundColor: activeColorTheme.fillSelected,
+                    boxShadow: activeColorTheme.selectedGlow,
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: activeColorTheme.swatchHex }}
+                  />
+                  {activeColorTheme.label}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 rounded-sm border border-[#1E2837] bg-[#010A13] p-2.5">
+                {SERVER_COLOR_PRESETS.map((preset) => {
+                  const isActive =
+                    cardColorDraft.toLowerCase() === preset.id.toLowerCase();
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`adm-color-preset-${preset.id}`}
+                      aria-label={`Select ${preset.label} color`}
+                      aria-pressed={isActive}
+                      onClick={() => setCardColorDraft(preset.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        isActive
+                          ? 'border-white/70 bg-white/10 text-white'
+                          : 'border-[#1E2837] bg-[#091428] text-[#C4C6D0] hover:border-white/30 hover:text-white'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: preset.swatchHex }}
+                      />
+                      {preset.label}
+                    </button>
+                  );
+                })}
+
+                <div className="ml-auto flex items-center gap-1.5 border-l border-[#1E2837] pl-2.5">
+                  <label
+                    htmlFor="adm-custom-color-hex"
+                    className="text-[11px] text-[#A09B8C]"
+                  >
+                    Custom
+                  </label>
+                  <input
+                    id="adm-custom-color-picker"
+                    type="color"
+                    aria-label="Pick custom server card hex color"
+                    value={activeColorTheme.swatchHex}
+                    onChange={(e) => setCardColorDraft(e.target.value.toUpperCase())}
+                    className="h-7 w-7 cursor-pointer rounded-sm border border-[#1E2837] bg-transparent p-0"
+                  />
+                  <input
+                    id="adm-custom-color-hex"
+                    data-testid="adm-custom-color-hex"
+                    type="text"
+                    value={cardColorDraft}
+                    onChange={(e) => setCardColorDraft(e.target.value)}
+                    placeholder="gold or #E0B15A"
+                    className="w-24 rounded-sm border border-[#1E2837] bg-[#091428] px-2 py-1 font-mono text-[11px] text-[#F0E6D2] focus:border-[#C8AA6E] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
             <div>
               <label htmlFor="adm-srv-name" className="mb-1.5 block text-xs font-medium text-[#F0E6D2]">
                 Server Name
@@ -1194,9 +1344,16 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
             </button>
           </div>
         </form>
+        )}
 
-        <div className="space-y-6 lg:col-span-5">
-          {/* Add New Server Profile */}
+        <div
+          className={`space-y-6 ${
+            sectionFilter === 'all' || sectionFilter === 'identity'
+              ? 'lg:col-span-5'
+              : 'lg:col-span-12'
+          }`}
+        >
+          {(sectionFilter === 'all' || sectionFilter === 'identity') && (
           <section className="rounded-sm border border-[#1E2837] bg-[#091428] p-5 space-y-3">
             <h2 className="font-display text-base font-semibold text-[#F0E6D2]">
               Add Server to Multi-Server Launcher
@@ -1239,8 +1396,10 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
               </button>
             </form>
           </section>
+          )}
 
           {/* GameServerCastleSiege Event.dat Configurator */}
+          {(sectionFilter === 'all' || sectionFilter === 'realms') && (
           <section
             data-testid="adm-castle-siege-section"
             className="rounded-sm border border-[#1E2837] bg-[#091428] p-5 space-y-4"
@@ -1578,8 +1737,10 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
               </div>
             </form>
           </section>
+          )}
 
           {/* Discord Integration & Game Chat Bridge */}
+          {(sectionFilter === 'all' || sectionFilter === 'news') && (
           <section className="rounded-sm border border-[#1E2837] bg-[#091428] p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1748,112 +1909,21 @@ export const ServerAdminView: React.FC<ServerAdminViewProps> = ({
               </button>
             </form>
           </section>
+          )}
 
-          <section className="rounded-sm border border-[#1E2837] bg-[#091428] p-5 space-y-4">
-            <div className="flex items-center gap-2">
-              <Server className="h-4 w-4 text-[#C8AA6E]" aria-hidden="true" />
-              <h2 className="font-display text-base font-semibold text-[#F0E6D2]">
-                Sub-Server Realms ({srv.shortCode})
-              </h2>
-            </div>
+          {(sectionFilter === 'all' || sectionFilter === 'realms') && (
+            <AdminRealmsSection srv={srv} onStateChange={onStateChange} />
+          )}
 
-            <div className="divide-y divide-[#1E2837]">
-              {srv.realms.map((realm) => (
-                <div key={realm.id} className="flex items-center justify-between py-3 first:pt-0 last:pb-0">
-                  <div>
-                    <div className="text-sm font-medium text-[#F0E6D2]">
-                      {realm.name}
-                      <span className="ml-2 font-mono text-xs text-[#A09B8C]">
-                        Sub-{realm.subCode} · {realm.type}
-                      </span>
-                    </div>
-                    <div className="font-mono text-xs tabular-nums text-[#A09B8C]">
-                      {realm.playersOnline} / {realm.maxPlayers} players
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleRealm(realm)}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-                      realm.online
-                        ? 'border-[#81C995]/55 bg-[#146C2E]/30 text-[#81C995] hover:bg-[#146C2E]/45'
-                        : 'border-[#F28B82]/50 bg-[#601410]/40 text-[#F28B82] hover:bg-[#601410]/60'
-                    }`}
-                  >
-                    {realm.online ? 'Online' : 'Offline'}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <section className="rounded-sm border border-[#1E2837] bg-[#091428] p-5 space-y-4">
-            <div className="flex items-center gap-2">
-              <Megaphone className="h-4 w-4 text-[#C8AA6E]" aria-hidden="true" />
-              <h2 className="font-display text-base font-semibold text-[#F0E6D2]">
-                Announcements ({srv.shortCode})
-              </h2>
-            </div>
-
-            <form onSubmit={handlePublishNews} className="space-y-3 border-b border-[#1E2837] pb-4">
-              {newsError && <div role="alert" className="text-xs text-red-300">{newsError}</div>}
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <input
-                  type="text"
-                  placeholder="Headline..."
-                  value={newsTitle}
-                  onChange={(e) => setNewsTitle(e.target.value)}
-                  className="sm:col-span-2 rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 text-xs text-[#F0E6D2]"
-                />
-                <select
-                  value={newsCategory}
-                  onChange={(e) => setNewsCategory(e.target.value as NewsItem['category'])}
-                  className="rounded-sm border border-[#1E2837] bg-[#010A13] px-2.5 py-2 text-xs text-[#F0E6D2]"
-                >
-                  <option value="Patch Notes">Patch Notes</option>
-                  <option value="Event">Event</option>
-                  <option value="Notice">Notice</option>
-                </select>
-              </div>
-              <textarea
-                rows={2}
-                placeholder="Summary shown inside the launcher..."
-                value={newsSummary}
-                onChange={(e) => setNewsSummary(e.target.value)}
-                className="w-full rounded-sm border border-[#1E2837] bg-[#010A13] px-3 py-2 text-xs text-[#F0E6D2]"
-              />
-              <button
-                type="submit"
-                className="gaming-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#A8C7FA] hover:text-[#E3E2E6]"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Publish Announcement
-              </button>
-            </form>
-
-            <div className="divide-y divide-[#1E2837]">
-              {srv.news.map((item) => (
-                <div key={item.id} className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
-                  <div>
-                    <div className="text-[11px] text-[#A09B8C]">
-                      <span className="text-[#C8AA6E]">{item.category}</span> · {item.publishedAt}
-                    </div>
-                    <div className="text-xs font-medium text-[#F0E6D2]">{item.title}</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteNews(item.id)}
-                    aria-label={`Delete announcement ${item.title}`}
-                    className="rounded p-1.5 text-[#A09B8C] hover:bg-red-950/50 hover:text-red-400"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
+          {(sectionFilter === 'all' || sectionFilter === 'news') && (
+            <AdminNewsSection srv={srv} onStateChange={onStateChange} />
+          )}
         </div>
       </div>
+
+      {(sectionFilter === 'all' || sectionFilter === 'backup') && (
+        <AdminBackupSection state={state} onStateChange={onStateChange} />
+      )}
     </div>
   );
 };

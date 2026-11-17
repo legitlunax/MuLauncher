@@ -43,6 +43,7 @@ import {
   MU_CHARACTER_CLASSES,
   resolveMuClassId,
 } from './src/lib/muClasses';
+import { normalizeServerCardColor } from './src/lib/serverColors';
 import {
   GRAPHICS_PRESET_LABELS,
   type RootConfigIni,
@@ -780,6 +781,25 @@ function loadState(): WebServerState {
       const patches = Array.isArray(savedSrv.patches)
         ? [...savedSrv.patches]
         : [...seedSrv.patches];
+      const news =
+        Array.isArray(savedSrv.news) && savedSrv.news.length > 0
+          ? savedSrv.news.map((item) => {
+              if (typeof item.content === 'string' && item.content.trim().length > 0) {
+                return item;
+              }
+              const seedMatch = seedSrv.news.find((sn) => sn.id === item.id);
+              return seedMatch?.content ? { ...item, content: seedMatch.content } : item;
+            })
+          : [...seedSrv.news];
+      const rawChat =
+        Array.isArray(savedSrv.chatMessages) && savedSrv.chatMessages.length > 0
+          ? getRecentChatMessages(savedSrv.chatMessages, MAX_CHAT_MESSAGES)
+          : seedSrv.chatMessages;
+      const chatMessages = rawChat.map((m) => ({
+        ...m,
+        verifiedByServer: true,
+        deliveryStatus: 'verified' as const,
+      }));
       return {
         ...seedSrv,
         ...savedSrv,
@@ -787,10 +807,8 @@ function loadState(): WebServerState {
         config: { ...seedSrv.config, ...savedSrv.config },
         mainExe: { ...seedSrv.mainExe, ...savedSrv.mainExe },
         discord: { ...seedSrv.discord, ...(savedSrv.discord ?? {}) },
-        chatMessages:
-          Array.isArray(savedSrv.chatMessages) && savedSrv.chatMessages.length > 0
-            ? getRecentChatMessages(savedSrv.chatMessages, MAX_CHAT_MESSAGES)
-            : seedSrv.chatMessages,
+        news,
+        chatMessages,
         patches,
         rootConfigIni: savedSrv.rootConfigIni
           ? {
@@ -1403,11 +1421,95 @@ async function startServer() {
     res.json(sanitizeStateForClient(state));
   });
 
+  // Update global WebServer network settings (networkName & default landing activeServerId)
+  app.put('/api/admin/network', (req, res) => {
+    const body = req.body as { networkName?: string; activeServerId?: string };
+    const nextNetworkName = typeof body.networkName === 'string' ? body.networkName.trim() : state.networkName;
+    if (!nextNetworkName) {
+      res.status(400).json({ error: 'Network name is required.' });
+      return;
+    }
+    let nextActiveId = state.activeServerId;
+    if (typeof body.activeServerId === 'string' && body.activeServerId.trim()) {
+      const found = state.servers.find((s) => s.id === body.activeServerId!.trim());
+      if (!found) {
+        res.status(404).json({ error: `Server '${body.activeServerId}' not found.` });
+        return;
+      }
+      nextActiveId = found.id;
+    }
+    state = {
+      ...state,
+      networkName: nextNetworkName.slice(0, 64),
+      activeServerId: nextActiveId,
+    };
+    saveState(state);
+    res.json(sanitizeStateForClient(state));
+  });
+
+  // Export & Import full WebServer data configuration snapshot (does not touch individual player local files)
+  app.get('/api/admin/state/export', (_req, res) => {
+    const payload = JSON.stringify(sanitizeStateForClient(state), null, 2);
+    const safeName = state.networkName.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'MuOnline';
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}-webserver-state.json"`);
+    res.send(payload);
+  });
+
+  app.post('/api/admin/state/import', (req, res) => {
+    const incoming = req.body as Partial<WebServerState>;
+    if (!incoming || !Array.isArray(incoming.servers) || incoming.servers.length === 0) {
+      res.status(400).json({ error: 'Invalid WebServer backup JSON: servers array must be non-empty.' });
+      return;
+    }
+    const existingById = new Map(state.servers.map((s) => [s.id, s]));
+    const seedFallback = hydrateSeedChecksums(createInitialWebServerState());
+    const normalizedServers: ServerProfile[] = [];
+    for (const rawSrv of incoming.servers) {
+      if (!rawSrv || typeof rawSrv.id !== 'string' || !rawSrv.id.trim() || !rawSrv.config?.serverName) {
+        res.status(400).json({ error: 'Each imported server must include valid id and config.serverName.' });
+        return;
+      }
+      const prev = existingById.get(rawSrv.id) ?? seedFallback.servers[0];
+      const nextWebhook =
+        rawSrv.discord?.webhookUrl === '***CONFIGURED***'
+          ? prev.discord.webhookUrl
+          : (rawSrv.discord?.webhookUrl ?? prev.discord.webhookUrl);
+      normalizedServers.push({
+        ...prev,
+        ...rawSrv,
+        fullClientZip: { ...prev.fullClientZip, ...(rawSrv.fullClientZip ?? {}) },
+        config: { ...prev.config, ...(rawSrv.config ?? {}) },
+        mainExe: { ...prev.mainExe, ...(rawSrv.mainExe ?? {}) },
+        discord: { ...prev.discord, ...(rawSrv.discord ?? {}), webhookUrl: nextWebhook },
+        realms: Array.isArray(rawSrv.realms) && rawSrv.realms.length > 0 ? rawSrv.realms : prev.realms,
+        news: Array.isArray(rawSrv.news) ? rawSrv.news : prev.news,
+        patches: Array.isArray(rawSrv.patches) ? rawSrv.patches : prev.patches,
+        chatMessages: Array.isArray(rawSrv.chatMessages) ? rawSrv.chatMessages : prev.chatMessages,
+      });
+    }
+    const nextNetwork = (incoming.networkName ?? state.networkName).trim() || state.networkName;
+    const nextActive = normalizedServers.some((s) => s.id === incoming.activeServerId)
+      ? (incoming.activeServerId as string)
+      : normalizedServers[0].id;
+    state = {
+      ...state,
+      networkName: nextNetwork.slice(0, 64),
+      activeServerId: nextActive,
+      servers: normalizedServers,
+      launcherUpdate: incoming.launcherUpdate ?? state.launcherUpdate,
+    };
+    ensureUpdateFoldersExist(state);
+    saveState(state);
+    res.json(sanitizeStateForClient(state));
+  });
+
   // Add a new Game Server profile to the multi-server network
   app.post('/api/admin/servers', (req, res) => {
     const body = req.body as {
       serverName?: string;
       shortCode?: string;
+      cardColor?: string;
       seasonLabel?: string;
       expRate?: string;
       dropRate?: string;
@@ -1427,11 +1529,13 @@ async function startServer() {
     const id = `srv-${slug}-${crypto.randomUUID().slice(0, 4)}`;
     const clientVersion = (body.clientVersion ?? '1.00.00').trim();
     const folderSlug = name.replace(/[^a-z0-9]+/gi, '');
+    const cardColor = normalizeServerCardColor(body.cardColor, state.servers.length);
 
     const newServer: ServerProfile = {
       ...template,
       id,
       shortCode,
+      cardColor,
       defaultInstallDir: `C:\\Games\\AethelgardMU\\${folderSlug}`,
       installedByDefault: false,
       fullClientZip: {
@@ -1679,13 +1783,20 @@ async function startServer() {
         'Data/Object/Lorencia_Gate.bmd',
         Buffer.from(`MU_3D_OBJECT_${srv.shortCode}_ARCHIVE_V1`, 'utf8')
       );
-    }
-    const cfgFmt: ClientConfigFormat =
-      srv.clientConfigFormat ?? (srv.id === 'srv-season6' ? 'settings_ini_s6' : 'config_ini_v4');
-    if (cfgFmt === 'settings_ini_s6') {
-      zip.file('Settings.ini', serializeSettingsIni(srv.settingsIni ?? createDefaultSettingsIni()));
-    } else {
-      zip.file('config.ini', serializeRootConfigIni(srv.rootConfigIni));
+      const hasExplicitIni = srv.patches.some((p) =>
+        /^(config|settings)\.ini$/i.test(p.relativePath.replace(/\\/g, '/'))
+      );
+      if (!hasExplicitIni) {
+        const isS6Demo =
+          srv.id === 'srv-season6' ||
+          srv.shortCode.toUpperCase().includes('S6') ||
+          srv.config.seasonLabel.toUpperCase().includes('SEASON 6');
+        if (isS6Demo) {
+          zip.file('Settings.ini', serializeSettingsIni(srv.settingsIni ?? createDefaultSettingsIni()));
+        } else {
+          zip.file('config.ini', serializeRootConfigIni(srv.rootConfigIni));
+        }
+      }
     }
     zip.file(`${assetsDir}/launcher.ini`, generateLauncherIni(state, origin, srv.id));
     const versionRel = `${assetsDir}/version.dat`.toLowerCase();
@@ -1758,8 +1869,12 @@ async function startServer() {
     handlePatchDownload(getActiveServer(state), relPath, res);
   });
 
-  // Admin: update general WebServer, button links & Full Client .zip config for a server
-  const handleUpdateConfig = (serverId: string, body: Partial<ServerConfig>, res: express.Response) => {
+  // Admin: update general WebServer, identity (shortCode/heroAssetName/cardColor), button links & Full Client .zip config for a server
+  const handleUpdateConfig = (
+    serverId: string,
+    body: Partial<ServerConfig> & { shortCode?: string; heroAssetName?: string; cardColor?: string },
+    res: express.Response
+  ) => {
     if (!resolveServer(serverId)) {
       res.status(404).json({ error: 'Server not found.' });
       return;
@@ -1789,6 +1904,9 @@ async function startServer() {
       }
     }
 
+    const { shortCode: bodyShortCode, heroAssetName: bodyHeroAsset, cardColor: bodyCardColor, ...cfgBody } = body;
+    const serverIdx = Math.max(0, state.servers.findIndex((item) => item.id === serverId));
+
     state = updateServerInState(state, serverId, (srv) => {
       const nextWebsite =
         typeof body.websiteUrl === 'string'
@@ -1815,11 +1933,27 @@ async function startServer() {
         ? resolveExternalLink(nextDiscordUrl, nextWebsite || srv.config.websiteUrl, '')
         : srv.discord.inviteUrl;
 
+      const nextShortCode =
+        typeof bodyShortCode === 'string' && bodyShortCode.trim()
+          ? bodyShortCode.trim().slice(0, 20)
+          : srv.shortCode;
+      const nextHeroAsset =
+        typeof bodyHeroAsset === 'string' && bodyHeroAsset.trim()
+          ? path.basename(bodyHeroAsset.trim())
+          : srv.heroAssetName;
+      const nextCardColor =
+        typeof bodyCardColor === 'string' && bodyCardColor.trim()
+          ? normalizeServerCardColor(bodyCardColor, serverIdx)
+          : srv.cardColor;
+
       return {
         ...srv,
+        shortCode: nextShortCode,
+        heroAssetName: nextHeroAsset,
+        cardColor: nextCardColor,
         config: {
           ...srv.config,
-          ...body,
+          ...cfgBody,
           connectServerPort: port,
           websiteUrl: nextWebsite,
           discordUrl: nextDiscordUrl,
@@ -1838,11 +1972,19 @@ async function startServer() {
   };
 
   app.put('/api/admin/servers/:serverId/config', (req, res) => {
-    handleUpdateConfig(req.params.serverId, req.body as Partial<ServerConfig>, res);
+    handleUpdateConfig(
+      req.params.serverId,
+      req.body as Partial<ServerConfig> & { shortCode?: string; heroAssetName?: string; cardColor?: string },
+      res
+    );
   });
 
   app.put('/api/admin/config', (req, res) => {
-    handleUpdateConfig(getActiveServer(state).id, req.body as Partial<ServerConfig>, res);
+    handleUpdateConfig(
+      getActiveServer(state).id,
+      req.body as Partial<ServerConfig> & { shortCode?: string; heroAssetName?: string; cardColor?: string },
+      res
+    );
   });
 
   // Admin: update full client .zip archive metadata
@@ -2084,27 +2226,7 @@ async function startServer() {
     handleUpdateMainExe(getActiveServer(state).id, req.body as Partial<MainExeRequirements>, res);
   });
 
-  // Admin: update %root%/config.ini defaults
-  app.put('/api/admin/servers/:serverId/root-config-ini', (req, res) => {
-    const srv = resolveServer(req.params.serverId);
-    if (!srv) {
-      res.status(404).json({ error: 'Server not found.' });
-      return;
-    }
-    const incoming = req.body as Partial<RootConfigIni>;
-    state = updateServerInState(state, srv.id, (cur) => ({
-      ...cur,
-      rootConfigIni: {
-        ...cur.rootConfigIni,
-        ...incoming,
-        settingsFont: { ...cur.rootConfigIni.settingsFont, ...incoming.settingsFont },
-        graphics: { ...cur.rootConfigIni.graphics, ...incoming.graphics },
-        ceffect: { ...cur.rootConfigIni.ceffect, ...incoming.ceffect },
-      },
-    }));
-    saveState(state);
-    res.json(sanitizeStateForClient(state));
-  });
+  // Client config.ini and Settings.ini are provided inside the game client and configured only by Launcher.exe.
 
   // Admin: update GameServerCastleSiege Event.dat configuration per server
   app.put('/api/admin/servers/:serverId/castle-siege', (req, res) => {
@@ -2270,19 +2392,60 @@ async function startServer() {
       res.status(404).json({ error: 'Server not found.' });
       return;
     }
-    const { title, category, summary } = req.body as Partial<NewsItem>;
+    const { title, category, summary, content } = req.body as Partial<NewsItem>;
     if (!title?.trim() || !summary?.trim()) {
       res.status(400).json({ error: 'Title and summary are required.' });
       return;
     }
+    const trimmedContent = typeof content === 'string' && content.trim() ? content.trim() : undefined;
     const item: NewsItem = {
       id: `news-${crypto.randomUUID().slice(0, 8)}`,
       title: title.trim(),
       category: category ?? 'Notice',
       summary: summary.trim(),
+      ...(trimmedContent ? { content: trimmedContent } : {}),
       publishedAt: new Date().toISOString().slice(0, 10),
     };
     state = updateServerInState(state, srv.id, (cur) => ({ ...cur, news: [item, ...cur.news] }));
+    saveState(state);
+    res.json(sanitizeStateForClient(state));
+  });
+
+  app.put('/api/admin/servers/:serverId/news/:id', (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const existing = srv.news.find((n) => n.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Announcement not found.' });
+      return;
+    }
+    const { title, category, summary, content } = req.body as Partial<NewsItem>;
+    const nextTitle = typeof title === 'string' ? title.trim() : existing.title;
+    const nextSummary = typeof summary === 'string' ? summary.trim() : existing.summary;
+    if (!nextTitle || !nextSummary) {
+      res.status(400).json({ error: 'Title and summary are required.' });
+      return;
+    }
+    const nextContent =
+      typeof content === 'string' ? (content.trim() ? content.trim() : undefined) : existing.content;
+    state = updateServerInState(state, srv.id, (cur) => ({
+      ...cur,
+      news: cur.news.map((n) => {
+        if (n.id !== req.params.id) return n;
+        const updated: NewsItem = {
+          id: n.id,
+          title: nextTitle,
+          category: category ?? n.category,
+          summary: nextSummary,
+          publishedAt: n.publishedAt,
+        };
+        if (nextContent) updated.content = nextContent;
+        return updated;
+      }),
+    }));
     saveState(state);
     res.json(sanitizeStateForClient(state));
   });
@@ -2301,6 +2464,40 @@ async function startServer() {
     res.json(sanitizeStateForClient(state));
   });
 
+  app.post('/api/admin/servers/:serverId/realms', (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    const body = req.body as Partial<ServerRealm>;
+    const name = (body.name ?? '').trim();
+    if (!name) {
+      res.status(400).json({ error: 'Realm name is required.' });
+      return;
+    }
+    const type: ServerRealm['type'] =
+      body.type === 'Non-PVP' || body.type === 'Castle Siege' ? body.type : 'PVP';
+    const maxPlayers = Math.max(10, Math.min(5000, Math.round(Number(body.maxPlayers) || 350)));
+    const playersOnline = Math.max(0, Math.min(maxPlayers, Math.round(Number(body.playersOnline) || 0)));
+    const subCode = Math.max(0, Math.min(999, Math.round(Number(body.subCode) || srv.realms.length)));
+    const realm: ServerRealm = {
+      id: `${srv.id}-r-${crypto.randomUUID().slice(0, 6)}`,
+      name: name.slice(0, 48),
+      subCode,
+      type,
+      online: body.online !== false,
+      playersOnline,
+      maxPlayers,
+    };
+    state = updateServerInState(state, srv.id, (cur) => ({
+      ...cur,
+      realms: [...cur.realms, realm],
+    }));
+    saveState(state);
+    res.json(sanitizeStateForClient(state));
+  });
+
   app.put('/api/admin/servers/:serverId/realms/:id', (req, res) => {
     const srv = resolveServer(req.params.serverId);
     if (!srv) {
@@ -2308,9 +2505,58 @@ async function startServer() {
       return;
     }
     const patch = req.body as Partial<ServerRealm>;
+    if (typeof patch.name === 'string' && !patch.name.trim()) {
+      res.status(400).json({ error: 'Realm name cannot be empty.' });
+      return;
+    }
     state = updateServerInState(state, srv.id, (cur) => ({
       ...cur,
-      realms: cur.realms.map((r) => (r.id === req.params.id ? { ...r, ...patch } : r)),
+      realms: cur.realms.map((r) => {
+        if (r.id !== req.params.id) return r;
+        const maxPlayers =
+          patch.maxPlayers !== undefined
+            ? Math.max(10, Math.min(5000, Math.round(Number(patch.maxPlayers) || r.maxPlayers)))
+            : r.maxPlayers;
+        const playersOnline =
+          patch.playersOnline !== undefined
+            ? Math.max(0, Math.min(maxPlayers, Math.round(Number(patch.playersOnline) || 0)))
+            : Math.min(maxPlayers, r.playersOnline);
+        const subCode =
+          patch.subCode !== undefined
+            ? Math.max(0, Math.min(999, Math.round(Number(patch.subCode) || 0)))
+            : r.subCode;
+        const type: ServerRealm['type'] =
+          patch.type === 'Non-PVP' || patch.type === 'Castle Siege' || patch.type === 'PVP'
+            ? patch.type
+            : r.type;
+        return {
+          ...r,
+          name: typeof patch.name === 'string' ? patch.name.trim().slice(0, 48) : r.name,
+          subCode,
+          type,
+          online: typeof patch.online === 'boolean' ? patch.online : r.online,
+          playersOnline,
+          maxPlayers,
+        };
+      }),
+    }));
+    saveState(state);
+    res.json(sanitizeStateForClient(state));
+  });
+
+  app.delete('/api/admin/servers/:serverId/realms/:id', (req, res) => {
+    const srv = resolveServer(req.params.serverId);
+    if (!srv) {
+      res.status(404).json({ error: 'Server not found.' });
+      return;
+    }
+    if (srv.realms.length <= 1) {
+      res.status(400).json({ error: 'At least one sub-server realm must remain per server.' });
+      return;
+    }
+    state = updateServerInState(state, srv.id, (cur) => ({
+      ...cur,
+      realms: cur.realms.filter((r) => r.id !== req.params.id),
     }));
     saveState(state);
     res.json(sanitizeStateForClient(state));
@@ -2347,8 +2593,9 @@ async function startServer() {
       body.settingsIni ?? srv.settingsIni ?? createDefaultSettingsIni();
     const effectiveFmt: ClientConfigFormat =
       body.configFormat ??
-      srv.clientConfigFormat ??
-      (srv.id === 'srv-season6' ? 'settings_ini_s6' : 'config_ini_v4');
+      (srv.id === 'srv-season6' || srv.shortCode.toUpperCase().includes('S6')
+        ? 'settings_ini_s6'
+        : 'config_ini_v4');
     const launchToken = preflight.allowed
       ? `MU-${crypto.randomBytes(6).toString('hex').toUpperCase()}`
       : undefined;
@@ -2418,9 +2665,17 @@ async function startServer() {
       return;
     }
     const { webhookUrl: _secret, ...publicDiscord } = srv.discord;
+    const verifiedMessages = getRecentChatMessages(srv.chatMessages ?? [], MAX_CHAT_MESSAGES).map(
+      (m) => ({
+        ...m,
+        verifiedByServer: true,
+        deliveryStatus: 'verified' as const,
+      })
+    );
     res.json({
-      messages: getRecentChatMessages(srv.chatMessages ?? [], MAX_CHAT_MESSAGES),
+      messages: verifiedMessages,
       discord: publicDiscord,
+      serverTime: new Date().toISOString(),
     });
   });
 
@@ -2436,6 +2691,7 @@ async function startServer() {
       channel?: ChatChannel;
       characterClassId?: string;
       characterClass?: string;
+      clientMessageId?: string;
     };
     const author = (body.author ?? 'Adventurer').trim();
     const text = (body.text ?? '').trim();
@@ -2451,6 +2707,10 @@ async function startServer() {
 
     const resolvedClassId = resolveMuClassId(body.characterClassId, body.characterClass, author);
     const resolvedClass = getMuClassById(resolvedClassId);
+    const cleanClientMessageId =
+      typeof body.clientMessageId === 'string'
+        ? body.clientMessageId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)
+        : '';
 
     const newMessage: ChatMessage = {
       id: `chat-${crypto.randomUUID().slice(0, 8)}`,
@@ -2463,9 +2723,18 @@ async function startServer() {
       text,
       timestamp: new Date().toISOString(),
       source: 'launcher',
+      verifiedByServer: true,
+      deliveryStatus: 'verified',
+      ...(cleanClientMessageId ? { clientMessageId: cleanClientMessageId } : {}),
     };
 
-    const nextMessages = appendChatMessage(srv.chatMessages ?? [], newMessage, MAX_CHAT_MESSAGES);
+    const nextMessages = appendChatMessage(srv.chatMessages ?? [], newMessage, MAX_CHAT_MESSAGES).map(
+      (m) => ({
+        ...m,
+        verifiedByServer: true,
+        deliveryStatus: 'verified' as const,
+      })
+    );
     state = updateServerInState(state, srv.id, (cur) => ({
       ...cur,
       chatMessages: nextMessages,
@@ -2495,7 +2764,12 @@ async function startServer() {
       }
     }
 
-    res.json({ messages: nextMessages, discordRelayed });
+    res.json({
+      messages: nextMessages,
+      savedMessage: newMessage,
+      verifiedByServer: true,
+      discordRelayed,
+    });
   });
 
   app.post('/api/servers/:serverId/discord/inbound', (req, res) => {
@@ -2522,11 +2796,19 @@ async function startServer() {
       text,
       timestamp: new Date().toISOString(),
       source: 'discord',
+      verifiedByServer: true,
+      deliveryStatus: 'verified',
     };
-    const nextMessages = appendChatMessage(srv.chatMessages ?? [], msg, MAX_CHAT_MESSAGES);
+    const nextMessages = appendChatMessage(srv.chatMessages ?? [], msg, MAX_CHAT_MESSAGES).map(
+      (m) => ({
+        ...m,
+        verifiedByServer: true,
+        deliveryStatus: 'verified' as const,
+      })
+    );
     state = updateServerInState(state, srv.id, (cur) => ({ ...cur, chatMessages: nextMessages }));
     saveState(state);
-    res.json({ messages: nextMessages });
+    res.json({ messages: nextMessages, verifiedByServer: true });
   });
 
   app.get('/api/servers/:serverId/discord/widget', async (req, res) => {

@@ -4,7 +4,14 @@ import { AlertTriangle, Maximize2, Minimize2, MoveDiagonal2 } from 'lucide-react
 import { apiFetch } from '../lib/apiBase';
 import { BUNDLED_LAUNCHER_ASSETS } from '../lib/bundledAssets';
 import { computeCastleSiegeSchedule } from '../lib/castleSiege';
-import { getRecentChatMessages, MAX_CHAT_MESSAGES } from '../lib/chatEngine';
+import {
+  CHAT_POLL_INTERVAL_MS,
+  getChatFeedSignature,
+  getRecentChatMessages,
+  MAX_CHAT_MESSAGES,
+  mergeChatWithPending,
+  validateChatInput,
+} from '../lib/chatEngine';
 import { computeCrc32Bytes, diffClientManifest, formatBytes } from '../lib/crc32';
 import { generateLauncherIni, resolveServerLinks } from '../lib/launcherIni';
 import { DEFAULT_MU_CLASS_ID, getMuClassById, type MuClassId } from '../lib/muClasses';
@@ -14,6 +21,7 @@ import {
   type ClientConfigFormat,
   createDefaultSettingsIni,
   detectClientConfigVersion,
+  inferClientConfigFormatFromFiles,
   parseSettingsIni,
   type SettingsIniConfig,
 } from '../lib/settingsIni';
@@ -53,14 +61,14 @@ interface LauncherClientViewProps {
   configFormatByServer: Record<string, ClientConfigFormat>;
   onSaveServerRootConfig: (serverId: string, cfg: RootConfigIni) => void;
   onSaveServerSettingsIni: (serverId: string, cfg: SettingsIniConfig) => void;
-  onSaveConfigFormat: (serverId: string, fmt: ClientConfigFormat) => void;
+  onSaveConfigFormat: (serverId: string, fmt: ClientConfigFormat | null) => void;
   onSaveOptions: (
     nextOpts: ClientOptions,
     nextRootConfig: RootConfigIni,
     nextSettingsIni?: SettingsIniConfig,
     nextFormat?: ClientConfigFormat
   ) => void;
-  onOpenOptions: () => void;
+  onOpenOptions: (detectedFormat?: ClientConfigFormat) => void;
   onRefreshState: () => Promise<void>;
 }
 
@@ -106,16 +114,14 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
   const activeRootConfig = rootConfigByServer[srv.id] ?? srv.rootConfigIni;
   const activeSettingsIni =
     settingsIniByServer[srv.id] ?? srv.settingsIni ?? createDefaultSettingsIni();
-  const activeConfigFormat: ClientConfigFormat =
-    configFormatByServer[srv.id] ??
-    srv.clientConfigFormat ??
-    (srv.id === 'srv-season6' ? 'settings_ini_s6' : 'config_ini_v4');
 
   const [imgFailedMap, setImgFailedMap] = useState<Record<string, boolean>>({});
   const [lolTab, setLolTab] = useState<LolClientTab>('home');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [iniOpen, setIniOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [railExpanded, setRailExpanded] = useState(false);
+  const [selectedNewsId, setSelectedNewsId] = useState<string | null>(null);
 
   const [viewport, setViewport] = useState(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1440,
@@ -299,9 +305,9 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     return generateLauncherIni(state, origin, srv.id);
   });
 
-  // Game Chat State (Last 30 Messages)
+  // Game Chat State (Last 30 Messages + 1s Live WebServer Polling & Delivery Verification)
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() =>
-    getRecentChatMessages(srv.chatMessages ?? [], MAX_CHAT_MESSAGES)
+    mergeChatWithPending(srv.chatMessages ?? [], [], false)
   );
   const [chatDiscord, setChatDiscord] = useState<Omit<DiscordConfig, 'webhookUrl'> | DiscordConfig>(
     srv.discord
@@ -309,37 +315,56 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
   const [sendingChat, setSendingChat] = useState(false);
   const [chatError, setChatError] = useState('');
   const [discordNotice, setDiscordNotice] = useState('');
+  const [chatSyncOnline, setChatSyncOnline] = useState<boolean>(false);
+  const chatPollInFlightRef = useRef(false);
 
   useEffect(() => {
-    setChatMessages(getRecentChatMessages(srv.chatMessages ?? [], MAX_CHAT_MESSAGES));
+    setChatMessages((prev) => {
+      const next = mergeChatWithPending(srv.chatMessages ?? [], prev, false);
+      return getChatFeedSignature(next) === getChatFeedSignature(prev) ? prev : next;
+    });
     setChatDiscord(srv.discord);
     setChatError('');
     setDiscordNotice('');
   }, [srv.id, srv.chatMessages, srv.discord]);
 
   const fetchChat = useCallback(async () => {
+    if (chatPollInFlightRef.current) return;
+    chatPollInFlightRef.current = true;
+    const requestedServerId = srv.id;
     try {
-      const res = await apiFetch(`/api/servers/${srv.id}/chat`);
-      if (!res.ok) return;
+      const res = await apiFetch(`/api/servers/${requestedServerId}/chat`);
+      if (!res.ok) {
+        setChatSyncOnline(false);
+        return;
+      }
       const data = (await res.json()) as {
         messages: ChatMessage[];
         discord: Omit<DiscordConfig, 'webhookUrl'>;
       };
       if (Array.isArray(data.messages)) {
-        setChatMessages(getRecentChatMessages(data.messages, MAX_CHAT_MESSAGES));
+        setChatMessages((prev) => {
+          const next = mergeChatWithPending(data.messages, prev, true);
+          return getChatFeedSignature(next) === getChatFeedSignature(prev) ? prev : next;
+        });
       }
       if (data.discord) {
         setChatDiscord(data.discord);
       }
+      setChatSyncOnline(true);
     } catch {
-      // Keep cached chat messages if offline
+      setChatSyncOnline(false);
+    } finally {
+      chatPollInFlightRef.current = false;
     }
   }, [srv.id]);
 
   useEffect(() => {
-    fetchChat();
+    void fetchChat();
     if (lolTab !== 'chat') return;
-    const timer = setInterval(fetchChat, 6000);
+    const timer = setInterval(() => {
+      void fetchChat();
+    }, CHAT_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [fetchChat, lolTab]);
 
@@ -410,6 +435,18 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     installDir: srv.defaultInstallDir,
   };
   const currentLocalFiles = filesByServer[srv.id] ?? {};
+  const inferredConfig = useMemo(
+    () =>
+      inferClientConfigFormatFromFiles({
+        manualFormat: configFormatByServer[srv.id],
+        localFileNames: Object.keys(currentLocalFiles),
+        serverId: srv.id,
+        shortCode: srv.shortCode,
+        seasonLabel: srv.config.seasonLabel,
+      }),
+    [configFormatByServer, currentLocalFiles, srv.id, srv.shortCode, srv.config.seasonLabel]
+  );
+  const activeConfigFormat = inferredConfig.format;
 
   const [zipExtractPct, setZipExtractPct] = useState(0);
   const [phase, setPhase] = useState<AutoUpdatePhase>(() =>
@@ -570,13 +607,13 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
         await new Promise((r) => setTimeout(r, 60));
       }
 
-      if (detectedFormatFromZip) {
+      if (detectedFormatFromZip && !configFormatByServer[targetSrvId]) {
         onSaveConfigFormat(targetSrvId, detectedFormatFromZip);
       }
-      if (extractedRootCfg) {
+      if (extractedRootCfg && !rootConfigByServer[targetSrvId]) {
         onSaveServerRootConfig(targetSrvId, extractedRootCfg);
       }
-      if (extractedSettingsIni) {
+      if (extractedSettingsIni && !settingsIniByServer[targetSrvId]) {
         onSaveServerSettingsIni(targetSrvId, extractedSettingsIni);
       }
 
@@ -734,42 +771,104 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
     author: string,
     channel: ChatChannel,
     text: string,
-    characterClassId: MuClassId
+    characterClassId: MuClassId,
+    retryTargetId?: string
   ): Promise<boolean> => {
     setChatError('');
     setDiscordNotice('');
+    const validationErr = validateChatInput(author, text);
+    if (validationErr) {
+      setChatError(validationErr);
+      return false;
+    }
+
     setSendingChat(true);
     const cls = getMuClassById(characterClassId);
+    const clientMessageId =
+      retryTargetId || `cmsg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const optimisticMsg: ChatMessage = {
+      id: clientMessageId,
+      clientMessageId,
+      serverId: srv.id,
+      author: author.trim(),
+      role: 'player',
+      channel,
+      characterClassId: cls.id,
+      characterClass: cls.name,
+      text: text.trim(),
+      timestamp: new Date().toISOString(),
+      source: 'launcher',
+      verifiedByServer: false,
+      deliveryStatus: 'sending',
+    };
+
+    setChatMessages((prev) => {
+      const withoutRetry = prev.filter(
+        (m) => m.id !== clientMessageId && m.clientMessageId !== clientMessageId
+      );
+      return getRecentChatMessages([...withoutRetry, optimisticMsg], MAX_CHAT_MESSAGES);
+    });
+
     try {
       const res = await apiFetch(`/api/servers/${srv.id}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          author,
+          author: author.trim(),
           channel,
-          text,
+          text: text.trim(),
           characterClassId: cls.id,
           characterClass: cls.name,
+          clientMessageId,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setChatError(data.error || 'Unable to send message.');
+        setChatMessages((prev) =>
+          prev.map((m) =>
+            m.id === clientMessageId || m.clientMessageId === clientMessageId
+              ? { ...m, deliveryStatus: 'failed', verifiedByServer: false }
+              : m
+          )
+        );
+        setChatSyncOnline(false);
+        setChatError(data.error || 'Message could not be delivered through WebServer.');
         return false;
       }
       if (Array.isArray(data.messages)) {
-        setChatMessages(getRecentChatMessages(data.messages, MAX_CHAT_MESSAGES));
+        const verified = data.verifiedByServer !== false;
+        setChatMessages((prev) => mergeChatWithPending(data.messages, prev, verified));
       }
+      setChatSyncOnline(true);
       if (data.discordRelayed) {
         setDiscordNotice(`Sent to ${chatDiscord.channelName} on Discord.`);
       }
       return true;
     } catch {
-      setChatError('Unable to reach Game Chat server.');
+      setChatMessages((prev) =>
+        prev.map((m) =>
+          m.id === clientMessageId || m.clientMessageId === clientMessageId
+            ? { ...m, deliveryStatus: 'failed', verifiedByServer: false }
+            : m
+        )
+      );
+      setChatSyncOnline(false);
+      setChatError('Unable to reach WebServer — message saved locally only.');
       return false;
     } finally {
       setSendingChat(false);
     }
+  };
+
+  const handleRetryChatMessage = async (msg: ChatMessage) => {
+    await handleSendChatMessage(
+      msg.author,
+      msg.channel,
+      msg.text,
+      msg.characterClassId ?? DEFAULT_MU_CLASS_ID,
+      msg.clientMessageId || msg.id
+    );
   };
 
   const castleSiegeSchedule = useMemo(
@@ -862,7 +961,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
   const effectiveHeight = windowCfg.maximized
     ? maxFitH
     : Math.max(MIN_WINDOW_HEIGHT, Math.min(maxFitH, windowCfg.height));
-  const isCompactRail = isDesktopFrame && effectiveWidth <= 1060;
+  const isCompactRail = isDesktopFrame && !railExpanded;
 
   return (
     <div className="mx-auto flex w-full flex-col items-center px-3 py-2.5 sm:px-4">
@@ -873,11 +972,13 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
           style={isDesktopFrame ? { width: `${effectiveWidth}px`, height: `${effectiveHeight}px` } : undefined}
           className="relative z-10 flex w-full flex-col overflow-hidden rounded-[15px] bg-[#090B11]"
         >
-          {/* Gothic Dark Fantasy Castles Backdrop Layer */}
+          {/* Gothic Dark Fantasy Castles Backdrop Layer (fills full window in compact mode; stops cleanly at News sidebar border when expanded) */}
           <div
             data-testid="launcher-castles-backdrop"
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-0 overflow-hidden select-none"
+            className={`pointer-events-none absolute inset-y-0 left-0 z-0 overflow-hidden select-none ${
+              isDesktopFrame && railExpanded ? 'right-[258px] lg:right-[272px]' : 'right-0'
+            }`}
           >
             <img
               src="/assets/aistudio/bg_image_launcher_d0058289.jpg"
@@ -898,7 +999,7 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
               <span data-testid="window-size-readout" className="tabular-nums text-[#A8C7FA]">
                 {windowCfg.maximized
                   ? `Maximized (${effectiveWidth}×${effectiveHeight})`
-                  : `${windowCfg.width}×${windowCfg.height}${isCompactRail ? ' · Compact' : ''}`}
+                  : `${windowCfg.width}×${windowCfg.height}`}
               </span>
             </div>
 
@@ -970,7 +1071,10 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
                 lolTab={lolTab}
                 discordEnabled={chatDiscord.enabled}
                 discordInviteUrl={resolveServerLinks(srv.config, chatDiscord).discordUrl}
-                onSelectLolTab={setLolTab}
+                onSelectLolTab={(tab) => {
+                  if (tab === 'news') setSelectedNewsId(null);
+                  setLolTab(tab);
+                }}
                 onOpenOptions={() => setLolTab((prev) => (prev === 'config' ? 'home' : 'config'))}
                 onOpenIni={() => setIniOpen(true)}
                 onReplaySetup={handleReplayLauncherSetup}
@@ -995,11 +1099,21 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
                     installs={installs}
                     castleSiegeSchedule={castleSiegeSchedule}
                     liveStatus={liveStatusByServer[srv.id] ?? null}
-                    onSelectServer={onSelectServer}
+                    onSelectServer={(nextId) => {
+                      setSelectedNewsId(null);
+                      onSelectServer(nextId);
+                    }}
                   />
                 )}
 
-                {lolTab === 'news' && <PatchNotesTabPanel news={srv.news} />}
+                {lolTab === 'news' && (
+                  <PatchNotesTabPanel
+                    news={srv.news}
+                    selectedNewsId={selectedNewsId}
+                    onSelectNews={setSelectedNewsId}
+                    serverName={srv.config.serverName}
+                  />
+                )}
 
                 {lolTab === 'chat' && (
                   <GameChatTabPanel
@@ -1009,10 +1123,12 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
                     defaultAuthor={clientOptions.rememberAccount}
                     selectedClassId={clientOptions.characterClassId ?? DEFAULT_MU_CLASS_ID}
                     sending={sendingChat}
+                    syncOnline={chatSyncOnline}
                     chatError={chatError}
                     discordNotice={discordNotice}
                     onOpenProfilePicker={() => setProfileModalOpen(true)}
                     onSendMessage={handleSendChatMessage}
+                    onRetryMessage={handleRetryChatMessage}
                   />
                 )}
 
@@ -1024,10 +1140,12 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
                     rootConfig={activeRootConfig}
                     settingsIni={activeSettingsIni}
                     configFormat={activeConfigFormat}
+                    isManualFormat={Boolean(configFormatByServer[srv.id])}
+                    autoDetectedLabel={inferredConfig.label}
                     mainExe={srv.mainExe}
                     onChangeConfigFormat={(fmt) => onSaveConfigFormat(srv.id, fmt)}
                     onSave={onSaveOptions}
-                    onOpenAdvancedModal={onOpenOptions}
+                    onOpenAdvancedModal={() => onOpenOptions(activeConfigFormat)}
                     onBackHome={() => setLolTab('home')}
                   />
                 )}
@@ -1039,7 +1157,10 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
                 phase={phase}
                 progressPct={progressPct}
                 statusLine={dockStatusLine}
-                onOpenPatchNotes={() => setLolTab('news')}
+                onOpenPatchNotes={() => {
+                  setSelectedNewsId(null);
+                  setLolTab('news');
+                }}
                 onOpenChat={() => setLolTab('chat')}
               />
             </div>
@@ -1056,10 +1177,18 @@ export const LauncherClientView: React.FC<LauncherClientViewProps> = ({
               compactRail={isCompactRail}
               onHeroError={() => setImgFailedMap((p) => ({ ...p, [srv.id]: true }))}
               onEditProfile={() => setProfileModalOpen(true)}
-              onReadMore={() => setLolTab('news')}
+              onReadMore={() => {
+                setSelectedNewsId(null);
+                setLolTab('news');
+              }}
+              onSelectNewsItem={(newsId) => {
+                setSelectedNewsId(newsId);
+                setLolTab('news');
+              }}
               onSelectHome={() => setLolTab('home')}
               onOpenChat={() => setLolTab('chat')}
-              onExpandRail={() => applyWindowPreset(1280, 800, false)}
+              onExpandRail={() => setRailExpanded(true)}
+              onCollapseRail={() => setRailExpanded(false)}
               websiteUrl={resolveServerLinks(srv.config, chatDiscord).portalUrl}
               discordUrl={resolveServerLinks(srv.config, chatDiscord).discordUrl}
             />

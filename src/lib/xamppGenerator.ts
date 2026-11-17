@@ -646,16 +646,18 @@ function build_launcher_ini_text(array $state, array $srv, string $base): string
     foreach ($servers as $idx => $item) {
         $out .= "Server{$idx}={$item['id']}\\r\\n";
     }
-    foreach ($servers as $item) {
+    foreach ($servers as $idx => $item) {
         $c = $item['config'] ?? [];
         $sWeb = resolve_external_link((string)($c['websiteUrl'] ?? ''), 'https://aethelgardmu.net', '');
         $sReg = resolve_external_link((string)($c['registerUrl'] ?? ''), $sWeb, '/register');
         $sStore = resolve_external_link((string)($c['storeUrl'] ?? ''), $sWeb, '/store');
         $sRank = resolve_external_link((string)($c['rankingsUrl'] ?? ''), $sWeb, '/rankings');
         $sDisc = resolve_external_link((string)($item['discord']['inviteUrl'] ?? ($c['discordUrl'] ?? '')), $sWeb, '');
+        $defaultClr = ($idx % 3 === 0) ? 'blue' : (($idx % 3 === 1) ? 'indigo' : 'gold');
         $out .= "\\r\\n[Server.{$item['id']}]\\r\\n";
         $out .= "Name=" . ($c['serverName'] ?? $item['id']) . "\\r\\n";
         $out .= "ShortCode=" . ($item['shortCode'] ?? $item['id']) . "\\r\\n";
+        $out .= "CardColor=" . ($item['cardColor'] ?? $defaultClr) . "\\r\\n";
         $out .= "Season=" . ($c['seasonLabel'] ?? '') . "\\r\\n";
         $out .= "InstallDir=" . ($item['defaultInstallDir'] ?? '') . "\\r\\n";
         $out .= "ClientZipUrl={$base}/api/servers/{$item['id']}/client-package.zip\\r\\n";
@@ -958,16 +960,30 @@ switch ($route) {
         $zip = new ZipArchive();
         $zip->open($tmp, ZipArchive::OVERWRITE);
         $srvDir = UPDATES_DIR . '/' . $srv['id'];
+        $hasClientIni = false;
         foreach (($srv['patches'] ?? []) as $p) {
             $rel = sanitize_rel_path($p['relativePath']);
+            $lowerRel = strtolower($rel);
+            if ($lowerRel === 'config.ini' || $lowerRel === 'settings.ini') $hasClientIni = true;
             $disk = $srvDir . '/' . $rel;
             if (is_file($disk)) $zip->addFile($disk, $rel);
             else $zip->addFromString($rel, $p['content'] ?? $rel);
         }
-        if (($srv['clientConfigFormat'] ?? '') === 'settings_ini_s6') {
-            $zip->addFromString('Settings.ini', serialize_settings_ini($srv['settingsIni'] ?? []));
-        } else {
-            $zip->addFromString('config.ini', serialize_config_ini($srv['rootConfigIni'] ?? []));
+        if (is_file($srvDir . '/config.ini')) {
+            $zip->addFile($srvDir . '/config.ini', 'config.ini');
+            $hasClientIni = true;
+        }
+        if (is_file($srvDir . '/Settings.ini')) {
+            $zip->addFile($srvDir . '/Settings.ini', 'Settings.ini');
+            $hasClientIni = true;
+        }
+        if (!$hasClientIni) {
+            $isS6Demo = ($srv['id'] ?? '') === 'srv-season6' || stripos((string)($srv['shortCode'] ?? ''), 'S6') !== false;
+            if ($isS6Demo) {
+                $zip->addFromString('Settings.ini', serialize_settings_ini($srv['settingsIni'] ?? []));
+            } else {
+                $zip->addFromString('config.ini', serialize_config_ini($srv['rootConfigIni'] ?? []));
+            }
         }
         $zip->close();
         header('Content-Type: application/zip');
@@ -1075,10 +1091,14 @@ switch ($route) {
     case 'chat':
         if (!$srv) json_out(['error' => 'Server not found.'], 404);
         if ($method === 'GET') {
-            $msgs = recent_chat($srv['chatMessages'] ?? []);
+            $msgs = array_map(function ($m) {
+                $m['verifiedByServer'] = true;
+                $m['deliveryStatus'] = 'verified';
+                return $m;
+            }, recent_chat($srv['chatMessages'] ?? []));
             $disc = $srv['discord'] ?? [];
             unset($disc['webhookUrl']);
-            json_out(['messages' => $msgs, 'discord' => $disc]);
+            json_out(['messages' => $msgs, 'discord' => $disc, 'serverTime' => gmdate('c')]);
         }
         if ($method === 'POST') {
             $author = trim((string)($body['author'] ?? 'Adventurer'));
@@ -1086,6 +1106,7 @@ switch ($route) {
             $channel = (string)($body['channel'] ?? 'Global');
             $classId = trim((string)($body['characterClassId'] ?? 'dark-knight'));
             $className = trim((string)($body['characterClass'] ?? 'Dark Knight'));
+            $clientMsgId = substr((string)preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($body['clientMessageId'] ?? '')), 0, 48);
             if (strlen($author) < 2 || strlen($text) === 0 || strlen($text) > 240) {
                 json_out(['error' => 'Author (2-24 chars) and message (1-240 chars) required.'], 400);
             }
@@ -1100,11 +1121,21 @@ switch ($route) {
                 'text' => $text,
                 'timestamp' => gmdate('c'),
                 'source' => 'launcher',
+                'verifiedByServer' => true,
+                'deliveryStatus' => 'verified',
             ];
+            if ($clientMsgId !== '') {
+                $msg['clientMessageId'] = $clientMsgId;
+            }
             $relayed = false;
             foreach ($state['servers'] as &$item) {
                 if ($item['id'] === $srv['id']) {
-                    $item['chatMessages'] = recent_chat(array_merge($item['chatMessages'] ?? [], [$msg]));
+                    $merged = recent_chat(array_merge($item['chatMessages'] ?? [], [$msg]));
+                    $item['chatMessages'] = array_map(function ($m) {
+                        $m['verifiedByServer'] = true;
+                        $m['deliveryStatus'] = 'verified';
+                        return $m;
+                    }, $merged);
                     if (!empty($item['discord']['enabled']) && !empty($item['discord']['bridgeChatToDiscord']) && !empty($item['discord']['webhookUrl'])) {
                         $res = post_discord_webhook($item['discord']['webhookUrl'], [
                             'username' => $item['config']['serverName'] . ' Launcher',
@@ -1117,7 +1148,7 @@ switch ($route) {
                 }
             }
             save_state($state);
-            json_out(['messages' => $updated ?? [], 'discordRelayed' => $relayed]);
+            json_out(['messages' => $updated ?? [], 'savedMessage' => $msg, 'verifiedByServer' => true, 'discordRelayed' => $relayed]);
         }
         break;
 
@@ -1136,16 +1167,22 @@ switch ($route) {
             'text' => substr($text, 0, 240),
             'timestamp' => gmdate('c'),
             'source' => 'discord',
+            'verifiedByServer' => true,
+            'deliveryStatus' => 'verified',
         ];
         foreach ($state['servers'] as &$item) {
             if ($item['id'] === $srv['id']) {
-                $item['chatMessages'] = recent_chat(array_merge($item['chatMessages'] ?? [], [$msg]));
+                $item['chatMessages'] = array_map(function ($m) {
+                    $m['verifiedByServer'] = true;
+                    $m['deliveryStatus'] = 'verified';
+                    return $m;
+                }, recent_chat(array_merge($item['chatMessages'] ?? [], [$msg])));
                 $updated = $item['chatMessages'];
                 break;
             }
         }
         save_state($state);
-        json_out(['messages' => $updated ?? []]);
+        json_out(['messages' => $updated ?? [], 'verifiedByServer' => true]);
         break;
 
     case 'discord_widget':
@@ -1177,7 +1214,8 @@ switch ($route) {
         $g = $rootCfg['graphics'] ?? [];
         $presetMap = [0 => 'Low', 1 => 'Medium', 2 => 'High', 3 => 'Ultra'];
         $presetIdx = (int)($g['GraphicsPreset'] ?? 2);
-        $cfgFmt = (string)($body['configFormat'] ?? $srv['clientConfigFormat'] ?? 'config_ini_v4');
+        $isS6Default = ($srv['id'] ?? '') === 'srv-season6' || stripos((string)($srv['shortCode'] ?? ''), 'S6') !== false;
+        $cfgFmt = (string)($body['configFormat'] ?? ($isS6Default ? 'settings_ini_s6' : 'config_ini_v4'));
         $isS6 = $cfgFmt === 'settings_ini_s6';
         json_out([
             'allowed' => !$maint,
@@ -1218,6 +1256,58 @@ switch ($route) {
         ], $maint ? 403 : 200);
         break;
 
+    case 'admin_network':
+        $nextNet = trim((string)($body['networkName'] ?? ($state['networkName'] ?? '')));
+        if ($nextNet === '') json_out(['error' => 'Network name required.'], 400);
+        $state['networkName'] = substr($nextNet, 0, 64);
+        if (!empty($body['activeServerId'])) {
+            $reqAct = trim((string)$body['activeServerId']);
+            $actFound = false;
+            foreach ($state['servers'] as $candidate) {
+                if ($candidate['id'] === $reqAct) { $actFound = true; break; }
+            }
+            if (!$actFound) json_out(['error' => 'Server not found.'], 404);
+            $state['activeServerId'] = $reqAct;
+        }
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_state_export':
+        $safe = $state;
+        foreach ($safe['servers'] as &$s) {
+            if (!empty($s['discord']['webhookUrl'])) {
+                $s['discord']['webhookUrl'] = '***CONFIGURED***';
+            }
+        }
+        unset($s);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="MuOnline-webserver-state.json"');
+        echo json_encode($safe, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        exit;
+
+    case 'admin_state_import':
+        if (empty($body['servers']) || !is_array($body['servers'])) {
+            json_out(['error' => 'Invalid WebServer backup JSON: servers array required.'], 400);
+        }
+        $prevHooks = [];
+        foreach (($state['servers'] ?? []) as $ps) {
+            $prevHooks[$ps['id']] = (string)($ps['discord']['webhookUrl'] ?? '');
+        }
+        foreach ($body['servers'] as &$impSrv) {
+            if (isset($impSrv['discord']['webhookUrl']) && $impSrv['discord']['webhookUrl'] === '***CONFIGURED***') {
+                $impSrv['discord']['webhookUrl'] = $prevHooks[$impSrv['id']] ?? '';
+            }
+        }
+        unset($impSrv);
+        if (!empty($body['networkName'])) $state['networkName'] = trim((string)$body['networkName']);
+        if (!empty($body['activeServerId'])) $state['activeServerId'] = trim((string)$body['activeServerId']);
+        $state['servers'] = array_values($body['servers']);
+        if (isset($body['launcherUpdate'])) $state['launcherUpdate'] = $body['launcherUpdate'];
+        save_state($state);
+        json_out($state);
+        break;
+
     case 'admin_active_server':
         $nextId = trim((string)($body['serverId'] ?? ''));
         $found = false;
@@ -1243,8 +1333,10 @@ switch ($route) {
         $clone = $baseSrv;
         $clone['id'] = $newId;
         $clone['shortCode'] = strtoupper(trim((string)($body['shortCode'] ?? 'NEW')));
-        $clone['seasonBadge'] = (string)($body['seasonLabel'] ?? $clone['seasonBadge']);
-        $clone['tagline'] = (string)($body['tagline'] ?? $clone['tagline']);
+        $nextClr = trim((string)($body['cardColor'] ?? ''));
+        $clone['cardColor'] = $nextClr !== '' ? substr($nextClr, 0, 24) : ['blue', 'indigo', 'gold'][count($state['servers']) % 3];
+        $clone['seasonBadge'] = (string)($body['seasonLabel'] ?? ($clone['seasonBadge'] ?? ''));
+        $clone['tagline'] = (string)($body['tagline'] ?? ($clone['tagline'] ?? ''));
         $clone['config']['serverName'] = $name;
         $clone['config']['connectServerHost'] = $host;
         $clone['config']['connectServerPort'] = $port > 0 ? $port : 44405;
@@ -1275,8 +1367,15 @@ switch ($route) {
                 json_out(['error' => "Invalid URL scheme for {$lk}."], 400);
             }
         }
+        $nextShort = isset($body['shortCode']) ? trim((string)$body['shortCode']) : '';
+        $nextHero = isset($body['heroAssetName']) ? basename(trim((string)$body['heroAssetName'])) : '';
+        $nextCardColor = isset($body['cardColor']) ? trim((string)$body['cardColor']) : '';
+        unset($body['shortCode'], $body['heroAssetName'], $body['cardColor']);
         foreach ($state['servers'] as &$item) {
             if ($item['id'] === $srv['id']) {
+                if ($nextShort !== '') $item['shortCode'] = substr($nextShort, 0, 20);
+                if ($nextHero !== '') $item['heroAssetName'] = $nextHero;
+                if ($nextCardColor !== '') $item['cardColor'] = substr($nextCardColor, 0, 24);
                 $item['config'] = array_merge($item['config'], $body);
                 foreach (['websiteUrl', 'discordUrl', 'registerUrl', 'storeUrl', 'rankingsUrl'] as $lk) {
                     if (isset($item['config'][$lk])) {
@@ -1344,6 +1443,7 @@ switch ($route) {
         if (!$srv) json_out(['error' => 'Server not found.'], 404);
         $title = trim((string)($body['title'] ?? ''));
         $summary = trim((string)($body['summary'] ?? ''));
+        $content = trim((string)($body['content'] ?? ''));
         if (!$title || !$summary) json_out(['error' => 'Title and summary required.'], 400);
         $newsItem = [
             'id' => 'news-' . bin2hex(random_bytes(4)),
@@ -1352,6 +1452,9 @@ switch ($route) {
             'summary' => $summary,
             'publishedAt' => gmdate('Y-m-d'),
         ];
+        if ($content !== '') {
+            $newsItem['content'] = $content;
+        }
         foreach ($state['servers'] as &$item) {
             if ($item['id'] === $srv['id']) {
                 array_unshift($item['news'], $newsItem);
@@ -1367,12 +1470,55 @@ switch ($route) {
         $itemId = (string)($_GET['itemId'] ?? '');
         foreach ($state['servers'] as &$item) {
             if ($item['id'] === $srv['id']) {
-                $item['news'] = array_values(array_filter($item['news'], function ($n) use ($itemId) {
-                    return $n['id'] !== $itemId;
-                }));
+                if ($method === 'PUT' || $method === 'PATCH') {
+                    foreach ($item['news'] as &$n) {
+                        if ($n['id'] === $itemId) {
+                            if (isset($body['title']) && trim((string)$body['title']) !== '') $n['title'] = trim((string)$body['title']);
+                            if (isset($body['category'])) $n['category'] = (string)$body['category'];
+                            if (isset($body['summary']) && trim((string)$body['summary']) !== '') $n['summary'] = trim((string)$body['summary']);
+                            if (array_key_exists('content', $body)) {
+                                $c = trim((string)($body['content'] ?? ''));
+                                if ($c !== '') $n['content'] = $c;
+                                else unset($n['content']);
+                            }
+                            break;
+                        }
+                    }
+                    unset($n);
+                } else {
+                    $item['news'] = array_values(array_filter($item['news'], function ($n) use ($itemId) {
+                        return $n['id'] !== $itemId;
+                    }));
+                }
                 break;
             }
         }
+        unset($item);
+        save_state($state);
+        json_out($state);
+        break;
+
+    case 'admin_realms':
+        if (!$srv) json_out(['error' => 'Server not found.'], 404);
+        $rName = trim((string)($body['name'] ?? ''));
+        if ($rName === '') json_out(['error' => 'Realm name required.'], 400);
+        $maxP = max(10, min(5000, (int)($body['maxPlayers'] ?? 350)));
+        $newRealm = [
+            'id' => $srv['id'] . '-r-' . bin2hex(random_bytes(3)),
+            'name' => substr($rName, 0, 48),
+            'subCode' => max(0, min(999, (int)($body['subCode'] ?? count($srv['realms'] ?? [])))),
+            'type' => (string)($body['type'] ?? 'PVP'),
+            'online' => !isset($body['online']) || (bool)$body['online'],
+            'playersOnline' => max(0, min($maxP, (int)($body['playersOnline'] ?? 0))),
+            'maxPlayers' => $maxP,
+        ];
+        foreach ($state['servers'] as &$item) {
+            if ($item['id'] === $srv['id']) {
+                $item['realms'][] = $newRealm;
+                break;
+            }
+        }
+        unset($item);
         save_state($state);
         json_out($state);
         break;
@@ -1382,14 +1528,28 @@ switch ($route) {
         $itemId = (string)($_GET['itemId'] ?? '');
         foreach ($state['servers'] as &$item) {
             if ($item['id'] === $srv['id']) {
-                foreach ($item['realms'] as &$realm) {
-                    if ($realm['id'] === $itemId && isset($body['online'])) {
-                        $realm['online'] = (bool)$body['online'];
+                if ($method === 'DELETE') {
+                    if (count($item['realms'] ?? []) <= 1) json_out(['error' => 'At least one realm must remain.'], 400);
+                    $item['realms'] = array_values(array_filter($item['realms'], function ($r) use ($itemId) {
+                        return $r['id'] !== $itemId;
+                    }));
+                } else {
+                    foreach ($item['realms'] as &$realm) {
+                        if ($realm['id'] === $itemId) {
+                            if (isset($body['name']) && trim((string)$body['name']) !== '') $realm['name'] = substr(trim((string)$body['name']), 0, 48);
+                            if (isset($body['subCode'])) $realm['subCode'] = max(0, min(999, (int)$body['subCode']));
+                            if (isset($body['type'])) $realm['type'] = (string)$body['type'];
+                            if (isset($body['maxPlayers'])) $realm['maxPlayers'] = max(10, min(5000, (int)$body['maxPlayers']));
+                            if (isset($body['playersOnline'])) $realm['playersOnline'] = max(0, min((int)$realm['maxPlayers'], (int)$body['playersOnline']));
+                            if (isset($body['online'])) $realm['online'] = (bool)$body['online'];
+                        }
                     }
+                    unset($realm);
                 }
                 break;
             }
         }
+        unset($item);
         save_state($state);
         json_out($state);
         break;

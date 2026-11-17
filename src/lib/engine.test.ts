@@ -40,6 +40,7 @@ import {
 import {
   buildMainExeCliArgs,
   buildRegistryEntries,
+  buildWebzenRegScript,
   bumpPatchVersion,
   evaluateLaunchPreflight,
   formatPatchListTxt,
@@ -62,6 +63,7 @@ import {
   applySettingsAntiLagPreset,
   detectClientConfigVersion,
   getSettingsPresetId,
+  inferClientConfigFormatFromFiles,
   parseSettingsIni,
   serializeSettingsIni,
 } from './settingsIni';
@@ -71,6 +73,11 @@ import {
   MU_CHARACTER_CLASSES,
   resolveMuClassId,
 } from './muClasses';
+import {
+  normalizeServerCardColor,
+  resolveServerColorTheme,
+  SERVER_COLOR_PRESETS,
+} from './serverColors';
 import { createInitialWebServerState, getActiveServer } from './seedState';
 import type { ChatMessage, LocalFileMap, WebServerState } from './types';
 
@@ -168,7 +175,7 @@ test('buildMainExeCliArgs interpolates host, port, and launch token', () => {
   assert.equal(cmd, 'connect /ucs.aethelgardmu.net /p44405 /tTK-9988');
 });
 
-test('buildRegistryEntries maps resolution, windowMode, colorDepth, and audio to Webzen DWORDs', () => {
+test('buildRegistryEntries maps resolution, windowMode, colorDepth, and audio to both Webzen Mu and Mu2 Registry', () => {
   const srv = getActiveServer(makeMockState());
   const entries = buildRegistryEntries(srv.mainExe, {
     resolution: '1920x1080',
@@ -181,15 +188,45 @@ test('buildRegistryEntries maps resolution, windowMode, colorDepth, and audio to
     rememberAccount: 'DarkKnight01',
   });
 
-  const byName = Object.fromEntries(entries.map((e) => [e.valueName, e]));
+  const muEntries = entries.filter((e) => e.keyPath === 'HKEY_CURRENT_USER\\Software\\Webzen\\Mu\\Config');
+  const mu2Entries = entries.filter((e) => e.keyPath === 'HKEY_CURRENT_USER\\Software\\Webzen\\Mu2\\Config');
+  assert.equal(muEntries.length, 10);
+  assert.equal(mu2Entries.length, 10);
+
+  const byName = Object.fromEntries(muEntries.map((e) => [e.valueName, e]));
   assert.equal(byName.Resolution.value, 6);
   assert.equal(byName.ResolutionWidth.value, 1920);
   assert.equal(byName.ResolutionHeight.value, 1080);
   assert.equal(byName.WindowMode.value, 1);
   assert.equal(byName.ColorDepth.value, 1);
-  assert.equal(byName.SoundOnOff.value, 0);
-  assert.equal(byName.MusicOnOff.value, 1);
+  assert.equal(byName.SoundOnOFF.value, 0);
+  assert.equal(byName.MusicOnOFF.value, 1);
+  assert.equal(byName.VolumeLevel.value, 8);
+  assert.equal(byName.LangSelection.value, 'Eng');
   assert.equal(byName.ID.value, 'DarkKnight01');
+
+  const mu2ByName = Object.fromEntries(mu2Entries.map((e) => [e.valueName, e]));
+  assert.equal(mu2ByName.SoundOnOFF.value, 0);
+  assert.equal(mu2ByName.MusicOnOFF.value, 1);
+
+  const regScript = buildWebzenRegScript(srv.mainExe, {
+    resolution: '3840x2160',
+    windowMode: false,
+    colorDepth: 32,
+    soundEnabled: true,
+    musicEnabled: true,
+    volumeLevel: 10,
+    language: 'Chs',
+    rememberAccount: '',
+  });
+  assert.match(regScript, /\[HKEY_CURRENT_USER\\Software\\Webzen\\Mu\\Config\]/);
+  assert.match(regScript, /\[HKEY_CURRENT_USER\\Software\\Webzen\\Mu2\\Config\]/);
+  assert.match(regScript, /"Resolution"=dword:00000008/);
+  assert.match(regScript, /"WindowMode"=dword:00000000/);
+  assert.match(regScript, /"MusicOnOFF"=dword:00000001/);
+  assert.match(regScript, /"SoundOnOFF"=dword:00000001/);
+  assert.match(regScript, /"VolumeLevel"=dword:0000000a/);
+  assert.match(regScript, /"LangSelection"="Chs"/);
 });
 
 test('evaluateLaunchPreflight blocks launch on maintenance mode or corrupted Main.dll', () => {
@@ -720,6 +757,8 @@ test('Settings.ini parser, serializer, presets, and client config version detect
   const state = makeMockState();
   const cs = generateLauncherCs(state, 'https://mu.example.com');
   assert.match(cs, /DetectClientConfigFormat/);
+  assert.match(cs, /ResolveClientIniTarget/);
+  assert.match(cs, /FindExistingIniFile/);
   assert.match(cs, /DetectIniSchemaFromText/);
   assert.match(cs, /ApplySettingsIni/);
   assert.match(cs, /_configFormatBtn/);
@@ -728,7 +767,6 @@ test('Settings.ini parser, serializer, presets, and client config version detect
   assert.match(cs, /_dockRankingsButton/);
   assert.equal(/_dockServerCombo/.test(cs), false);
   assert.equal(/"""/.test(cs), false, 'Generated C# must not contain broken unescaped triple quotes');
-  assert.match(cs, /"User = \\"" \+ _accountIdBox\.Text\.Trim\(\) \+ "\\""/);
   assert.match(cs, /"User = \\"" \+ accountUser \+ "\\""/);
 
   const bat = generateBuildBat(state);
@@ -1135,7 +1173,7 @@ test('Task A-D: client.zip helpers, Lexend TTF embedding, CastleSiege Event.dat,
   assert.match(cs, /new TcpClient\(\)/);
   assert.match(cs, /_connectServerOnline/);
   assert.match(cs, /remote\["castleSiege"\]/);
-  assert.match(cs, /SetBounds\(Math\.Max\(618, mainW - 180\), 32, 166, 26\)/);
+  assert.match(cs, /_dockOnlineLabel\.SetBounds\(statusPodX, dockPodY, statusPodW, 54\)/);
   assert.match(cs, /_dockOnlineText = "ONLINE"/);
   assert.match(cs, /dlg\.ClientSize = new Size\(648, 558\)/);
   assert.match(cs, /Width = 142, Height = 96/);
@@ -1256,7 +1294,391 @@ test('Deliverable B: Character-free transparent 32-bit RGBA castles background a
   assert.equal(/\bout\s+var\b/.test(cs), false, 'No C# 7+ inline out var allowed');
 });
 
+test('Compiler hardening: zero await in catch/finally, chunked Base64 literals, SimpleJsonCodec (net472 + net8), and 3-pod bottom dock', () => {
+  const state = makeMockState();
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  const csproj = generateCsproj(state);
+  const bat = generateBuildBat(state);
 
+  // 1. Chunked Base64 strings keep every line well under legacy csc.exe buffer limits
+  const lines = cs.split('\n');
+  let maxLen = 0;
+  for (const line of lines) {
+    if (line.length > maxLen) maxLen = line.length;
+  }
+  assert.equal(maxLen <= 2500, true, `Expected all Launcher.cs lines <= 2500 chars, got ${maxLen}`);
+  assert.match(cs, /EmbeddedAppIcoBase64\s*=\s*string\.Concat\(new string\[\]/);
+  assert.match(cs, /EmbeddedCastlesBgPngBase64\s*=\s*string\.Concat\(new string\[\]/);
 
+  // 2. Zero await inside catch/finally blocks (C# 5 csc.exe CS1985 prevention)
+  let depth = 0;
+  let inCatchOrFinally = false;
+  let blockDepth = -1;
+  const illegalAwaitLines: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const stripped = lines[i]
+      .replace(/"(?:\\.|[^"\\])*"/g, '""')
+      .replace(/'(?:\\.|[^'\\])*'/g, "''")
+      .replace(/\/\/.*$/, '');
+    if (/\b(?:catch|finally)\b/.test(stripped)) {
+      inCatchOrFinally = true;
+      blockDepth = depth;
+    }
+    for (const ch of stripped) {
+      if (ch === '{') depth++;
+      if (ch === '}') {
+        depth--;
+        if (inCatchOrFinally && depth === blockDepth) inCatchOrFinally = false;
+      }
+    }
+    if (inCatchOrFinally && /\bawait\b/.test(stripped)) {
+      illegalAwaitLines.push(i + 1);
+    }
+  }
+  assert.equal(depth, 0, `Unbalanced braces in Launcher.cs: final depth=${depth}`);
+  assert.deepEqual(illegalAwaitLines, [], 'C# 5 forbids await inside catch/finally blocks (CS1985)');
 
+  // 3. Self-contained JSON parser avoids System.Web.Extensions dependency (works on both net472 and net8.0-windows)
+  assert.match(cs, /internal sealed class SimpleJsonCodec/);
+  assert.equal(cs.includes('JavaScriptSerializer'), false);
+  assert.equal((cs + csproj + bat).includes('System.Web.Extensions'), false);
 
+  // 4. Hardened csproj and bat for Windows csc.exe + MSBuild fallback
+  assert.match(csproj, /Microsoft\.NETFramework\.ReferenceAssemblies/);
+  assert.match(csproj, /Condition="'\$\(TargetFramework\)' == 'net472'"/);
+  assert.match(bat, /Framework64\\v4\.0\.30319\\csc\.exe/);
+  assert.match(bat, /-p:TargetFramework=net8\.0-windows/);
+  assert.match(bat, /EmbeddedAppIcoBase64/);
+
+  // 5. Compact 3-pod modular bottom dock geometry
+  assert.match(cs, /int dockH = 76;/);
+  assert.match(cs, /int dockPodY = 11;/);
+  assert.match(cs, /Module 1 Pod Frame: Launch CTA \+ Readiness Progress/);
+  assert.match(cs, /Module 2 Pod Frame: Segmented Portal \+ Launcher Modules/);
+
+  // 6. Compact news-hidden rail is default across all resolutions; castle backdrop stops at News rail when expanded
+  assert.match(cs, /bool compactRail = !_railExpanded;/);
+  assert.match(cs, /int stageW = \(_railExpanded && _serverRail\.Width > 80\)/);
+  assert.match(cs, /CollapseRail/);
+});
+
+test('Full-Page News Article reader: multi-paragraph NewsItem.content across seedState, Launcher.cs, server.ts, and XAMPP PHP', () => {
+  const state = createInitialWebServerState();
+  for (const srv of state.servers) {
+    assert.ok(srv.news.length > 0, `Expected seeded news for ${srv.id}`);
+    for (const item of srv.news) {
+      assert.ok(item.content && item.content.length > item.summary.length, `Expected rich multi-paragraph content for ${item.id}`);
+      assert.match(item.content, /\n\n/);
+    }
+  }
+
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  assert.match(cs, /public string Content = "";/);
+  assert.match(cs, /Content = DictStr\(nr, "content", ""\)/);
+  assert.match(cs, /private int _selectedNewsIndex = -1;/);
+  assert.match(cs, /RebuildFullNewsReader/);
+  assert.match(cs, /< BACK TO ALL NEWS/);
+  assert.match(cs, /< NEWER/);
+  assert.match(cs, /OLDER >/);
+  assert.match(cs, /READ FULL  >/);
+
+  // Chunked Content literals keep all Launcher.cs lines strictly <= 2500 chars
+  const maxLen = Math.max(...cs.split('\n').map((l) => l.length));
+  assert.equal(maxLen <= 2500, true, `Expected max line <= 2500 chars, got ${maxLen}`);
+  assert.equal(/[^\x00-\x7F]/.test(cs), false, 'Launcher.cs must remain pure ASCII');
+
+  const apiPhp = generateXamppApiPhp(state);
+  assert.match(apiPhp, /\$content\s*=\s*trim\(\(string\)\(\$body\['content'\]\s*\?\?\s*''\)\)/);
+  assert.match(apiPhp, /'content'\s*=>\s*\$content/);
+  assert.equal(apiPhp.includes('str_ends_with'), false);
+
+  const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  assert.match(serverSource, /content\?: string/);
+});
+
+test('1-second live chat polling and WhatsApp-style WebServer delivery verification across chatEngine, server.ts, XAMPP PHP, and Launcher.cs', async () => {
+  const {
+    CHAT_POLL_INTERVAL_MS,
+    getChatFeedSignature,
+    mergeChatWithPending,
+  } = await import('./chatEngine');
+
+  assert.equal(CHAT_POLL_INTERVAL_MS, 1000);
+
+  const localPending: ChatMessage[] = [
+    {
+      id: 'cmsg-pending-1',
+      clientMessageId: 'cmsg-pending-1',
+      serverId: 'srv-seasonx',
+      author: 'DarkLord99',
+      role: 'player',
+      channel: 'Global',
+      text: 'Hello everyone!',
+      timestamp: '2026-11-17T12:00:01.000Z',
+      source: 'launcher',
+      verifiedByServer: false,
+      deliveryStatus: 'sending',
+    },
+    {
+      id: 'cmsg-failed-2',
+      clientMessageId: 'cmsg-failed-2',
+      serverId: 'srv-seasonx',
+      author: 'DarkLord99',
+      role: 'player',
+      channel: 'Trade',
+      text: 'Offline attempt',
+      timestamp: '2026-11-17T12:00:02.000Z',
+      source: 'launcher',
+      verifiedByServer: false,
+      deliveryStatus: 'failed',
+    },
+  ];
+
+  // 1. Before server confirms cmsg-pending-1, both local pending & failed remain alongside verified server messages
+  const mergedBeforeConfirm = mergeChatWithPending(
+    [
+      {
+        id: 'chat-srv-1',
+        serverId: 'srv-seasonx',
+        author: 'ElfQueen',
+        role: 'player',
+        channel: 'Global',
+        text: 'Welcome!',
+        timestamp: '2026-11-17T12:00:00.000Z',
+        source: 'launcher',
+      },
+    ],
+    localPending,
+    true
+  );
+  assert.equal(mergedBeforeConfirm.length, 3);
+  assert.equal(mergedBeforeConfirm[0].deliveryStatus, 'verified');
+  assert.equal(mergedBeforeConfirm[0].verifiedByServer, true);
+  assert.equal(mergedBeforeConfirm[1].deliveryStatus, 'sending');
+  assert.equal(mergedBeforeConfirm[2].deliveryStatus, 'failed');
+
+  // 2. Once WebServer echoes back cmsg-pending-1 with verifiedByServer, duplicate optimistic copy collapses into the single verified row
+  const mergedAfterConfirm = mergeChatWithPending(
+    [
+      {
+        id: 'chat-srv-1',
+        serverId: 'srv-seasonx',
+        author: 'ElfQueen',
+        role: 'player',
+        channel: 'Global',
+        text: 'Welcome!',
+        timestamp: '2026-11-17T12:00:00.000Z',
+        source: 'launcher',
+      },
+      {
+        id: 'chat-srv-2',
+        clientMessageId: 'cmsg-pending-1',
+        serverId: 'srv-seasonx',
+        author: 'DarkLord99',
+        role: 'player',
+        channel: 'Global',
+        text: 'Hello everyone!',
+        timestamp: '2026-11-17T12:00:01.200Z',
+        source: 'launcher',
+      },
+    ],
+    mergedBeforeConfirm,
+    true
+  );
+  assert.equal(mergedAfterConfirm.length, 3);
+  assert.equal(mergedAfterConfirm[1].id, 'chat-srv-2');
+  assert.equal(mergedAfterConfirm[1].deliveryStatus, 'verified');
+  assert.equal(mergedAfterConfirm[1].verifiedByServer, true);
+  assert.equal(mergedAfterConfirm[2].deliveryStatus, 'failed');
+  assert.notEqual(
+    getChatFeedSignature(mergedBeforeConfirm),
+    getChatFeedSignature(mergedAfterConfirm)
+  );
+
+  // 3. Server & PHP mark messages verifiedByServer + deliveryStatus = 'verified'
+  const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  assert.match(serverSource, /verifiedByServer:\s*true/);
+  assert.match(serverSource, /deliveryStatus:\s*'verified'/);
+  assert.match(serverSource, /cleanClientMessageId/);
+
+  const state = makeMockState();
+  const apiPhp = generateXamppApiPhp(state);
+  assert.match(apiPhp, /'verifiedByServer'\s*=>\s*true/);
+  assert.match(apiPhp, /'deliveryStatus'\s*=>\s*'verified'/);
+
+  // 4. Launcher.cs polls chat every 1s and renders WhatsApp-style checkmarks cleanly in pure ASCII
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  assert.equal(/_chatPollTicks/.test(cs), false, 'Launcher.cs should poll every 1s tick directly instead of 8s throttle');
+  assert.match(cs, /LIVE 1s SYNC/);
+  assert.match(cs, /\\u2713\\u2713/);
+  assert.match(cs, /\[! LOCAL ONLY\]/);
+  assert.match(cs, /ComputeChatSignature/);
+  assert.equal(/[^\x00-\x7F]/.test(cs), false, 'Launcher.cs must remain pure ASCII');
+});
+
+test('WebServer isolation and launcher-only config.ini vs Settings.ini autodetection', () => {
+  assert.equal(mapApiPathToPhpQuery('/api/admin/network'), 'api.php?route=admin_network');
+  assert.equal(mapApiPathToPhpQuery('/api/admin/state/export'), 'api.php?route=admin_state_export');
+  assert.equal(mapApiPathToPhpQuery('/api/admin/state/import'), 'api.php?route=admin_state_import');
+  assert.equal(
+    mapApiPathToPhpQuery('/api/admin/servers/srv-seasonx/realms'),
+    'api.php?route=admin_realms&serverId=srv-seasonx'
+  );
+  assert.equal(
+    mapApiPathToPhpQuery('/api/admin/servers/srv-seasonx/client-defaults').includes('admin_client_defaults'),
+    false
+  );
+
+  // Client-side file autodetection (case-insensitive Settings.ini vs config.ini, content schema, and overrides)
+  assert.equal(
+    inferClientConfigFormatFromFiles({
+      localFileNames: ['main.exe', 'Settings.ini', 'Data/Player/player.bmd'],
+      serverId: 'srv-custom',
+      shortCode: 'CUSTOM',
+      seasonLabel: 'Season X',
+    }).format,
+    'settings_ini_s6'
+  );
+  assert.equal(
+    inferClientConfigFormatFromFiles({
+      localFileNames: ['main.exe', 'Config.ini', 'Data/Local/Eng/text.bmd'],
+      serverId: 'srv-season6',
+      shortCode: 'S6E3',
+      seasonLabel: 'Season 6',
+    }).format,
+    'config_ini_v4'
+  );
+  assert.equal(
+    inferClientConfigFormatFromFiles({
+      manualFormat: 'config_ini_v4',
+      localFileNames: ['Settings.ini'],
+      serverId: 'srv-season6',
+    }).source,
+    'override'
+  );
+  assert.equal(
+    inferClientConfigFormatFromFiles({
+      localFileNames: ['main.exe'],
+      serverId: 'srv-custom',
+      shortCode: 'MU-S6',
+      seasonLabel: 'Season 6 Ep 3',
+    }).format,
+    'settings_ini_s6'
+  );
+
+  // Content schema autodetection even when filenames differ from typical conventions
+  const altS6ContentDetected = detectClientConfigVersion('[AntiLag]\nReduceMemory = 1\n[AutoLogin]\nUser = "hero"', 'config.ini');
+  assert.equal(altS6ContentDetected.format, 'settings_ini_s6');
+  const altV4ContentDetected = detectClientConfigVersion('[Graphics]\nConfigVersion=4\n[CEffect]\nCEffect=1', 'Settings.ini');
+  assert.equal(altV4ContentDetected.format, 'config_ini_v4');
+
+  const state = makeMockState();
+  const apiPhp = generateXamppApiPhp(state);
+  assert.match(apiPhp, /case 'admin_network':/);
+  assert.match(apiPhp, /case 'admin_state_export':/);
+  assert.match(apiPhp, /case 'admin_state_import':/);
+  assert.equal(/case 'admin_client_defaults':/.test(apiPhp), false);
+  assert.match(apiPhp, /case 'admin_realms':/);
+  assert.match(apiPhp, /case 'admin_realm_item':/);
+  assert.match(apiPhp, /case 'admin_news_item':/);
+  assert.match(apiPhp, /shortCode/);
+  assert.match(apiPhp, /heroAssetName/);
+  assert.equal(apiPhp.includes('str_ends_with'), false);
+
+  const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  assert.match(serverSource, /\/api\/admin\/network/);
+  assert.match(serverSource, /\/api\/admin\/state\/export/);
+  assert.match(serverSource, /\/api\/admin\/state\/import/);
+  assert.equal(/\/api\/admin\/servers\/:serverId\/client-defaults/.test(serverSource), false);
+  assert.equal(/\/api\/admin\/servers\/:serverId\/root-config-ini/.test(serverSource), false);
+  assert.match(serverSource, /app\.post\('\/api\/admin\/servers\/:serverId\/realms'/);
+  assert.match(serverSource, /app\.delete\('\/api\/admin\/servers\/:serverId\/realms\/:id'/);
+  assert.match(serverSource, /app\.put\('\/api\/admin\/servers\/:serverId\/news\/:id'/);
+
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  assert.equal(/public string ClientConfigFormat = "";/.test(cs), false);
+  assert.match(cs, /LoadClientIniIntoControls/);
+  assert.match(cs, /LoadWebzenRegistryIntoControls/);
+  assert.match(cs, /GetWebzenRegistrySubkeys/);
+  assert.match(cs, /Software\\Webzen\\Mu\\Config/);
+  assert.match(cs, /Software\\Webzen\\Mu2\\Config/);
+  assert.match(cs, /SoundOnOFF/);
+  assert.match(cs, /MusicOnOFF/);
+  assert.match(cs, /"3840x2160"/);
+  assert.match(cs, /"Chs"/);
+  assert.match(cs, /LoadClientIniTextIntoControls/);
+  assert.match(cs, /private bool ApplyMuRegistryAndConfigIni/);
+  assert.match(cs, /ResolveClientIniTarget/);
+  assert.match(cs, /FindExistingIniFile/);
+  assert.match(cs, /_detectedIniPathByServer/);
+  assert.match(cs, /ApplyRemoteServerFields/);
+  assert.match(cs, /_installPathOverrides/);
+  assert.equal(/[^\x00-\x7F]/.test(cs), false, 'Launcher.cs must remain pure ASCII');
+  assert.equal(cs.includes('$"'), false);
+  assert.equal(cs.includes('?.'), false);
+  const longLines = cs.split(/\r?\n/).filter((l) => l.length > 2500);
+  assert.equal(longLines.length, 0, 'Launcher.cs lines must be <= 2500 chars for csc.exe');
+
+  const appSource = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  assert.match(appSource, /useState<string>\(''\)/);
+  assert.match(appSource, /prev && data\.servers\.some/);
+  assert.equal(/activeSrv\.clientConfigFormat/.test(appSource), false);
+
+  const clientViewSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/LauncherClientView.tsx'),
+    'utf8'
+  );
+  assert.match(clientViewSource, /inferClientConfigFormatFromFiles/);
+  assert.equal(/srv\.clientConfigFormat/.test(clientViewSource), false);
+
+  const adminViewSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/ServerAdminView.tsx'),
+    'utf8'
+  );
+  assert.match(adminViewSource, /AdminNetworkAndIsolationBar/);
+  assert.match(adminViewSource, /AdminRealmsSection/);
+  assert.match(adminViewSource, /AdminNewsSection/);
+  assert.match(adminViewSource, /AdminBackupSection/);
+  assert.equal(/AdminDefaultsAndBackupSection/.test(adminViewSource), false);
+});
+
+test('configurable server cardColor themes sync across seed state, WebServer APIs, INI, and Launcher.cs', () => {
+  assert.equal(SERVER_COLOR_PRESETS.length >= 7, true);
+  assert.equal(normalizeServerCardColor('GOLD'), 'gold');
+  assert.equal(normalizeServerCardColor('#ff5500'), '#FF5500');
+  assert.equal(normalizeServerCardColor('invalid', 2), 'gold');
+
+  const crimsonTheme = resolveServerColorTheme('crimson');
+  assert.equal(crimsonTheme.id, 'crimson');
+  assert.equal(crimsonTheme.isCustomHex, false);
+
+  const customTheme = resolveServerColorTheme('#FF5500');
+  assert.equal(customTheme.id, '#FF5500');
+  assert.equal(customTheme.isCustomHex, true);
+  assert.equal(customTheme.borderSelected, '#FF5500');
+
+  const state = makeMockState();
+  assert.equal(state.servers[0].cardColor, 'blue');
+  assert.equal(state.servers[1].cardColor, 'indigo');
+  assert.equal(state.servers[2].cardColor, 'gold');
+
+  state.servers[0].cardColor = 'crimson';
+  state.servers[1].cardColor = '#4CD49A';
+
+  const ini = generateLauncherIni(state, 'https://mu.example.com');
+  assert.match(ini, /CardColor=crimson/);
+  assert.match(ini, /CardColor=#4CD49A/);
+
+  const apiPhp = generateXamppApiPhp(state);
+  assert.match(apiPhp, /CardColor=/);
+  assert.match(apiPhp, /nextCardColor/);
+
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  assert.match(cs, /using System\.Globalization;/);
+  assert.match(cs, /public string CardColor = "blue";/);
+  assert.match(cs, /CardColor = "crimson"/);
+  assert.match(cs, /CardColor = "#4CD49A"/);
+  assert.match(cs, /ResolveCardColorPalette/);
+  assert.match(cs, /DictStr\(remote, "cardColor"/);
+  assert.equal(/[^\x00-\x7F]/.test(cs), false, 'Launcher.cs must remain pure ASCII');
+});

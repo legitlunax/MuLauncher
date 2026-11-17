@@ -96,6 +96,12 @@ export function mapApiPathToPhpQuery(apiPath: string, prefix: string = ''): stri
     route = 'export_xampp_package';
   } else if (pathname === '/api/export-launcher-kit') {
     route = 'export_launcher_kit';
+  } else if (pathname === '/api/admin/network') {
+    route = 'admin_network';
+  } else if (pathname === '/api/admin/state/export') {
+    route = 'admin_state_export';
+  } else if (pathname === '/api/admin/state/import') {
+    route = 'admin_state_import';
   } else if (pathname === '/api/admin/active-server') {
     route = 'admin_active_server';
   } else if (pathname === '/api/admin/servers') {
@@ -137,6 +143,9 @@ export function mapApiPathToPhpQuery(apiPath: string, prefix: string = ''): stri
     pushParam('itemId', decodeURIComponent(m[2]));
   } else if ((m = pathname.match(/^\/api\/admin\/servers\/([^/]+)\/bump-version$/))) {
     route = 'admin_bump_version';
+    pushParam('serverId', decodeURIComponent(m[1]));
+  } else if ((m = pathname.match(/^\/api\/admin\/servers\/([^/]+)\/realms$/))) {
+    route = 'admin_realms';
     pushParam('serverId', decodeURIComponent(m[1]));
   } else if ((m = pathname.match(/^\/api\/admin\/servers\/([^/]+)\/realms\/([^/]+)$/))) {
     route = 'admin_realm_item';

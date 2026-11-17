@@ -15,6 +15,7 @@ import {
   EMBEDDED_LEXEND_REGULAR_TTF_BASE64,
 } from './lexendFontAsset';
 import { getActiveServer } from './seedState';
+import { normalizeServerCardColor } from './serverColors';
 import type { ServerProfile, WebServerState } from './types';
 
 function escapeCSharpString(input: string): string {
@@ -26,12 +27,48 @@ function escapeCSharpString(input: string): string {
     .replace(/[^\x00-\x7F]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
+function formatCSharpStringExpr(input: string, indent: string): string {
+  const escaped = escapeCSharpString(input);
+  if (escaped.length <= 900) return `"${escaped}"`;
+  const parts: string[] = [];
+  let idx = 0;
+  while (idx < escaped.length) {
+    let end = Math.min(idx + 900, escaped.length);
+    if (end < escaped.length) {
+      // Do not split inside an escape sequence (\n, \r, \", \\, \uXXXX)
+      let backslashes = 0;
+      for (let p = end - 1; p >= idx && escaped[p] === '\\'; p--) backslashes++;
+      if (backslashes % 2 === 1) end--;
+      const tail = escaped.slice(Math.max(idx, end - 5), end);
+      const uMatch = tail.match(/\\u[0-9a-fA-F]{0,3}$/);
+      if (uMatch && uMatch.index !== undefined) {
+        const uStart = Math.max(idx, end - 5) + uMatch.index;
+        if (uStart > idx) end = uStart;
+      }
+    }
+    if (end <= idx) end = Math.min(idx + 900, escaped.length);
+    parts.push(`${indent}    "${escaped.slice(idx, end)}"`);
+    idx = end;
+  }
+  return `string.Concat(new string[] {\n${parts.join(',\n')}\n${indent}})`;
+}
+
 function escapeXmlText(input: string): string {
   return input
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function formatCSharpChunkedBase64(modifier: string, fieldName: string, base64: string): string {
+  const clean = (base64 || '').replace(/\s+/g, '');
+  const chunks: string[] = [];
+  for (let i = 0; i < clean.length; i += 2000) {
+    chunks.push(`            "${clean.slice(i, i + 2000)}"`);
+  }
+  if (chunks.length === 0) chunks.push('            ""');
+  return `        ${modifier} static readonly string ${fieldName} = string.Concat(new string[] {\n${chunks.join(',\n')}\n        });`;
 }
 
 function getPrimaryServer(stateOrServer: WebServerState | ServerProfile): ServerProfile {
@@ -101,12 +138,11 @@ export function generateCsproj(stateOrServer: WebServerState | ServerProfile): s
     <Product>${escapeXmlText(srv.config.serverName)} Launcher</Product>
     <Version>${escapeXmlText(srv.config.minLauncherVersion)}</Version>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="System.Net.Http" />
-    <Reference Include="System.Runtime.Serialization" />
-    <Reference Include="System.Web.Extensions" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 `;
@@ -144,18 +180,20 @@ echo ============================================================
 echo   Building Multi-Server Hextech Launcher.exe (Win7 - Win11 x86)
 echo ============================================================
 if not exist dist mkdir dist
-set "CSC=%SystemRoot%\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe"
-if not exist "%CSC%" set "CSC=%SystemRoot%\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe"
+set "CSC=%SystemRoot%\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe"
+if not exist "%CSC%" set "CSC=%SystemRoot%\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe"
 if not exist "%CSC%" goto :try_dotnet
 echo [INFO] Compiling natively with built-in Windows .NET 4.x csc.exe...
 set "ICON_ARG="
+set "MANIFEST_ARG="
+if exist app.manifest set "MANIFEST_ARG=/win32manifest:app.manifest"
 if not exist app.ico if exist Data\\launcher\\assets\\app.ico copy /Y Data\\launcher\\assets\\app.ico app.ico >nul
 if not exist app.ico (
-  powershell -NoProfile -Command "$m = [regex]::Match([IO.File]::ReadAllText('Launcher.cs'), 'EmbeddedAppIcoBase64 = \"([^\"]+)\"'); if($m.Success){[IO.File]::WriteAllBytes('app.ico',[Convert]::FromBase64String($m.Groups[1].Value))}" >nul 2>nul
+  powershell -NoProfile -Command "$m = [regex]::Match([IO.File]::ReadAllText('Launcher.cs'), '(?s)EmbeddedAppIcoBase64\\s*=\\s*string\\.Concat\\(new string\\[\\]\\s*\\{(.*?)\\}\\);'); if($m.Success){ $b64 = ($m.Groups[1].Value -replace '[\\s\\x22,]', ''); [IO.File]::WriteAllBytes('app.ico',[Convert]::FromBase64String($b64)) }" >nul 2>nul
 )
 if exist app.ico set "ICON_ARG=/win32icon:app.ico"
-"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x86 /optimize+ %ICON_ARG% /win32manifest:app.manifest /out:dist\\Launcher.exe ^
-  /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
+"%CSC%" /nologo /codepage:65001 /target:winexe /platform:x86 /optimize+ %ICON_ARG% %MANIFEST_ARG% /out:dist\\Launcher.exe ^
+  /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Net.Http.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
   Launcher.cs
 if %ERRORLEVEL% NEQ 0 (
   echo [WARN] Built-in csc.exe exited with code %ERRORLEVEL%. Trying dotnet SDK...
@@ -176,12 +214,26 @@ if %ERRORLEVEL% NEQ 0 (
   exit /b 1
 )
 dotnet build MuLauncher.csproj -c Release -o ./dist
+if %ERRORLEVEL% NEQ 0 (
+  echo [WARN] net472 dotnet build failed; trying net8.0-windows fallback...
+  dotnet build MuLauncher.csproj -c Release -p:TargetFramework=net8.0-windows -p:PublishSingleFile=false -o ./dist
+)
+if %ERRORLEVEL% NEQ 0 (
+  echo [ERROR] Build failed. Review compiler messages above.
+  pause
+  exit /b 1
+)
+if exist Data xcopy /E /I /Y /Q Data dist\\Data >nul
+echo.
+echo [SUCCESS] Built dist\\Launcher.exe
 pause
 `;
   }
 
   const rid = arch === 'net8-x86' ? 'win-x86' : 'win-x64';
   return `@echo off
+setlocal
+cd /d "%~dp0"
 echo ============================================================
 echo   Building Standalone .NET 8 Windows Launcher.exe (${rid})
 echo ============================================================
@@ -190,6 +242,10 @@ if %ERRORLEVEL% NEQ 0 (
   echo [ERROR] .NET 8 SDK is required. Download from https://dotnet.microsoft.com/download
   pause
   exit /b 1
+)
+if not exist app.ico if exist Data\\launcher\\assets\\app.ico copy /Y Data\\launcher\\assets\\app.ico app.ico >nul
+if not exist app.ico (
+  powershell -NoProfile -Command "$m = [regex]::Match([IO.File]::ReadAllText('Launcher.cs'), '(?s)EmbeddedAppIcoBase64\\s*=\\s*string\\.Concat\\(new string\\[\\]\\s*\\{(.*?)\\}\\);'); if($m.Success){ $b64 = ($m.Groups[1].Value -replace '[\\s\\x22,]', ''); [IO.File]::WriteAllBytes('app.ico',[Convert]::FromBase64String($b64)) }" >nul 2>nul
 )
 dotnet publish MuLauncher.csproj -c Release -r ${rid} --self-contained true -p:PublishSingleFile=true -o ./dist
 if %ERRORLEVEL% NEQ 0 (
@@ -227,7 +283,7 @@ export function generateLauncherCs(
   const appCompatValue = layerParts.length > 0 ? `~ ${layerParts.join(' ')}` : '';
 
   const seedServersCode = servers
-    .map((srv) => {
+    .map((srv, idx) => {
       const srvResolved = resolveWebServerOrigin(srv.config, serverBaseUrl);
       const zipUrl = resolveClientZipUrl(srv, srvResolved.baseUrl);
       const updateUrl =
@@ -236,25 +292,27 @@ export function generateLauncherCs(
         .slice(0, 6)
         .map(
           (r) =>
-            `new RealmEntry { Name = "${escapeCSharpString(r.name)}", Type = "${escapeCSharpString(r.type)}", PlayersOnline = ${r.playersOnline}, MaxPlayers = ${Math.max(1, r.maxPlayers)}, Online = ${r.online ? 'true' : 'false'} }`
+            `                        new RealmEntry { Name = "${escapeCSharpString(r.name)}", Type = "${escapeCSharpString(r.type)}", PlayersOnline = ${r.playersOnline}, MaxPlayers = ${Math.max(1, r.maxPlayers)}, Online = ${r.online ? 'true' : 'false'} }`
         )
-        .join(', ');
+        .join(',\n');
       const newsEntries = (srv.news || [])
         .slice(0, 6)
-        .map(
-          (n) =>
-            `new NewsEntry { Title = "${escapeCSharpString(n.title)}", Category = "${escapeCSharpString(n.category)}", Summary = "${escapeCSharpString(n.summary)}", PublishedAt = "${escapeCSharpString(n.publishedAt)}" }`
-        )
-        .join(', ');
+        .map((n) => {
+          const contentExpr = formatCSharpStringExpr(n.content || n.summary, '                            ');
+          return `                        new NewsEntry {\n                            Title = "${escapeCSharpString(n.title)}",\n                            Category = "${escapeCSharpString(n.category)}",\n                            Summary = "${escapeCSharpString(n.summary)}",\n                            Content = ${contentExpr},\n                            PublishedAt = "${escapeCSharpString(n.publishedAt)}"\n                        }`;
+        })
+        .join(',\n');
       const csCfg = normalizeCastleSiegeConfig(srv.castleSiege);
       const lastMsg = srv.chatMessages && srv.chatMessages.length > 0 ? srv.chatMessages[srv.chatMessages.length - 1] : null;
       const latestChatSnippet = lastMsg ? `${lastMsg.author}: ${lastMsg.text}` : '';
       const srvLinks = resolveServerLinks(srv.config, srv.discord);
+      const cardColor = normalizeServerCardColor(srv.cardColor, idx);
 
       return `                new ServerProfileEntry {
                     Id = "${escapeCSharpString(srv.id)}",
                     Name = "${escapeCSharpString(srv.config.serverName)}",
                     ShortCode = "${escapeCSharpString(srv.shortCode)}",
+                    CardColor = "${escapeCSharpString(cardColor)}",
                     Season = "${escapeCSharpString(srv.config.seasonLabel)}",
                     ExpRate = "${escapeCSharpString(srv.config.expRate)}",
                     DropRate = "${escapeCSharpString(srv.config.dropRate)}",
@@ -298,8 +356,12 @@ export function generateLauncherCs(
                     CastleSiegeDefaultDayOfWeek = ${csCfg.defaultDayOfWeek},
                     CastleSiegeDefaultStartHour = ${csCfg.defaultStartHour},
                     CastleSiegeDefaultStartMinute = ${csCfg.defaultStartMinute},
-                    Realms = new List<RealmEntry> { ${realmEntries} },
-                    News = new List<NewsEntry> { ${newsEntries} }
+                    Realms = new List<RealmEntry> {
+${realmEntries}
+                    },
+                    News = new List<NewsEntry> {
+${newsEntries}
+                    }
                 }`;
     })
     .join(',\n');
@@ -314,6 +376,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -323,7 +386,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -343,6 +405,189 @@ namespace MuOnlineLauncher
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new HextechLauncherForm());
+        }
+    }
+
+    internal sealed class SimpleJsonCodec
+    {
+        public T Deserialize<T>(string json) where T : class
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            int idx = 0;
+            object parsed = ParseValue(json, ref idx);
+            return parsed as T;
+        }
+
+        public string Serialize(IDictionary<string, string> map)
+        {
+            var sb = new StringBuilder();
+            sb.Append('{');
+            if (map != null)
+            {
+                bool first = true;
+                foreach (KeyValuePair<string, string> kv in map)
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    AppendEscapedString(sb, kv.Key ?? "");
+                    sb.Append(':');
+                    if (kv.Value == null) sb.Append("null");
+                    else AppendEscapedString(sb, kv.Value);
+                }
+            }
+            sb.Append('}');
+            return sb.ToString();
+        }
+
+        private static void AppendEscapedString(StringBuilder sb, string value)
+        {
+            sb.Append('"');
+            for (int i = 0; i < value.Length; i++)
+            {
+                char ch = value[i];
+                switch (ch)
+                {
+                    case '"': sb.Append("\\\\\\""); break;
+                    case '\\\\': sb.Append("\\\\\\\\"); break;
+                    case '\\b': sb.Append("\\\\b"); break;
+                    case '\\f': sb.Append("\\\\f"); break;
+                    case '\\n': sb.Append("\\\\n"); break;
+                    case '\\r': sb.Append("\\\\r"); break;
+                    case '\\t': sb.Append("\\\\t"); break;
+                    default:
+                        if (ch < 32)
+                            sb.Append("\\\\u").Append(((int)ch).ToString("x4"));
+                        else
+                            sb.Append(ch);
+                        break;
+                }
+            }
+            sb.Append('"');
+        }
+
+        private static void SkipWhitespace(string s, ref int idx)
+        {
+            while (idx < s.Length && char.IsWhiteSpace(s[idx])) idx++;
+        }
+
+        private static object ParseValue(string s, ref int idx)
+        {
+            SkipWhitespace(s, ref idx);
+            if (idx >= s.Length) return null;
+            char ch = s[idx];
+            if (ch == '{') return ParseObject(s, ref idx);
+            if (ch == '[') return ParseArray(s, ref idx);
+            if (ch == '"') return ParseString(s, ref idx);
+            if (ch == 't' && idx + 4 <= s.Length && s.Substring(idx, 4) == "true") { idx += 4; return true; }
+            if (ch == 'f' && idx + 5 <= s.Length && s.Substring(idx, 5) == "false") { idx += 5; return false; }
+            if (ch == 'n' && idx + 4 <= s.Length && s.Substring(idx, 4) == "null") { idx += 4; return null; }
+            return ParseNumber(s, ref idx);
+        }
+
+        private static Dictionary<string, object> ParseObject(string s, ref int idx)
+        {
+            var dict = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            idx++; // '{'
+            while (true)
+            {
+                SkipWhitespace(s, ref idx);
+                if (idx >= s.Length) break;
+                if (s[idx] == '}') { idx++; break; }
+                string key = ParseString(s, ref idx);
+                SkipWhitespace(s, ref idx);
+                if (idx < s.Length && s[idx] == ':') idx++;
+                object val = ParseValue(s, ref idx);
+                if (key != null) dict[key] = val;
+                SkipWhitespace(s, ref idx);
+                if (idx < s.Length && s[idx] == ',') { idx++; continue; }
+                if (idx < s.Length && s[idx] == '}') { idx++; break; }
+                if (idx >= s.Length) break;
+            }
+            return dict;
+        }
+
+        private static ArrayList ParseArray(string s, ref int idx)
+        {
+            var list = new ArrayList();
+            idx++; // '['
+            while (true)
+            {
+                SkipWhitespace(s, ref idx);
+                if (idx >= s.Length) break;
+                if (s[idx] == ']') { idx++; break; }
+                list.Add(ParseValue(s, ref idx));
+                SkipWhitespace(s, ref idx);
+                if (idx < s.Length && s[idx] == ',') { idx++; continue; }
+                if (idx < s.Length && s[idx] == ']') { idx++; break; }
+                if (idx >= s.Length) break;
+            }
+            return list;
+        }
+
+        private static string ParseString(string s, ref int idx)
+        {
+            if (idx >= s.Length || s[idx] != '"') return "";
+            idx++;
+            var sb = new StringBuilder();
+            while (idx < s.Length)
+            {
+                char ch = s[idx++];
+                if (ch == '"') return sb.ToString();
+                if (ch == '\\\\' && idx < s.Length)
+                {
+                    char esc = s[idx++];
+                    switch (esc)
+                    {
+                        case '"': sb.Append('"'); break;
+                        case '\\\\': sb.Append('\\\\'); break;
+                        case '/': sb.Append('/'); break;
+                        case 'b': sb.Append('\\b'); break;
+                        case 'f': sb.Append('\\f'); break;
+                        case 'n': sb.Append('\\n'); break;
+                        case 'r': sb.Append('\\r'); break;
+                        case 't': sb.Append('\\t'); break;
+                        case 'u':
+                            if (idx + 4 <= s.Length)
+                            {
+                                int code;
+                                if (int.TryParse(s.Substring(idx, 4), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out code))
+                                    sb.Append((char)code);
+                                idx += 4;
+                            }
+                            break;
+                        default: sb.Append(esc); break;
+                    }
+                }
+                else
+                {
+                    sb.Append(ch);
+                }
+            }
+            return sb.ToString();
+        }
+
+        private static object ParseNumber(string s, ref int idx)
+        {
+            int start = idx;
+            bool isFloat = false;
+            while (idx < s.Length)
+            {
+                char c = s[idx];
+                if ((c >= '0' && c <= '9') || c == '-' || c == '+') { idx++; }
+                else if (c == '.' || c == 'e' || c == 'E') { isFloat = true; idx++; }
+                else break;
+            }
+            string numStr = s.Substring(start, idx - start);
+            if (!isFloat)
+            {
+                long lv;
+                if (long.TryParse(numStr, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out lv))
+                    return lv;
+            }
+            double dv;
+            if (double.TryParse(numStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out dv))
+                return dv;
+            return 0;
         }
     }
 
@@ -1064,7 +1309,7 @@ namespace MuOnlineLauncher
                 iconClr = HextechColors.GoldPrimary;
             }
 
-            using (var gp = HextechColors.MakeRoundedRectPath(btnRect, 10))
+            using (var gp = HextechColors.MakeRoundedRectPath(btnRect, 8))
             {
                 using (var fillBrush = new LinearGradientBrush(ClientRectangle, fillTop, fillBot, LinearGradientMode.Vertical))
                     g.FillPath(fillBrush, gp);
@@ -1072,14 +1317,14 @@ namespace MuOnlineLauncher
                     g.DrawPath(pRim, gp);
             }
 
-            int textLeftOffset = 16;
+            int textLeftOffset = 15;
             Size sz = TextRenderer.MeasureText(g, Text, Font, new Size(Width, Height), TextFormatFlags.NoPrefix);
-            int totalW = sz.Width + 18;
-            int iconX = Math.Max(16, (Width - totalW) / 2);
+            int totalW = sz.Width + 16;
+            int iconX = Math.Max(12, (Width - totalW) / 2);
 
             if (_tone == PlayBevelTone.CyanInstall)
             {
-                using (var p = new Pen(iconClr, 1.8f))
+                using (var p = new Pen(iconClr, 1.7f))
                 {
                     g.DrawLine(p, iconX + 5, cy - 5, iconX + 5, cy + 3);
                     g.DrawLine(p, iconX + 2, cy, iconX + 5, cy + 3);
@@ -1092,14 +1337,14 @@ namespace MuOnlineLauncher
                 using (var br = new SolidBrush(iconClr))
                 {
                     g.FillPolygon(br, new Point[] {
-                        new Point(iconX + 1, cy - 6),
-                        new Point(iconX + 11, cy),
-                        new Point(iconX + 1, cy + 6)
+                        new Point(iconX + 1, cy - 5),
+                        new Point(iconX + 10, cy),
+                        new Point(iconX + 1, cy + 5)
                     });
                 }
             }
 
-            Rectangle textRect = new Rectangle(iconX + textLeftOffset, _down ? 1 : 0, Math.Max(40, Width - (iconX + textLeftOffset) - 10), Height);
+            Rectangle textRect = new Rectangle(iconX + textLeftOffset, _down ? 1 : 0, Math.Max(40, Width - (iconX + textLeftOffset) - 8), Height);
             TextRenderer.DrawText(g, Text, Font, textRect, fg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
     }
@@ -1118,6 +1363,7 @@ namespace MuOnlineLauncher
         Store,
         Rankings,
         ExpandRail,
+        CollapseRail,
         News,
         Globe
     }
@@ -1241,57 +1487,57 @@ namespace MuOnlineLauncher
                         if (_glyph == HextechGlyphKind.Notes)
                         {
                             Point[] docPts = new Point[] {
-                                new Point(mx - 5, 5), new Point(mx + 2, 5), new Point(mx + 5, 8),
-                                new Point(mx + 5, 18), new Point(mx - 5, 18)
+                                new Point(mx - 5, 4), new Point(mx + 2, 4), new Point(mx + 5, 7),
+                                new Point(mx + 5, 16), new Point(mx - 5, 16)
                             };
                             g.DrawPolygon(p, docPts);
-                            g.DrawLine(p, mx + 2, 5, mx + 2, 8);
-                            g.DrawLine(p, mx + 2, 8, mx + 5, 8);
-                            g.DrawLine(p, mx - 3, 11, mx + 3, 11);
-                            g.DrawLine(p, mx - 3, 14, mx + 2, 14);
+                            g.DrawLine(p, mx + 2, 4, mx + 2, 7);
+                            g.DrawLine(p, mx + 2, 7, mx + 5, 7);
+                            g.DrawLine(p, mx - 3, 10, mx + 3, 10);
+                            g.DrawLine(p, mx - 3, 13, mx + 2, 13);
                         }
                         else if (_glyph == HextechGlyphKind.Chat)
                         {
                             PointF[] msgPts = new PointF[] {
-                                new PointF(mx - 5.5f, 6f),
-                                new PointF(mx + 5.5f, 6f),
-                                new PointF(mx + 5.5f, 14.5f),
-                                new PointF(mx - 1.5f, 14.5f),
-                                new PointF(mx - 5.5f, 18f)
+                                new PointF(mx - 5.5f, 5f),
+                                new PointF(mx + 5.5f, 5f),
+                                new PointF(mx + 5.5f, 13.0f),
+                                new PointF(mx - 1.5f, 13.0f),
+                                new PointF(mx - 5.5f, 16.5f)
                             };
                             g.DrawPolygon(p, msgPts);
                         }
                         else if (_glyph == HextechGlyphKind.Register)
                         {
-                            g.DrawEllipse(p, mx - 6.5f, 6.0f, 5.5f, 5.5f);
-                            g.DrawArc(p, mx - 8.5f, 13.0f, 9.5f, 6.0f, 180, 180);
-                            g.DrawLine(p, mx + 5, 8, mx + 5, 14);
-                            g.DrawLine(p, mx + 2, 11, mx + 8, 11);
+                            g.DrawEllipse(p, mx - 6.5f, 5.0f, 5.5f, 5.5f);
+                            g.DrawArc(p, mx - 8.5f, 11.5f, 9.5f, 5.5f, 180, 180);
+                            g.DrawLine(p, mx + 5, 7, mx + 5, 13);
+                            g.DrawLine(p, mx + 2, 10, mx + 8, 10);
                         }
                         else if (_glyph == HextechGlyphKind.Store)
                         {
-                            using (var bagPath = HextechColors.MakeRoundedRectPath(new Rectangle(mx - 5, 9, 10, 9), 2))
+                            using (var bagPath = HextechColors.MakeRoundedRectPath(new Rectangle(mx - 5, 8, 10, 8), 2))
                                 g.DrawPath(p, bagPath);
-                            g.DrawArc(p, mx - 3, 5, 6, 7, 180, 180);
-                            g.DrawLine(p, mx - 4, 12, mx + 4, 12);
+                            g.DrawArc(p, mx - 3, 4, 6, 7, 180, 180);
+                            g.DrawLine(p, mx - 4, 11, mx + 4, 11);
                         }
                         else
                         {
-                            g.DrawArc(p, mx - 4, 6, 8, 8, 0, 180);
-                            g.DrawLine(p, mx - 4, 6, mx + 4, 6);
-                            g.DrawLine(p, mx - 4, 7, mx - 6, 7);
-                            g.DrawLine(p, mx - 6, 7, mx - 6, 10);
-                            g.DrawLine(p, mx - 6, 10, mx - 4, 11);
-                            g.DrawLine(p, mx + 4, 7, mx + 6, 7);
-                            g.DrawLine(p, mx + 6, 7, mx + 6, 10);
-                            g.DrawLine(p, mx + 6, 10, mx + 4, 11);
-                            g.DrawLine(p, mx, 14, mx, 17);
-                            g.DrawLine(p, mx - 3, 18, mx + 3, 18);
+                            g.DrawArc(p, mx - 4, 5, 8, 8, 0, 180);
+                            g.DrawLine(p, mx - 4, 5, mx + 4, 5);
+                            g.DrawLine(p, mx - 4, 6, mx - 6, 6);
+                            g.DrawLine(p, mx - 6, 6, mx - 6, 9);
+                            g.DrawLine(p, mx - 6, 9, mx - 4, 10);
+                            g.DrawLine(p, mx + 4, 6, mx + 6, 6);
+                            g.DrawLine(p, mx + 6, 6, mx + 6, 9);
+                            g.DrawLine(p, mx + 6, 9, mx + 4, 10);
+                            g.DrawLine(p, mx, 13, mx, 16);
+                            g.DrawLine(p, mx - 3, 17, mx + 3, 17);
                         }
                     }
-                    using (var f = HextechFonts.Create(6.5f, FontStyle.Bold))
+                    using (var f = HextechFonts.Create(6.3f, FontStyle.Bold))
                     {
-                        TextRenderer.DrawText(g, Text.ToUpperInvariant(), f, new Rectangle(2, 23, Width - 4, 16), _hover ? Color.White : HextechColors.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, Text.ToUpperInvariant(), f, new Rectangle(2, 21, Width - 4, 16), _hover ? Color.White : HextechColors.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                     }
                     return;
                 }
@@ -1380,6 +1626,12 @@ namespace MuOnlineLauncher
                     g.DrawLine(p, x - 1, y + 1, x - 5, y + 5);
                     g.DrawLine(p, x - 5, y + 2, x - 5, y + 5);
                     g.DrawLine(p, x - 5, y + 5, x - 2, y + 5);
+                }
+                else if (_glyph == HextechGlyphKind.CollapseRail)
+                {
+                    // ChevronRight collapse sidebar arrow
+                    g.DrawLine(p, x - 2, y - 4, x + 2, y);
+                    g.DrawLine(p, x + 2, y, x - 2, y + 4);
                 }
                 else if (_glyph == HextechGlyphKind.Globe)
                 {
@@ -1617,6 +1869,7 @@ namespace MuOnlineLauncher
         public string Title = "";
         public string Category = "Update";
         public string Summary = "";
+        public string Content = "";
         public string PublishedAt = "";
     }
 
@@ -1625,6 +1878,7 @@ namespace MuOnlineLauncher
         public string Id = "";
         public string Name = "";
         public string ShortCode = "";
+        public string CardColor = "blue";
         public string Season = "";
         public string ExpRate = "150x";
         public string DropRate = "40%";
@@ -1695,6 +1949,8 @@ namespace MuOnlineLauncher
 
     public sealed class ChatEntry
     {
+        public string Id = "";
+        public string ClientMessageId = "";
         public string Channel = "Global";
         public string Author = "";
         public string Role = "player";
@@ -1702,12 +1958,14 @@ namespace MuOnlineLauncher
         public string CharacterClass = "Dark Knight";
         public string Text = "";
         public string TimeLabel = "";
+        public string DeliveryStatus = "verified";
+        public bool VerifiedByServer = true;
     }
 
     public sealed class LauncherIniConfig
     {
-        public static readonly string EmbeddedLexendRegularBase64 = "${EMBEDDED_LEXEND_REGULAR_TTF_BASE64}";
-        public static readonly string EmbeddedLexendBoldBase64 = "${EMBEDDED_LEXEND_BOLD_TTF_BASE64}";
+${formatCSharpChunkedBase64('public', 'EmbeddedLexendRegularBase64', EMBEDDED_LEXEND_REGULAR_TTF_BASE64)}
+${formatCSharpChunkedBase64('public', 'EmbeddedLexendBoldBase64', EMBEDDED_LEXEND_BOLD_TTF_BASE64)}
         public string NetworkName = "${escapeCSharpString(networkName)}";
         public string WebServerHost = "${escapeCSharpString(resolved.host)}";
         public int WebServerPort = ${resolved.port};
@@ -1808,6 +2066,7 @@ ${seedServersCode}
                 sb.AppendLine("[Server." + s.Id + "]");
                 sb.AppendLine("Name=" + s.Name);
                 sb.AppendLine("ShortCode=" + s.ShortCode);
+                sb.AppendLine("CardColor=" + s.CardColor);
                 sb.AppendLine("Season=" + s.Season);
                 sb.AppendLine("InstallDir=" + s.InstallDir);
                 sb.AppendLine("ClientZipUrl=" + s.ClientZipUrl);
@@ -1961,6 +2220,7 @@ ${seedServersCode}
                             Id = srvId,
                             Name = s.ContainsKey("Name") ? s["Name"] : (existing != null ? existing.Name : srvId),
                             ShortCode = s.ContainsKey("ShortCode") ? s["ShortCode"] : (existing != null ? existing.ShortCode : srvId),
+                            CardColor = s.ContainsKey("CardColor") ? s["CardColor"] : (existing != null ? existing.CardColor : (i % 3 == 0 ? "blue" : (i % 3 == 1 ? "indigo" : "gold"))),
                             Season = s.ContainsKey("Season") ? s["Season"] : (existing != null ? existing.Season : ""),
                             ExpRate = existing != null ? existing.ExpRate : "150x",
                             DropRate = existing != null ? existing.DropRate : "40%",
@@ -2062,13 +2322,13 @@ ${seedServersCode}
     public sealed class HextechLauncherForm : Form
     {
         private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-        private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 16777216 };
+        private static readonly SimpleJsonCodec Json = new SimpleJsonCodec();
         private readonly string _launcherRoot = LauncherIniConfig.ResolveWritableRoot(AppDomain.CurrentDomain.BaseDirectory);
         private readonly LauncherIniConfig _cfg;
         private readonly List<Mutex> _heldMutexes = new List<Mutex>();
-        private static readonly string EmbeddedLogoPngBase64 = "${EMBEDDED_LAUNCHER_LOGO_PNG_BASE64}";
-        private static readonly string EmbeddedAppIcoBase64 = "${EMBEDDED_LAUNCHER_ICON_ICO_BASE64}";
-        private static readonly string EmbeddedCastlesBgPngBase64 = "${EMBEDDED_CASTLES_BG_PNG_BASE64}";
+${formatCSharpChunkedBase64('private', 'EmbeddedLogoPngBase64', EMBEDDED_LAUNCHER_LOGO_PNG_BASE64)}
+${formatCSharpChunkedBase64('private', 'EmbeddedAppIcoBase64', EMBEDDED_LAUNCHER_ICON_ICO_BASE64)}
+${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CASTLES_BG_PNG_BASE64)}
         private readonly Dictionary<string, Image> _imageCache = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
         private Image _embeddedLogoImage;
         private Image _embeddedCastlesBgImage;
@@ -2077,6 +2337,7 @@ ${seedServersCode}
         private readonly Dictionary<string, int> _pendingUpdateCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, long> _pendingUpdateBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private readonly List<ChatEntry> _cachedChat = new List<ChatEntry>();
+        private readonly List<ChatEntry> _pendingLocalChat = new List<ChatEntry>();
         private readonly System.Windows.Forms.Timer _countdownTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         private readonly ToolTip _toolTip = new ToolTip { AutoPopDelay = 4500, InitialDelay = 320, ReshowDelay = 120, BackColor = Color.FromArgb(29, 32, 38), ForeColor = Color.FromArgb(227, 226, 230) };
 
@@ -2092,10 +2353,11 @@ ${seedServersCode}
         private Point _dragFormStart;
         private string _activeTab = "home";
         private string _chatFilter = "All";
+        private string _lastRenderedChatSig = "";
         private int _activeServerIndex;
         private bool _isBusy;
         private bool _loadingChat;
-        private int _chatPollTicks;
+        private bool _chatSyncOnline;
         private int _webServerPollTicks;
         private bool _webServerChecked;
         private bool _webServerOnline;
@@ -2107,11 +2369,13 @@ ${seedServersCode}
         private bool _syncingAssets;
         private Size _savedRestoreSize = new Size(1280, 800);
         private bool _uiReady;
+        private bool _railExpanded;
         private bool _profileHover;
         private bool _portalFooterHover;
         private bool _discordFooterHover;
         private bool _chatClassHover;
         private int _railNewsHoverIndex = -1;
+        private int _selectedNewsIndex = -1;
         private int _lastNewsLayoutW;
 
         // Top Bar & Optional Maintenance Strip
@@ -2125,7 +2389,7 @@ ${seedServersCode}
         private readonly DoubleBufferedPanel _maintenanceBanner = new DoubleBufferedPanel();
         private readonly Label _maintenanceBannerLabel = new Label();
 
-        // Right Sidebar Rail (238-280px expanded; collapses cleanly to 64px avatar/icon strip at <=1060px width)
+        // Right Sidebar Rail (defaults to 64px compact strip at all resolutions; expands on demand to 246-292px News drawer)
         private readonly DoubleBufferedPanel _serverRail = new DoubleBufferedPanel();
         private readonly HextechIconButton _minButton = new HextechIconButton();
         private readonly HextechIconButton _maxButton = new HextechIconButton();
@@ -2158,6 +2422,7 @@ ${seedServersCode}
             "Season 17", "Season 18", "Season 20", "Season 21-22"
         };
         private readonly DoubleBufferedPanel _profileEditBadge = new DoubleBufferedPanel();
+        private readonly HextechIconButton _railCollapseBtn = new HextechIconButton();
         private readonly DoubleBufferedPanel _railScrollBody = new DoubleBufferedPanel();
         private readonly DoubleBufferedPanel _railSectionHead = new DoubleBufferedPanel();
         private readonly DoubleBufferedPanel _heroBanner = new DoubleBufferedPanel();
@@ -2193,6 +2458,7 @@ ${seedServersCode}
         private readonly HextechButton _filterTradeBtn = new HextechButton();
         private readonly HextechButton _filterGuildBtn = new HextechButton();
         private readonly HextechButton _filterDiscordBtn = new HextechButton();
+        private readonly Label _chatSyncStatusLabel = new Label();
         private readonly Label _chatCountLabel = new Label();
         private readonly LinkLabel _chatDiscordLink = new LinkLabel();
         private readonly RichTextBox _chatFeedBox = new RichTextBox();
@@ -2225,6 +2491,7 @@ ${seedServersCode}
         private bool _musicEnabled = true;
         private bool _showingRawConfigIni;
         private string _configFormatMode = "auto";
+        private readonly Dictionary<string, string> _detectedIniPathByServer = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly Label _configFormatSubLabel = new Label();
         private readonly HextechButton _browseClientDirBtn = new HextechButton();
         private readonly HextechButton _detectIniBtn = new HextechButton();
@@ -2494,7 +2761,8 @@ ${seedServersCode}
             _toolTip.SetToolTip(_closeButton, "Close Launcher");
             _toolTip.SetToolTip(_profileAvatarBtn, "Edit Player Name & Class Icon");
             _toolTip.SetToolTip(_profileEditBadge, "Edit Player Profile");
-            _toolTip.SetToolTip(_compactExpandBtn, "Expand Sidebar (Restore 1280x800)");
+            _toolTip.SetToolTip(_compactExpandBtn, "Show Featured News Sidebar");
+            _toolTip.SetToolTip(_railCollapseBtn, "Hide News Sidebar (Compact Strip)");
             _toolTip.SetToolTip(_compactNewsBtn, "Patch Notes & News");
             _toolTip.SetToolTip(_compactChatBtn, "Game Chat");
             _toolTip.SetToolTip(_compactPortalBtn, "Open Web Portal");
@@ -2515,12 +2783,9 @@ ${seedServersCode}
             {
                 UpdateSiegePromoText();
                 if (_activeTab == "home") _homeTelemetryBar.Invalidate();
-                _chatPollTicks++;
-                if (_chatPollTicks >= 8)
+                if (_activeTab == "chat" && !_isBusy && !_loadingChat)
                 {
-                    _chatPollTicks = 0;
-                    if (_activeTab == "chat" && !_isBusy && !_loadingChat)
-                        await LoadChatMessagesAsync(ActiveServer);
+                    await LoadChatMessagesAsync(ActiveServer);
                 }
                 _webServerPollTicks++;
                 if (_webServerPollTicks >= 15)
@@ -2533,6 +2798,8 @@ ${seedServersCode}
             _countdownTimer.Start();
 
             SwitchModuleTab("home");
+            LoadWebzenRegistryIntoControls();
+            LoadClientIniIntoControls(ActiveServer);
             RefreshServerStateUi();
             Shown += async delegate
             {
@@ -2851,12 +3118,17 @@ ${seedServersCode}
                     }
                 }
 
-                float scale = Math.Max((float)ClientSize.Width / Math.Max(1, castleBg.Width), (float)ClientSize.Height / Math.Max(1, castleBg.Height));
+                int stageW = (_railExpanded && _serverRail.Width > 80) ? Math.Max(400, ClientSize.Width - _serverRail.Width - 2) : ClientSize.Width;
+                float scale = Math.Max((float)stageW / Math.Max(1, castleBg.Width), (float)ClientSize.Height / Math.Max(1, castleBg.Height));
                 int drawW = Math.Max(1, (int)Math.Ceiling(castleBg.Width * scale));
                 int drawH = Math.Max(1, (int)Math.Ceiling(castleBg.Height * scale));
-                int destX = ((ClientSize.Width - drawW) / 2) - offset.X;
+                int destX = ((stageW - drawW) / 2) - offset.X;
                 int destY = ((ClientSize.Height - drawH) / 2) - offset.Y;
                 Rectangle destRect = new Rectangle(destX, destY, drawW, drawH);
+
+                Region prevClip = g.Clip;
+                if (_railExpanded && target == this && _serverRail.Width > 80)
+                    g.SetClip(new Rectangle(0, 0, stageW, ClientSize.Height));
 
                 InterpolationMode oldInterp = g.InterpolationMode;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -2868,6 +3140,7 @@ ${seedServersCode}
                     g.DrawImage(castleBg, destRect, 0, 0, castleBg.Width, castleBg.Height, GraphicsUnit.Pixel, ia);
                 }
                 g.InterpolationMode = oldInterp;
+                g.Clip = prevClip;
             }
 
             int clampedScrim = Math.Max(0, Math.Min(245, scrimAlpha));
@@ -3164,7 +3437,7 @@ ${seedServersCode}
             _newsTabButton.Style = HextechButtonStyle.NavTab;
             _newsTabButton.Font = HextechFonts.Create(8.5f, FontStyle.Bold);
             _newsTabButton.SetBounds(254, 8, 64, 40);
-            _newsTabButton.Click += delegate { SwitchModuleTab("news"); };
+            _newsTabButton.Click += delegate { _selectedNewsIndex = -1; SwitchModuleTab("news"); };
 
             _chatTabButton.Text = "CHAT";
             _chatTabButton.AccessibleName = "Game Chat 30 Messages Tab";
@@ -3215,15 +3488,23 @@ ${seedServersCode}
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                DrawTransparentCastleBackdrop(g, _serverRail, 28);
-                using (var railGlass = new SolidBrush(Color.FromArgb(136, 10, 13, 20)))
-                    g.FillRectangle(railGlass, _serverRail.ClientRectangle);
                 bool compact = _serverRail.Width <= 80;
+                if (compact)
+                {
+                    DrawTransparentCastleBackdrop(g, _serverRail, 28);
+                    using (var railGlass = new SolidBrush(Color.FromArgb(136, 10, 13, 20)))
+                        g.FillRectangle(railGlass, _serverRail.ClientRectangle);
+                }
+                else
+                {
+                    using (var railSolid = new SolidBrush(Color.FromArgb(255, 11, 15, 25)))
+                        g.FillRectangle(railSolid, _serverRail.ClientRectangle);
+                }
                 HextechColors.DrawMaterialLine(g, 0, 0, 0, _serverRail.Height, HextechColors.MaterialOutlineSubtle, 1.0f);
 
                 int headH = compact ? 70 : 54;
                 Rectangle headRect = new Rectangle(1, 0, _serverRail.Width - 1, headH);
-                using (var hBg = new SolidBrush(Color.FromArgb(138, 15, 20, 32)))
+                using (var hBg = new SolidBrush(compact ? Color.FromArgb(138, 15, 20, 32) : Color.FromArgb(255, 16, 21, 34)))
                     g.FillRectangle(hBg, headRect);
                 HextechColors.DrawMaterialLine(g, 1, headH, _serverRail.Width, headH, HextechColors.MaterialOutlineSubtle, 1.0f);
 
@@ -3350,19 +3631,26 @@ ${seedServersCode}
             };
             _profileEditBadge.Click += delegate { OpenPlayerProfileDialog(); };
 
+            _railCollapseBtn.Glyph = HextechGlyphKind.CollapseRail;
+            _railCollapseBtn.AccessibleName = "Hide News Sidebar (Compact Strip)";
+            _railCollapseBtn.SetBounds(218, 27, 22, 22);
+            _railCollapseBtn.Click += delegate
+            {
+                _railExpanded = false;
+                ApplyResponsiveLayout();
+            };
+
             _compactExpandBtn.Glyph = HextechGlyphKind.ExpandRail;
-            _compactExpandBtn.AccessibleName = "Restore Standard 1280x800 Window to Expand Sidebar";
+            _compactExpandBtn.AccessibleName = "Show Featured News Sidebar";
             _compactExpandBtn.Click += delegate
             {
-                WindowState = FormWindowState.Normal;
-                Rectangle wa = Screen.FromControl(this).WorkingArea;
-                Size = new Size(Math.Min(wa.Width, 1280), Math.Min(wa.Height, 800));
-                SaveBrowserWindowConfig();
+                _railExpanded = true;
+                ApplyResponsiveLayout();
             };
 
             _compactNewsBtn.Glyph = HextechGlyphKind.News;
             _compactNewsBtn.AccessibleName = "Compact Strip: Open Patch Notes";
-            _compactNewsBtn.Click += delegate { SwitchModuleTab("news"); };
+            _compactNewsBtn.Click += delegate { _selectedNewsIndex = -1; SwitchModuleTab("news"); };
 
             _compactChatBtn.Glyph = HextechGlyphKind.Chat;
             _compactChatBtn.AccessibleName = "Compact Strip: Lobby Chat";
@@ -3387,9 +3675,8 @@ ${seedServersCode}
             _railScrollBody.AutoScroll = true;
             _railScrollBody.Paint += (s, e) =>
             {
-                DrawTransparentCastleBackdrop(e.Graphics, _railScrollBody, 28);
-                using (var bodyGlass = new SolidBrush(Color.FromArgb(136, 10, 13, 20)))
-                    e.Graphics.FillRectangle(bodyGlass, _railScrollBody.ClientRectangle);
+                using (var bodySolid = new SolidBrush(Color.FromArgb(255, 11, 15, 25)))
+                    e.Graphics.FillRectangle(bodySolid, _railScrollBody.ClientRectangle);
             };
 
             _railSectionHead.SetBounds(10, 6, 254, 22);
@@ -3400,9 +3687,8 @@ ${seedServersCode}
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                DrawTransparentCastleBackdrop(g, _railSectionHead, 28);
-                using (var headGlass = new SolidBrush(Color.FromArgb(136, 10, 13, 20)))
-                    g.FillRectangle(headGlass, _railSectionHead.ClientRectangle);
+                using (var headSolid = new SolidBrush(Color.FromArgb(255, 11, 15, 25)))
+                    g.FillRectangle(headSolid, _railSectionHead.ClientRectangle);
                 int w = _railSectionHead.Width;
                 using (var np = new Pen(HextechColors.MaterialBlue, 1.3f))
                 {
@@ -3428,9 +3714,8 @@ ${seedServersCode}
                 var srv = ActiveServer;
                 Rectangle full = _heroBanner.ClientRectangle;
                 Rectangle cardRect = new Rectangle(0, 0, full.Width - 1, full.Height - 1);
-                DrawTransparentCastleBackdrop(g, _heroBanner, 28);
-                using (var railGlass = new SolidBrush(Color.FromArgb(136, 10, 13, 20)))
-                    g.FillRectangle(railGlass, full);
+                using (var railSolid = new SolidBrush(Color.FromArgb(255, 11, 15, 25)))
+                    g.FillRectangle(railSolid, full);
 
                 using (var heroPath = HextechColors.MakeRoundedRectPath(cardRect, 11))
                 {
@@ -3482,7 +3767,7 @@ ${seedServersCode}
             _heroReadMoreButton.ShowChevron = true;
             _heroReadMoreButton.Font = HextechFonts.Create(7.2f, FontStyle.Bold);
             _heroReadMoreButton.SetBounds(11, 108, 104, 26);
-            _heroReadMoreButton.Click += delegate { SwitchModuleTab("news"); };
+            _heroReadMoreButton.Click += delegate { _selectedNewsIndex = -1; SwitchModuleTab("news"); };
             _heroBanner.Controls.Add(_heroReadMoreButton);
 
             // Latest News List inside Scrollable Right Sidebar Body
@@ -3509,15 +3794,20 @@ ${seedServersCode}
                     _railNewsPanel.Invalidate();
                 }
             };
-            _railNewsPanel.Click += delegate { SwitchModuleTab("news"); };
+            _railNewsPanel.Click += delegate
+            {
+                _selectedNewsIndex = (_railNewsHoverIndex >= 0 && _railNewsHoverIndex < ActiveServer.News.Count)
+                    ? _railNewsHoverIndex
+                    : -1;
+                SwitchModuleTab("news");
+            };
             _railNewsPanel.Paint += (s, e) =>
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                 var srv = ActiveServer;
-                DrawTransparentCastleBackdrop(g, _railNewsPanel, 28);
-                using (var railBg = new SolidBrush(Color.FromArgb(136, 10, 13, 20)))
+                using (var railBg = new SolidBrush(Color.FromArgb(255, 11, 15, 25)))
                     g.FillRectangle(railBg, _railNewsPanel.ClientRectangle);
 
                 int rw = Math.Max(160, _railNewsPanel.Width);
@@ -3580,8 +3870,7 @@ ${seedServersCode}
             _railFooter.BackColor = Color.Transparent;
             _railFooter.Paint += (s, e) =>
             {
-                DrawTransparentCastleBackdrop(e.Graphics, _railFooter, 24);
-                using (var bg = new SolidBrush(Color.FromArgb(148, 10, 13, 20)))
+                using (var bg = new SolidBrush(Color.FromArgb(255, 11, 15, 25)))
                     e.Graphics.FillRectangle(bg, _railFooter.ClientRectangle);
                 using (var p = new Pen(HextechColors.BorderSlate, 1f))
                     e.Graphics.DrawLine(p, 0, 0, _railFooter.Width, 0);
@@ -3655,7 +3944,7 @@ ${seedServersCode}
             _railFooter.Controls.AddRange(new Control[] { _portalFooterBtn, _discordFooterBtn });
 
             _serverRail.Controls.AddRange(new Control[] {
-                _profileAvatarBtn, _minButton, _maxButton, _closeButton, _profileNameLabel, _profileMetaLabel, _profileEditBadge,
+                _profileAvatarBtn, _minButton, _maxButton, _closeButton, _profileNameLabel, _profileMetaLabel, _profileEditBadge, _railCollapseBtn,
                 _railScrollBody, _railFooter,
                 _compactExpandBtn, _compactNewsBtn, _compactChatBtn, _compactPortalBtn, _compactDiscordBtn
             });
@@ -3853,7 +4142,10 @@ ${seedServersCode}
                 {
                     if (_activeServerIndex == idx) return;
                     _activeServerIndex = idx;
+                    _selectedNewsIndex = -1;
                     _cachedChat.Clear();
+                    _configFormatMode = "auto";
+                    LoadClientIniIntoControls(ActiveServer);
                     RefreshServerStateUi();
                     await CheckServerPendingUpdatesAsync(ActiveServer);
                     await ProbeConnectServerAsync(ActiveServer);
@@ -3870,17 +4162,9 @@ ${seedServersCode}
 
                     DrawTransparentCastleBackdrop(g, card, 22);
 
-                    int tintSlot = idx % 3;
-                    Color cardFill = tintSlot == 0
-                        ? (selected ? Color.FromArgb(126, 15, 27, 51) : (cardHovered ? Color.FromArgb(124, 19, 34, 64) : Color.FromArgb(100, 15, 27, 51)))
-                        : (tintSlot == 1
-                            ? (selected ? Color.FromArgb(126, 20, 26, 51) : (cardHovered ? Color.FromArgb(124, 25, 32, 64) : Color.FromArgb(100, 20, 25, 50)))
-                            : (selected ? Color.FromArgb(130, 38, 27, 14) : (cardHovered ? Color.FromArgb(128, 44, 32, 18) : Color.FromArgb(106, 35, 25, 14))));
-                    Color cardBorder = tintSlot == 0
-                        ? (selected ? Color.FromArgb(93, 149, 255) : (cardHovered ? Color.FromArgb(110, 162, 255) : Color.FromArgb(71, 103, 178)))
-                        : (tintSlot == 1
-                            ? (selected ? Color.FromArgb(130, 155, 255) : (cardHovered ? Color.FromArgb(123, 142, 212) : Color.FromArgb(76, 92, 150)))
-                            : (selected ? Color.FromArgb(224, 177, 90) : (cardHovered ? Color.FromArgb(201, 155, 84) : Color.FromArgb(154, 116, 59))));
+                    Color cardFill;
+                    Color cardBorder;
+                    ResolveCardColorPalette(srv.CardColor, idx, selected, cardHovered, out cardFill, out cardBorder);
 
                     Rectangle cardBounds = new Rectangle(0, 0, card.Width - 1, card.Height - 1);
                     using (var gp = HextechColors.MakeRoundedRectPath(cardBounds, 11))
@@ -4027,6 +4311,84 @@ ${seedServersCode}
             }
         }
 
+        private static void ResolveCardColorPalette(string rawColor, int fallbackIdx, bool selected, bool hovered, out Color cardFill, out Color cardBorder)
+        {
+            string key = (rawColor ?? "").Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(key))
+            {
+                int slot = Math.Abs(fallbackIdx) % 3;
+                key = slot == 0 ? "blue" : (slot == 1 ? "indigo" : "gold");
+            }
+
+            if (key == "blue")
+            {
+                cardFill = selected ? Color.FromArgb(128, 15, 27, 51) : (hovered ? Color.FromArgb(124, 19, 34, 64) : Color.FromArgb(100, 15, 27, 51));
+                cardBorder = selected ? Color.FromArgb(93, 149, 255) : (hovered ? Color.FromArgb(110, 162, 255) : Color.FromArgb(71, 103, 178));
+                return;
+            }
+            if (key == "indigo")
+            {
+                cardFill = selected ? Color.FromArgb(128, 20, 26, 51) : (hovered ? Color.FromArgb(124, 25, 32, 64) : Color.FromArgb(100, 20, 25, 50));
+                cardBorder = selected ? Color.FromArgb(130, 155, 255) : (hovered ? Color.FromArgb(123, 142, 212) : Color.FromArgb(76, 92, 150));
+                return;
+            }
+            if (key == "gold")
+            {
+                cardFill = selected ? Color.FromArgb(132, 38, 27, 14) : (hovered ? Color.FromArgb(128, 44, 32, 18) : Color.FromArgb(106, 35, 25, 14));
+                cardBorder = selected ? Color.FromArgb(224, 177, 90) : (hovered ? Color.FromArgb(201, 155, 84) : Color.FromArgb(154, 116, 59));
+                return;
+            }
+            if (key == "crimson")
+            {
+                cardFill = selected ? Color.FromArgb(132, 46, 17, 23) : (hovered ? Color.FromArgb(128, 54, 20, 26) : Color.FromArgb(106, 42, 15, 20));
+                cardBorder = selected ? Color.FromArgb(240, 106, 120) : (hovered ? Color.FromArgb(229, 102, 118) : Color.FromArgb(168, 66, 78));
+                return;
+            }
+            if (key == "emerald")
+            {
+                cardFill = selected ? Color.FromArgb(132, 14, 40, 31) : (hovered ? Color.FromArgb(128, 16, 48, 37) : Color.FromArgb(106, 12, 36, 28));
+                cardBorder = selected ? Color.FromArgb(76, 212, 154) : (hovered ? Color.FromArgb(84, 204, 152) : Color.FromArgb(52, 142, 104));
+                return;
+            }
+            if (key == "violet")
+            {
+                cardFill = selected ? Color.FromArgb(132, 31, 20, 54) : (hovered ? Color.FromArgb(128, 37, 24, 64) : Color.FromArgb(106, 28, 18, 48));
+                cardBorder = selected ? Color.FromArgb(182, 142, 255) : (hovered ? Color.FromArgb(168, 132, 238) : Color.FromArgb(116, 84, 182));
+                return;
+            }
+            if (key == "cyan")
+            {
+                cardFill = selected ? Color.FromArgb(132, 14, 38, 48) : (hovered ? Color.FromArgb(128, 17, 44, 56) : Color.FromArgb(106, 12, 33, 42));
+                cardBorder = selected ? Color.FromArgb(63, 216, 223) : (hovered ? Color.FromArgb(72, 208, 218) : Color.FromArgb(48, 146, 156));
+                return;
+            }
+
+            string hex = key.StartsWith("#") ? key.Substring(1) : key;
+            int r, g, b;
+            if (hex.Length == 6 &&
+                int.TryParse(hex.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out r) &&
+                int.TryParse(hex.Substring(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out g) &&
+                int.TryParse(hex.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out b))
+            {
+                int fr = Math.Max(8, (int)Math.Round(r * 0.16));
+                int fg = Math.Max(10, (int)Math.Round(g * 0.16));
+                int fb = Math.Max(14, (int)Math.Round(b * 0.16));
+                int hfr = Math.Max(12, (int)Math.Round(r * 0.22));
+                int hfg = Math.Max(14, (int)Math.Round(g * 0.22));
+                int hfb = Math.Max(18, (int)Math.Round(b * 0.22));
+                cardFill = selected ? Color.FromArgb(132, fr, fg, fb) : (hovered ? Color.FromArgb(128, hfr, hfg, hfb) : Color.FromArgb(106, fr, fg, fb));
+                cardBorder = selected
+                    ? Color.FromArgb(r, g, b)
+                    : (hovered
+                        ? Color.FromArgb(Math.Min(255, (int)Math.Round(r * 0.88 + 20)), Math.Min(255, (int)Math.Round(g * 0.88 + 20)), Math.Min(255, (int)Math.Round(b * 0.88 + 20)))
+                        : Color.FromArgb((int)Math.Round(r * 0.68), (int)Math.Round(g * 0.68), (int)Math.Round(b * 0.68)));
+                return;
+            }
+
+            cardFill = selected ? Color.FromArgb(128, 15, 27, 51) : (hovered ? Color.FromArgb(124, 19, 34, 64) : Color.FromArgb(100, 15, 27, 51));
+            cardBorder = selected ? Color.FromArgb(93, 149, 255) : (hovered ? Color.FromArgb(110, 162, 255) : Color.FromArgb(71, 103, 178));
+        }
+
         private void BuildNewsModule()
         {
             _newsModule.SetBounds(1, 55, 582, 453);
@@ -4052,7 +4414,6 @@ ${seedServersCode}
         {
             _newsListContainer.Controls.Clear();
             var srv = ActiveServer;
-            int y = 4;
             if (srv.News == null || srv.News.Count == 0)
             {
                 Label empty = new Label();
@@ -4064,17 +4425,33 @@ ${seedServersCode}
                 _newsListContainer.Controls.Add(empty);
                 return;
             }
+
+            if (_selectedNewsIndex >= 0 && _selectedNewsIndex < srv.News.Count)
+            {
+                RebuildFullNewsReader(srv, srv.News[_selectedNewsIndex]);
+                return;
+            }
+
+            int y = 4;
             int cardW = Math.Max(420, _newsListContainer.ClientSize.Width - ((srv.News.Count * 110) > _newsListContainer.Height ? 22 : 6));
             _lastNewsLayoutW = _newsListContainer.ClientSize.Width;
-            foreach (var item in srv.News)
+            for (int idx = 0; idx < srv.News.Count; idx++)
             {
+                int localIdx = idx;
+                var localItem = srv.News[idx];
                 var card = new DoubleBufferedPanel();
                 card.SetBounds(2, y, cardW, 102);
                 card.BackColor = Color.Transparent;
-                var localItem = item;
+                card.Cursor = Cursors.Hand;
+                card.AccessibleName = localItem.Title + " (Click to read full article)";
                 bool newsHovered = false;
                 card.MouseEnter += delegate { newsHovered = true; card.Invalidate(); };
                 card.MouseLeave += delegate { newsHovered = false; card.Invalidate(); };
+                card.Click += delegate
+                {
+                    _selectedNewsIndex = localIdx;
+                    RebuildNewsCards();
+                };
                 card.Paint += (s, e) =>
                 {
                     Graphics g = e.Graphics;
@@ -4088,7 +4465,10 @@ ${seedServersCode}
                     HextechColors.DrawMaterialBorder(g, card.ClientRectangle, 11, newsHovered ? HextechColors.MaterialOutline : HextechColors.MaterialOutlineVariant, 1.0f);
                     int innerW = Math.Max(200, card.Width - 28);
                     using (var fMeta = HextechFonts.Create(8.0f, FontStyle.Bold))
-                        TextRenderer.DrawText(g, localItem.Category.ToUpperInvariant() + "  \\u00b7  " + localItem.PublishedAt, fMeta, new Rectangle(14, 10, innerW, 16), HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                    {
+                        TextRenderer.DrawText(g, localItem.Category.ToUpperInvariant() + "  \\u00b7  " + localItem.PublishedAt, fMeta, new Rectangle(14, 10, Math.Max(120, innerW - 120), 16), HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, "READ FULL  >", fMeta, new Rectangle(card.Width - 134, 10, 120, 16), newsHovered ? Color.White : HextechColors.MaterialBlue, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+                    }
                     using (var fHead = HextechFonts.Create(9.4f, FontStyle.Bold))
                         HextechColors.DrawClampedLines(g, localItem.Title, fHead, new Rectangle(14, 28, innerW, 24), newsHovered ? Color.White : HextechColors.GoldBright, 1);
                     using (var fSum = HextechFonts.Create(8.4f))
@@ -4097,6 +4477,123 @@ ${seedServersCode}
                 _newsListContainer.Controls.Add(card);
                 y += 110;
             }
+        }
+
+        private void RebuildFullNewsReader(ServerProfileEntry srv, NewsEntry article)
+        {
+            _lastNewsLayoutW = _newsListContainer.ClientSize.Width;
+            int panelW = Math.Max(420, _newsListContainer.ClientSize.Width - 22);
+
+            var backBtn = new HextechButton();
+            backBtn.Text = "< BACK TO ALL NEWS";
+            backBtn.AccessibleName = "Return to All News List";
+            backBtn.Style = HextechButtonStyle.DarkSolid;
+            backBtn.Font = HextechFonts.Create(7.8f, FontStyle.Bold);
+            backBtn.SetBounds(2, 4, 168, 28);
+            backBtn.Click += delegate
+            {
+                _selectedNewsIndex = -1;
+                RebuildNewsCards();
+            };
+
+            var prevBtn = new HextechButton();
+            prevBtn.Text = "< NEWER";
+            prevBtn.AccessibleName = "Previous Article";
+            prevBtn.Style = HextechButtonStyle.DarkSolid;
+            prevBtn.Font = HextechFonts.Create(7.6f, FontStyle.Bold);
+            prevBtn.Enabled = (_selectedNewsIndex > 0);
+            prevBtn.SetBounds(Math.Max(180, panelW - 180), 4, 86, 28);
+            prevBtn.Click += delegate
+            {
+                if (_selectedNewsIndex > 0)
+                {
+                    _selectedNewsIndex--;
+                    RebuildNewsCards();
+                }
+            };
+
+            var nextBtn = new HextechButton();
+            nextBtn.Text = "OLDER >";
+            nextBtn.AccessibleName = "Next Article";
+            nextBtn.Style = HextechButtonStyle.DarkSolid;
+            nextBtn.Font = HextechFonts.Create(7.6f, FontStyle.Bold);
+            nextBtn.Enabled = (_selectedNewsIndex >= 0 && _selectedNewsIndex < srv.News.Count - 1);
+            nextBtn.SetBounds(Math.Max(272, panelW - 88), 4, 86, 28);
+            nextBtn.Click += delegate
+            {
+                if (_selectedNewsIndex >= 0 && _selectedNewsIndex < srv.News.Count - 1)
+                {
+                    _selectedNewsIndex++;
+                    RebuildNewsCards();
+                }
+            };
+
+            _newsListContainer.Controls.AddRange(new Control[] { backBtn, prevBtn, nextBtn });
+
+            string bodyRaw = !string.IsNullOrWhiteSpace(article.Content) ? article.Content : article.Summary;
+            string bodyFormatted = (bodyRaw ?? "").Replace("\\r\\n", "\\n").Replace("\\n", Environment.NewLine);
+            int innerW = Math.Max(260, panelW - 40);
+
+            int headlineH = 30;
+            int leadH = 34;
+            int bodyH = 120;
+            using (var fTitle = HextechFonts.Create(12.2f, FontStyle.Bold))
+            using (var fLead = HextechFonts.Create(9.2f, FontStyle.Bold))
+            using (var fBody = HextechFonts.Create(8.8f))
+            {
+                TextFormatFlags mFlags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
+                headlineH = Math.Max(26, TextRenderer.MeasureText(article.Title ?? "", fTitle, new Size(innerW, 400), mFlags).Height + 6);
+                leadH = Math.Max(24, TextRenderer.MeasureText(article.Summary ?? "", fLead, new Size(innerW - 16, 400), mFlags).Height + 14);
+                bodyH = Math.Max(40, TextRenderer.MeasureText(bodyFormatted, fBody, new Size(innerW, 4000), mFlags).Height + 16);
+            }
+
+            int totalH = Math.Max(280, 18 + 20 + 10 + headlineH + 10 + leadH + 18 + bodyH + 24);
+            var readerCard = new DoubleBufferedPanel();
+            readerCard.SetBounds(2, 40, panelW, totalH);
+            readerCard.BackColor = Color.Transparent;
+            readerCard.Paint += (s, e) =>
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                DrawTransparentCastleBackdrop(g, readerCard, 26);
+
+                Rectangle cr = new Rectangle(0, 0, readerCard.Width - 1, readerCard.Height - 1);
+                using (var gp = HextechColors.MakeRoundedRectPath(cr, 12))
+                using (var bg = new SolidBrush(Color.FromArgb(182, 13, 19, 32)))
+                    g.FillPath(bg, gp);
+                HextechColors.DrawMaterialBorder(g, readerCard.ClientRectangle, 12, HextechColors.MaterialOutlineVariant, 1.0f);
+
+                int cy = 18;
+                using (var fMeta = HextechFonts.Create(8.0f, FontStyle.Bold))
+                {
+                    string meta = article.Category.ToUpperInvariant() + "  \\u00b7  " + article.PublishedAt + "  \\u00b7  " + srv.Name;
+                    TextRenderer.DrawText(g, meta, fMeta, new Rectangle(20, cy, innerW, 20), HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                }
+                cy += 24;
+
+                TextFormatFlags drawFlags = TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
+                using (var fTitle = HextechFonts.Create(12.2f, FontStyle.Bold))
+                    TextRenderer.DrawText(g, article.Title ?? "", fTitle, new Rectangle(20, cy, innerW, headlineH), HextechColors.GoldBright, drawFlags);
+                cy += headlineH + 10;
+
+                Rectangle leadBox = new Rectangle(20, cy, innerW, leadH);
+                using (var lbg = new SolidBrush(Color.FromArgb(148, 19, 27, 46)))
+                    g.FillRectangle(lbg, leadBox);
+                using (var bar = new SolidBrush(HextechColors.GoldPrimary))
+                    g.FillRectangle(bar, new Rectangle(20, cy, 3, leadH));
+                using (var fLead = HextechFonts.Create(9.2f, FontStyle.Bold))
+                    TextRenderer.DrawText(g, article.Summary ?? "", fLead, new Rectangle(32, cy + 7, Math.Max(120, innerW - 20), leadH - 12), Color.White, drawFlags);
+                cy += leadH + 12;
+
+                HextechColors.DrawMaterialLine(g, 20, cy, 20 + innerW, cy, HextechColors.MaterialOutlineSubtle, 1.0f);
+                cy += 12;
+
+                using (var fBody = HextechFonts.Create(8.8f))
+                    TextRenderer.DrawText(g, bodyFormatted, fBody, new Rectangle(20, cy, innerW, bodyH), Color.FromArgb(216, 218, 227), drawFlags);
+            };
+
+            _newsListContainer.Controls.Add(readerCard);
         }
 
         private void BuildChatModule()
@@ -4111,12 +4608,20 @@ ${seedServersCode}
             SetupFilterButton(_filterGuildBtn, "Guild", 198, 56);
             SetupFilterButton(_filterDiscordBtn, "Discord", 258, 66);
 
+            _chatSyncStatusLabel.Text = "LIVE 1s SYNC";
+            _chatSyncStatusLabel.AccessibleName = "WebServer Chat Auto Sync Status";
+            _chatSyncStatusLabel.Font = HextechFonts.Create(7.8f, FontStyle.Bold);
+            _chatSyncStatusLabel.ForeColor = HextechColors.EmeraldOnline;
+            _chatSyncStatusLabel.BackColor = Color.Transparent;
+            _chatSyncStatusLabel.TextAlign = ContentAlignment.MiddleRight;
+            _chatSyncStatusLabel.SetBounds(330, 14, 96, 24);
+
             _chatCountLabel.Text = "Last 0/30";
             _chatCountLabel.Font = HextechFonts.Create(8.5f);
             _chatCountLabel.ForeColor = HextechColors.TextMuted;
             _chatCountLabel.BackColor = Color.Transparent;
             _chatCountLabel.TextAlign = ContentAlignment.MiddleRight;
-            _chatCountLabel.SetBounds(336, 14, 76, 24);
+            _chatCountLabel.SetBounds(428, 14, 72, 24);
 
             _chatDiscordLink.Text = "Discord #global";
             _chatDiscordLink.LinkColor = HextechColors.DiscordText;
@@ -4125,7 +4630,7 @@ ${seedServersCode}
             _chatDiscordLink.Font = HextechFonts.Create(8.5f, FontStyle.Bold);
             _chatDiscordLink.BackColor = Color.Transparent;
             _chatDiscordLink.TextAlign = ContentAlignment.MiddleRight;
-            _chatDiscordLink.SetBounds(416, 14, 152, 24);
+            _chatDiscordLink.SetBounds(504, 14, 152, 24);
             _chatDiscordLink.LinkClicked += delegate
             {
                 OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.DiscordInvite, ActiveServer.WebsiteUrl, ""));
@@ -4254,7 +4759,7 @@ ${seedServersCode}
 
             _chatModule.Controls.AddRange(new Control[] {
                 _filterAllBtn, _filterGlobalBtn, _filterTradeBtn, _filterGuildBtn, _filterDiscordBtn,
-                _chatCountLabel, _chatDiscordLink, _chatFeedFrame, _chatNoticeLabel,
+                _chatSyncStatusLabel, _chatCountLabel, _chatDiscordLink, _chatFeedFrame, _chatNoticeLabel,
                 _chatClassBtn, _chatChannelCombo, _chatAuthorWrap, _chatInputWrap, _chatSendButton
             });
         }
@@ -4267,7 +4772,7 @@ ${seedServersCode}
             btn.Click += delegate
             {
                 _chatFilter = label;
-                RenderFilteredChat();
+                RenderFilteredChat(true);
             };
         }
 
@@ -4316,6 +4821,7 @@ ${seedServersCode}
                 if (_configFormatMode == "auto") _configFormatMode = "settings_ini_s6";
                 else if (_configFormatMode == "settings_ini_s6") _configFormatMode = "config_ini_v4";
                 else _configFormatMode = "auto";
+                LoadClientIniIntoControls(ActiveServer);
                 if (_showingRawConfigIni) _rawConfigPreviewBox.Text = BuildConfigIniSummaryText();
                 RefreshServerStateUi();
             };
@@ -4444,7 +4950,7 @@ ${seedServersCode}
             _resolutionBox.BackColor = HextechColors.BgCard;
             _resolutionBox.ForeColor = HextechColors.GoldBright;
             _resolutionBox.FlatStyle = FlatStyle.Flat;
-            _resolutionBox.Items.AddRange(new object[] { "640x480", "800x600", "1024x768", "1280x1024", "1366x768", "1600x900", "1920x1080", "2560x1440" });
+            _resolutionBox.Items.AddRange(new object[] { "640x480", "800x600", "1024x768", "1280x1024", "1366x768", "1600x900", "1920x1080", "2560x1440", "3840x2160" });
             _resolutionBox.SelectedIndex = 6;
             AttachDarkComboRenderer(_resolutionBox);
             _resolutionBox.SetBounds(12, 83, 120, 26);
@@ -4460,7 +4966,7 @@ ${seedServersCode}
             _languageBox.BackColor = HextechColors.BgCard;
             _languageBox.ForeColor = HextechColors.GoldBright;
             _languageBox.FlatStyle = FlatStyle.Flat;
-            _languageBox.Items.AddRange(new object[] { "Eng", "Por", "Spn", "Kor", "Vtm" });
+            _languageBox.Items.AddRange(new object[] { "Eng", "Por", "Spn", "Chs", "Kor", "Vtm" });
             _languageBox.SelectedIndex = 0;
             AttachDarkComboRenderer(_languageBox);
             _languageBox.SetBounds(140, 83, 118, 26);
@@ -4677,11 +5183,20 @@ ${seedServersCode}
             {
                 string clientDir = ResolveEffectiveClientDir(ActiveServer);
                 string mainPath = Path.Combine(clientDir, ActiveServer.ExecutableName);
-                try { ApplyMuRegistryAndConfigIni(ActiveServer, mainPath); } catch { }
+                bool iniSaved = false;
+                try { iniSaved = ApplyMuRegistryAndConfigIni(ActiveServer, mainPath); } catch { }
                 string det;
                 string fmt = DetectClientConfigFormat(ActiveServer, out det);
-                _settingsFeedbackLabel.ForeColor = HextechColors.EmeraldOnline;
-                _settingsFeedbackLabel.Text = fmt == "settings_ini_s6" ? "Saved Settings.ini" : "Saved config.ini";
+                if (iniSaved)
+                {
+                    _settingsFeedbackLabel.ForeColor = HextechColors.EmeraldOnline;
+                    _settingsFeedbackLabel.Text = fmt == "settings_ini_s6" ? "Mu+Mu2 Reg & Settings.ini" : "Mu+Mu2 Reg & config.ini";
+                }
+                else
+                {
+                    _settingsFeedbackLabel.ForeColor = HextechColors.EmeraldOnline;
+                    _settingsFeedbackLabel.Text = "Mu+Mu2 Reg saved (no INI)";
+                }
                 if (_showingRawConfigIni) _rawConfigPreviewBox.Text = BuildConfigIniSummaryText();
                 RefreshServerStateUi();
             };
@@ -4707,10 +5222,13 @@ ${seedServersCode}
                 ActiveServer.InstallDir = foundDir;
                 _installPathOverrides[ActiveServer.Id] = foundDir;
                 SaveInstallPathOverrides();
+                _detectedIniPathByServer.Remove(ActiveServer.Id);
+                _configFormatMode = "auto";
+                LoadClientIniIntoControls(ActiveServer);
 
                 bool installed = IsClientInstalled(ActiveServer);
                 _settingsFeedbackLabel.ForeColor = installed ? HextechColors.EmeraldOnline : HextechColors.GoldPrimary;
-                _settingsFeedbackLabel.Text = installed ? ("Linked installed client: " + ActiveServer.ExecutableName) : "Client folder updated";
+                _settingsFeedbackLabel.Text = installed ? ("Linked client: " + ActiveServer.ExecutableName) : "Client folder updated";
                 if (_showingRawConfigIni) _rawConfigPreviewBox.Text = BuildConfigIniSummaryText();
                 RefreshServerStateUi();
             }
@@ -4730,15 +5248,25 @@ ${seedServersCode}
                     string txt = File.ReadAllText(ofd.FileName);
                     string det;
                     string schema = DetectIniSchemaFromText(txt, out det);
+                    string lowerName = Path.GetFileName(ofd.FileName).ToLowerInvariant();
+                    if (schema == "unknown")
+                    {
+                        if (lowerName == "settings.ini" || lowerName.Contains("settings")) schema = "settings_ini_s6";
+                        else if (lowerName == "config.ini" || lowerName.Contains("config")) schema = "config_ini_v4";
+                    }
                     if (schema == "settings_ini_s6")
                     {
-                        _configFormatMode = "settings_ini_s6";
+                        _detectedIniPathByServer[ActiveServer.Id] = ofd.FileName;
+                        _configFormatMode = "auto";
+                        LoadClientIniTextIntoControls(txt, schema);
                         _settingsFeedbackLabel.ForeColor = HextechColors.EmeraldOnline;
                         _settingsFeedbackLabel.Text = "Detected S6 Settings.ini";
                     }
                     else if (schema == "config_ini_v4")
                     {
-                        _configFormatMode = "config_ini_v4";
+                        _detectedIniPathByServer[ActiveServer.Id] = ofd.FileName;
+                        _configFormatMode = "auto";
+                        LoadClientIniTextIntoControls(txt, schema);
                         _settingsFeedbackLabel.ForeColor = HextechColors.EmeraldOnline;
                         _settingsFeedbackLabel.Text = "Detected v4 config.ini";
                     }
@@ -4790,20 +5318,41 @@ ${seedServersCode}
             RefreshServerStateUi();
         }
 
+        private static string FindExistingIniFile(string clientDir, string targetName)
+        {
+            if (string.IsNullOrWhiteSpace(clientDir) || !Directory.Exists(clientDir)) return null;
+            string exact = Path.Combine(clientDir, targetName);
+            if (File.Exists(exact)) return exact;
+            try
+            {
+                string[] files = Directory.GetFiles(clientDir, "*.ini");
+                for (int i = 0; i < files.Length; i++)
+                {
+                    if (string.Equals(Path.GetFileName(files[i]), targetName, StringComparison.OrdinalIgnoreCase))
+                        return files[i];
+                }
+            }
+            catch { }
+            return null;
+        }
+
         private static string DetectIniSchemaFromText(string iniText, out string detail)
         {
             string lower = (iniText ?? "").ToLowerInvariant();
             bool hasAntiLag = lower.Contains("[antilag]");
             bool hasOther = lower.Contains("[other]") || lower.Contains("custominterface");
             bool hasConfiguracion = lower.Contains("[configuracion]");
+            bool hasAutoLogin = lower.Contains("[autologin]");
+            bool hasTronOrAniso = lower.Contains("troneffects") || lower.Contains("maxanisotropy");
             bool hasCEffect = lower.Contains("[ceffect]");
             bool hasCfgVer = lower.Contains("configversion=");
-            if (hasAntiLag || hasOther || hasConfiguracion)
+            bool hasGfxPreset = lower.Contains("graphicspreset=");
+            if (hasAntiLag || hasOther || hasConfiguracion || hasAutoLogin || hasTronOrAniso)
             {
                 detail = "Settings.ini \\u00b7 S6 Custom / AntiLag";
                 return "settings_ini_s6";
             }
-            if (hasCEffect || hasCfgVer)
+            if (hasCEffect || hasCfgVer || hasGfxPreset)
             {
                 detail = "config.ini \\u00b7 ConfigVersion v4 (CEffect)";
                 return "config_ini_v4";
@@ -4812,124 +5361,309 @@ ${seedServersCode}
             return "unknown";
         }
 
-        private string DetectClientConfigFormat(ServerProfileEntry srv, out string detail)
+        private string ResolveClientIniTarget(ServerProfileEntry srv, out string detail, out string targetPath)
         {
+            targetPath = null;
+            if (srv == null)
+            {
+                detail = "config.ini \\u00b7 Client v4";
+                return "config_ini_v4";
+            }
+
             string clientDir = ResolveEffectiveClientDir(srv);
-            string settingsPath = Path.Combine(clientDir, "Settings.ini");
-            string rootCfgPath = Path.Combine(clientDir, "config.ini");
+            string settingsPath = FindExistingIniFile(clientDir, "Settings.ini");
+            string rootCfgPath = FindExistingIniFile(clientDir, "config.ini");
+            bool s6Hint = (srv.ShortCode ?? "").ToUpperInvariant().Contains("S6")
+                || (srv.Season ?? "").ToUpperInvariant().Contains("SEASON 6");
+
             if (_configFormatMode == "settings_ini_s6")
             {
+                targetPath = settingsPath ?? rootCfgPath;
                 detail = "Settings.ini \\u00b7 S6 Custom / AntiLag (Manual)";
                 return "settings_ini_s6";
             }
             if (_configFormatMode == "config_ini_v4")
             {
+                targetPath = rootCfgPath ?? settingsPath;
                 detail = "config.ini \\u00b7 ConfigVersion v4 (Manual)";
                 return "config_ini_v4";
             }
-            if (File.Exists(settingsPath))
+
+            string pickedPath;
+            if (_detectedIniPathByServer.TryGetValue(srv.Id, out pickedPath) && !string.IsNullOrWhiteSpace(pickedPath) && File.Exists(pickedPath))
             {
+                try
+                {
+                    string pickedTxt = File.ReadAllText(pickedPath);
+                    string pickedDet;
+                    string pickedSchema = DetectIniSchemaFromText(pickedTxt, out pickedDet);
+                    if (pickedSchema == "unknown")
+                    {
+                        pickedSchema = Path.GetFileName(pickedPath).Equals("Settings.ini", StringComparison.OrdinalIgnoreCase)
+                            ? "settings_ini_s6"
+                            : "config_ini_v4";
+                        pickedDet = pickedSchema == "settings_ini_s6"
+                            ? "Settings.ini \\u00b7 S6 Custom / AntiLag"
+                            : "config.ini \\u00b7 ConfigVersion v4";
+                    }
+                    targetPath = pickedPath;
+                    detail = pickedDet + " (Auto)";
+                    return pickedSchema;
+                }
+                catch { }
+            }
+
+            if (settingsPath != null && rootCfgPath != null)
+            {
+                bool useSettingsFirst = s6Hint;
+                try
+                {
+                    if (!useSettingsFirst && File.GetLastWriteTimeUtc(settingsPath) > File.GetLastWriteTimeUtc(rootCfgPath))
+                        useSettingsFirst = true;
+                }
+                catch { }
+
+                string chosen = useSettingsFirst ? settingsPath : rootCfgPath;
+                try
+                {
+                    string txt = File.ReadAllText(chosen);
+                    string schemaDet;
+                    string schema = DetectIniSchemaFromText(txt, out schemaDet);
+                    if (schema == "unknown")
+                    {
+                        schema = useSettingsFirst ? "settings_ini_s6" : "config_ini_v4";
+                        schemaDet = useSettingsFirst ? "Settings.ini \\u00b7 S6 Custom / AntiLag" : "config.ini \\u00b7 ConfigVersion v4";
+                    }
+                    targetPath = chosen;
+                    detail = schemaDet + " (Auto)";
+                    return schema;
+                }
+                catch { }
+            }
+
+            if (settingsPath != null)
+            {
+                targetPath = settingsPath;
                 try
                 {
                     string txt = File.ReadAllText(settingsPath);
-                    string schemaDetail;
-                    string schema = DetectIniSchemaFromText(txt, out schemaDetail);
-                    if (schema == "settings_ini_s6")
+                    string schemaDet;
+                    string schema = DetectIniSchemaFromText(txt, out schemaDet);
+                    if (schema == "config_ini_v4")
                     {
-                        detail = schemaDetail + " (Auto)";
-                        return "settings_ini_s6";
+                        detail = "Settings.ini \\u00b7 v4 Schema (Auto)";
+                        return "config_ini_v4";
                     }
                 }
                 catch { }
+                detail = "Settings.ini \\u00b7 S6 Custom / AntiLag (Auto)";
+                return "settings_ini_s6";
             }
-            if (File.Exists(rootCfgPath))
+
+            if (rootCfgPath != null)
             {
+                targetPath = rootCfgPath;
                 try
                 {
                     string txt = File.ReadAllText(rootCfgPath);
-                    string schemaDetail;
-                    string schema = DetectIniSchemaFromText(txt, out schemaDetail);
+                    string schemaDet;
+                    string schema = DetectIniSchemaFromText(txt, out schemaDet);
                     if (schema == "settings_ini_s6")
                     {
-                        detail = schemaDetail + " (Auto)";
+                        detail = "config.ini \\u00b7 S6 AntiLag Schema (Auto)";
                         return "settings_ini_s6";
                     }
-                    detail = "config.ini \\u00b7 ConfigVersion v4 (Auto)";
-                    return "config_ini_v4";
                 }
                 catch { }
+                detail = "config.ini \\u00b7 ConfigVersion v4 (Auto)";
+                return "config_ini_v4";
             }
-            if ((srv.ShortCode ?? "").ToUpperInvariant().Contains("S6") || (srv.Season ?? "").ToUpperInvariant().Contains("SEASON 6"))
+
+            if (s6Hint)
             {
-                detail = "Settings.ini \\u00b7 S6 Default (Profile)";
+                detail = "Settings.ini \\u00b7 Client S6 Schema (Not Yet Found)";
                 return "settings_ini_s6";
             }
-            detail = "config.ini \\u00b7 ConfigVersion v4 (Default)";
+            detail = "config.ini \\u00b7 Client v4 Schema (Not Yet Found)";
             return "config_ini_v4";
+        }
+
+        private string DetectClientConfigFormat(ServerProfileEntry srv, out string detail)
+        {
+            string unusedPath;
+            return ResolveClientIniTarget(srv, out detail, out unusedPath);
+        }
+
+        private void LoadClientIniIntoControls(ServerProfileEntry srv)
+        {
+            if (srv == null) return;
+            string det;
+            string targetPath;
+            string fmt = ResolveClientIniTarget(srv, out det, out targetPath);
+            if (string.IsNullOrEmpty(targetPath) || !File.Exists(targetPath)) return;
+            try
+            {
+                string txt = File.ReadAllText(targetPath);
+                string schemaDetail;
+                string schema = DetectIniSchemaFromText(txt, out schemaDetail);
+                if (schema == "unknown") schema = fmt;
+                LoadClientIniTextIntoControls(txt, schema);
+                SyncGamingConfigButtons();
+            }
+            catch { }
+        }
+
+        private void LoadClientIniTextIntoControls(string iniText, string schema)
+        {
+            if (string.IsNullOrWhiteSpace(iniText)) return;
+            string[] lines = iniText.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None);
+            string sec = "";
+            bool hasStaticDisable = false;
+            bool hasDynDisable = false;
+            bool hasReduceMem = false;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string t = lines[i].Trim();
+                if (t.Length == 0 || t.StartsWith(";") || t.StartsWith("#")) continue;
+                if (t.StartsWith("[") && t.EndsWith("]"))
+                {
+                    sec = t.ToLowerInvariant();
+                    continue;
+                }
+                int eq = t.IndexOf('=');
+                if (eq <= 0) continue;
+                string k = t.Substring(0, eq).Trim().ToLowerInvariant();
+                string rawVal = t.Substring(eq + 1);
+                int semi = rawVal.IndexOf(';');
+                if (semi >= 0) rawVal = rawVal.Substring(0, semi);
+                string v = rawVal.Trim().Trim('"');
+                int numVal;
+                bool isNum = int.TryParse(v, out numVal);
+
+                if (schema == "settings_ini_s6")
+                {
+                    if (sec == "[antilag]" && isNum)
+                    {
+                        if (k == "disablegloweffect") _glowEnabled = numVal == 0;
+                        else if (k == "disablestaticeffect") hasStaticDisable = numVal == 1;
+                        else if (k == "disabledynamiceffect") hasDynDisable = numVal == 1;
+                        else if (k == "reducememory") hasReduceMem = numVal == 1;
+                    }
+                    else if (sec == "[graphics]" && isNum)
+                    {
+                        if (k == "fog") _fogEnabled = numVal == 1;
+                    }
+                    else if (sec == "[autologin]" && k == "user" && !string.IsNullOrWhiteSpace(v))
+                    {
+                        _accountIdBox.Text = v.Length > 14 ? v.Substring(0, 14) : v;
+                    }
+                }
+                else
+                {
+                    if (sec == "[graphics]" && isNum)
+                    {
+                        if (k == "graphicspreset") _selectedPreset = Math.Max(0, Math.Min(3, numVal));
+                        else if (k == "borderless") _displayMode = numVal == 1 ? "Borderless" : "Windowed";
+                        else if (k == "fpstarget") _fpsTarget = numVal;
+                        else if (k == "glowenabled") _glowEnabled = numVal == 1;
+                        else if (k == "chromeenabled") _chromeEnabled = numVal == 1;
+                        else if (k == "fxaaenabled") _fxaaEnabled = numVal == 1;
+                        else if (k == "fogenabled") _fogEnabled = numVal == 1;
+                    }
+                    else if (sec == "[language]" && k == "code")
+                    {
+                        for (int li = 0; li < _languageBox.Items.Count; li++)
+                        {
+                            if (string.Equals(Convert.ToString(_languageBox.Items[li]), v, StringComparison.OrdinalIgnoreCase))
+                            {
+                                _languageBox.SelectedIndex = li;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (schema == "settings_ini_s6")
+            {
+                if (hasStaticDisable) _selectedPreset = 0;
+                else if (hasDynDisable) _selectedPreset = 1;
+                else if (hasReduceMem) _selectedPreset = 2;
+                else _selectedPreset = 3;
+            }
         }
 
         private string BuildConfigIniSummaryText()
         {
             string det;
-            string fmt = DetectClientConfigFormat(ActiveServer, out det);
-            string clientDir = ResolveEffectiveClientDir(ActiveServer);
-            if (fmt == "settings_ini_s6")
+            string targetPath;
+            ResolveClientIniTarget(ActiveServer, out det, out targetPath);
+            if (!string.IsNullOrEmpty(targetPath) && File.Exists(targetPath))
             {
-                string s6Path = Path.Combine(clientDir, "Settings.ini");
-                if (File.Exists(s6Path)) return File.ReadAllText(s6Path);
-                bool lowLag = _selectedPreset == 0;
-                return "[AntiLag]" + Environment.NewLine
-                    + "DisableStaticEffect = " + (lowLag ? "1" : "0") + Environment.NewLine
-                    + "DisableDynamicEffect = " + (_selectedPreset <= 1 ? "1" : "0") + Environment.NewLine
-                    + "DisableSkillEffect = " + (lowLag ? "1" : "0") + Environment.NewLine
-                    + "DisableGlowEffect = " + (!_glowEnabled ? "1" : "0") + Environment.NewLine
-                    + "DisableShadow = " + (_selectedPreset <= 1 ? "1" : "0") + Environment.NewLine
-                    + "ReduceMemory = " + (_selectedPreset < 3 ? "1" : "0") + Environment.NewLine
-                    + Environment.NewLine + "[Graphics]" + Environment.NewLine
-                    + "Anisotropy = " + (_selectedPreset >= 1 ? "1" : "0") + Environment.NewLine
-                    + "Fog = " + (_fogEnabled ? "1" : "0") + Environment.NewLine
-                    + "TronEffects = " + (_selectedPreset >= 1 ? "1" : "0") + Environment.NewLine
-                    + Environment.NewLine + "[Other]" + Environment.NewLine
-                    + "CustomInterface = 6" + Environment.NewLine
-                    + "WideScreenMode = 1" + Environment.NewLine
-                    + Environment.NewLine + "[AutoLogin]" + Environment.NewLine
-                    + "User = \\"" + _accountIdBox.Text.Trim() + "\\"";
+                try { return File.ReadAllText(targetPath); } catch { }
             }
-            string rootCfg = Path.Combine(clientDir, "config.ini");
-            if (File.Exists(rootCfg)) return File.ReadAllText(rootCfg);
-            string[] msaaMap = new string[] { "0", "2", "4", "8" };
-            return "[Graphics]" + Environment.NewLine
-                + "ConfigVersion=4" + Environment.NewLine
-                + "GraphicsPreset=" + _selectedPreset + Environment.NewLine
-                + "Borderless=" + (_displayMode == "Borderless" ? "1" : "0") + Environment.NewLine
-                + "FpsTarget=" + _fpsTarget + Environment.NewLine
-                + "MSAALevel=" + msaaMap[Math.Max(0, Math.Min(3, _selectedPreset))] + Environment.NewLine
-                + "GlowEnabled=" + (_glowEnabled ? "1" : "0") + Environment.NewLine
-                + "ChromeEnabled=" + (_chromeEnabled ? "1" : "0") + Environment.NewLine
-                + "FXAAEnabled=" + (_fxaaEnabled ? "1" : "0") + Environment.NewLine
-                + "FogEnabled=" + (_fogEnabled ? "1" : "0") + Environment.NewLine
-                + Environment.NewLine + "[Language]" + Environment.NewLine
-                + "Code=" + Convert.ToString(_languageBox.SelectedItem ?? "Eng");
+            string clientDir = ResolveEffectiveClientDir(ActiveServer);
+            return "// config.ini / Settings.ini is already provided by your MU client." + Environment.NewLine
+                + "// Not found in: " + clientDir + Environment.NewLine
+                + "// Click FOLDER... or DETECT .INI to point the launcher to your client.";
         }
 
         private void BuildBottomDock()
         {
-            _bottomDock.SetBounds(1, 508, 582, 91);
+            _bottomDock.SetBounds(1, 523, 582, 76);
             _bottomDock.BackColor = Color.Transparent;
             _bottomDock.Paint += (s, e) =>
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                 DrawTransparentCastleBackdrop(g, _bottomDock, 24);
-                using (var bg = new SolidBrush(Color.FromArgb(148, 10, 13, 20)))
+                using (var bg = new SolidBrush(Color.FromArgb(156, 10, 13, 20)))
                     g.FillRectangle(bg, _bottomDock.ClientRectangle);
                 HextechColors.DrawMaterialLine(g, 0, 0, _bottomDock.Width, 0, HextechColors.MaterialOutlineSubtle, 1.0f);
+
+                // Module 1 Pod Frame: Launch CTA + Readiness Progress
+                int podH = 54;
+                int podY = (_bottomDock.Height - podH) / 2;
+                int launchRight = Math.Max(310, _progressBar.Right + 10);
+                Rectangle launchPod = new Rectangle(12, podY, launchRight - 12, podH);
+                using (var lp = HextechColors.MakeRoundedRectPath(launchPod, 11))
+                using (var lbg = new SolidBrush(Color.FromArgb(172, 13, 19, 32)))
+                    g.FillPath(lbg, lp);
+                HextechColors.DrawMaterialBorder(g, launchPod, 11, Color.FromArgb(56, 142, 144, 153), 1.0f);
+
+                // Server name + shortCode subline inside Launch Pod
+                Rectangle subRect = new Rectangle(_progressBar.Left, _progressBar.Bottom + 3, _progressBar.Width, 13);
+                using (var fSub = HextechFonts.Create(6.6f))
+                using (var fCode = HextechFonts.Create(6.6f, FontStyle.Bold))
+                {
+                    string srvCode = (ActiveServer.ShortCode ?? "").ToUpperInvariant();
+                    Size codeSz = TextRenderer.MeasureText(g, srvCode, fCode, new Size(64, 13), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, ActiveServer.Name, fSub, new Rectangle(subRect.X, subRect.Y, Math.Max(40, subRect.Width - codeSz.Width - 6), 13), Color.FromArgb(142, 148, 162), TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, srvCode, fCode, new Rectangle(subRect.Right - codeSz.Width - 2, subRect.Y, codeSz.Width + 2, 13), HextechColors.TextMuted, TextFormatFlags.Right | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                }
+
+                // Module 2 Pod Frame: Segmented Portal + Launcher Modules
+                int navLeft = _dockRegisterButton.Left - 6;
+                int navRight = _dockChatButton.Right + 6;
+                if (navRight > navLeft + 40)
+                {
+                    Rectangle navPod = new Rectangle(navLeft, podY, navRight - navLeft, podH);
+                    using (var np = HextechColors.MakeRoundedRectPath(navPod, 11))
+                    using (var nbg = new SolidBrush(Color.FromArgb(158, 13, 19, 32)))
+                        g.FillPath(nbg, np);
+                    HextechColors.DrawMaterialBorder(g, navPod, 11, Color.FromArgb(52, 142, 144, 153), 1.0f);
+
+                    int divX = (_dockRankingsButton.Right + _dockNotesButton.Left) / 2;
+                    using (var dPen = new Pen(Color.FromArgb(38, 255, 255, 255), 1.0f))
+                        g.DrawLine(dPen, divX, podY + 12, divX, podY + podH - 12);
+                }
             };
 
             _playButton.Text = "PLAY";
+            _playButton.Font = HextechFonts.Create(10.5f, FontStyle.Bold);
             _playButton.AccessibleName = "Play Selected Server";
             _playButton.AccessibleDescription = "Verifies main.exe pre-flight requirements and launches the selected MuOnline server.";
-            _playButton.SetBounds(12, 8, 232, 44);
+            _playButton.SetBounds(18, 18, 162, 40);
             _playButton.Click += async delegate
             {
                 var srv = ActiveServer;
@@ -4943,16 +5677,10 @@ ${seedServersCode}
                     await CheckAndPlayAsync(srv);
             };
 
-            int dockBtnX = 258;
-            int dockBtnW = 66;
-            int dockBtnH = 44;
-            int dockBtnY = 23;
-            int dockBtnGap = 6;
-
             _dockRegisterButton.Glyph = HextechGlyphKind.Register;
             _dockRegisterButton.Text = "Register";
             _dockRegisterButton.AccessibleName = "Register Account";
-            _dockRegisterButton.SetBounds(dockBtnX, dockBtnY, dockBtnW, dockBtnH);
+            _dockRegisterButton.SetBounds(398, 18, 58, 40);
             _dockRegisterButton.Click += delegate
             {
                 OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.RegisterUrl, ActiveServer.WebsiteUrl, "/register"));
@@ -4961,7 +5689,7 @@ ${seedServersCode}
             _dockStoreButton.Glyph = HextechGlyphKind.Store;
             _dockStoreButton.Text = "Store";
             _dockStoreButton.AccessibleName = "Open Web Store";
-            _dockStoreButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap), dockBtnY, dockBtnW, dockBtnH);
+            _dockStoreButton.SetBounds(460, 18, 58, 40);
             _dockStoreButton.Click += delegate
             {
                 OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.StoreUrl, ActiveServer.WebsiteUrl, "/store"));
@@ -4970,54 +5698,64 @@ ${seedServersCode}
             _dockRankingsButton.Glyph = HextechGlyphKind.Rankings;
             _dockRankingsButton.Text = "Rankings";
             _dockRankingsButton.AccessibleName = "View Rankings";
-            _dockRankingsButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 2, dockBtnY, dockBtnW, dockBtnH);
+            _dockRankingsButton.SetBounds(522, 18, 58, 40);
             _dockRankingsButton.Click += delegate
             {
                 OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.RankingsUrl, ActiveServer.WebsiteUrl, "/rankings"));
             };
 
-            _statusLabel.Font = HextechFonts.Create(8.0f);
-            _statusLabel.ForeColor = HextechColors.TextMuted;
+            _statusLabel.Font = HextechFonts.Create(7.6f, FontStyle.Bold);
+            _statusLabel.ForeColor = HextechColors.GoldBright;
             _statusLabel.BackColor = Color.Transparent;
-            _statusLabel.SetBounds(14, 58, 184, 15);
+            _statusLabel.AutoEllipsis = true;
+            _statusLabel.SetBounds(188, 18, 114, 15);
 
-            _progressPctLabel.Font = HextechFonts.Create(8.0f, FontStyle.Bold);
+            _progressPctLabel.Font = HextechFonts.Create(7.6f, FontStyle.Bold);
             _progressPctLabel.ForeColor = HextechColors.CyanAccent;
             _progressPctLabel.BackColor = Color.Transparent;
             _progressPctLabel.TextAlign = ContentAlignment.MiddleRight;
-            _progressPctLabel.SetBounds(202, 58, 40, 15);
+            _progressPctLabel.SetBounds(302, 18, 38, 15);
 
             _progressBar.AccessibleName = "Client Zip Installation and Update Progress";
-            _progressBar.SetBounds(14, 75, 228, 7);
+            _progressBar.SetBounds(188, 36, 152, 6);
 
             _dockNotesButton.Glyph = HextechGlyphKind.Notes;
             _dockNotesButton.Text = "Notes";
             _dockNotesButton.AccessibleName = "Open Patch Notes Tab";
-            _dockNotesButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 3, dockBtnY, dockBtnW, dockBtnH);
-            _dockNotesButton.Click += delegate { SwitchModuleTab("news"); };
+            _dockNotesButton.SetBounds(592, 18, 56, 40);
+            _dockNotesButton.Click += delegate { _selectedNewsIndex = -1; SwitchModuleTab("news"); };
 
             _dockChatButton.Glyph = HextechGlyphKind.Chat;
             _dockChatButton.Text = "Chat";
             _dockChatButton.AccessibleName = "Open Game Chat Tab";
-            _dockChatButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 4, dockBtnY, dockBtnW, dockBtnH);
+            _dockChatButton.SetBounds(652, 18, 56, 40);
             _dockChatButton.Click += async delegate { SwitchModuleTab("chat"); await LoadChatMessagesAsync(ActiveServer); };
 
             _dockOnlineLabel.BackColor = Color.Transparent;
-            _dockOnlineLabel.SetBounds(620, 32, 166, 26);
+            _dockOnlineLabel.SetBounds(752, 11, 166, 54);
             _dockOnlineLabel.Paint += (s, e) =>
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                using (var f = HextechFonts.Create(8.5f, FontStyle.Bold))
+
+                Rectangle capsule = new Rectangle(0, 0, _dockOnlineLabel.Width - 1, _dockOnlineLabel.Height - 1);
+                using (var gp = HextechColors.MakeRoundedRectPath(capsule, 11))
+                using (var bg = new SolidBrush(Color.FromArgb(172, 13, 19, 32)))
+                    g.FillPath(bg, gp);
+                HextechColors.DrawMaterialBorder(g, _dockOnlineLabel.ClientRectangle, 11, Color.FromArgb(56, 142, 144, 153), 1.0f);
+
+                using (var fStat = HextechFonts.Create(8.4f, FontStyle.Bold))
+                using (var fVer = HextechFonts.Create(7.0f))
                 {
-                    TextFormatFlags flags = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
-                    Size txtSz = TextRenderer.MeasureText(g, _dockOnlineText, f, new Size(156, 24), flags);
-                    int dotX = Math.Max(4, _dockOnlineLabel.Width - Math.Min(140, txtSz.Width) - 16);
-                    int dotY = (_dockOnlineLabel.Height - 7) / 2;
+                    TextFormatFlags rFlags = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+                    using (var haloBr = new SolidBrush(Color.FromArgb(64, _dockOnlineColor.R, _dockOnlineColor.G, _dockOnlineColor.B)))
+                        g.FillEllipse(haloBr, 10, (_dockOnlineLabel.Height - 14) / 2, 14, 14);
                     using (var dotBr = new SolidBrush(_dockOnlineColor))
-                        g.FillEllipse(dotBr, dotX, dotY, 7, 7);
-                    TextRenderer.DrawText(g, _dockOnlineText, f, new Rectangle(0, 0, _dockOnlineLabel.Width - 2, _dockOnlineLabel.Height), _dockOnlineColor, flags);
+                        g.FillEllipse(dotBr, 13, (_dockOnlineLabel.Height - 8) / 2, 8, 8);
+                    TextRenderer.DrawText(g, _dockOnlineText, fStat, new Rectangle(26, 10, Math.Max(60, _dockOnlineLabel.Width - 38), 16), _dockOnlineColor, rFlags);
+                    string verMeta = (ActiveServer.ShortCode ?? "") + " \\u00b7 v" + (ActiveServer.ClientVersion ?? "");
+                    TextRenderer.DrawText(g, verMeta, fVer, new Rectangle(26, 28, Math.Max(60, _dockOnlineLabel.Width - 38), 15), Color.FromArgb(154, 160, 172), rFlags);
                 }
             };
 
@@ -5037,10 +5775,11 @@ ${seedServersCode}
         {
             int cw = Math.Max(1000, ClientSize.Width);
             int ch = Math.Max(640, ClientSize.Height);
-            bool compactRail = cw <= 1060;
+            bool compactRail = !_railExpanded;
             int railW = compactRail ? 64 : Math.Min(292, Math.Max(246, (int)(cw * 0.224)));
             int mainW = cw - railW - 2;
-            int dockH = 92;
+            bool narrowDock = mainW <= 980;
+            int dockH = 76;
             int dockY = ch - dockH - 1;
 
             _topBar.SetBounds(1, 1, mainW, 54);
@@ -5082,6 +5821,7 @@ ${seedServersCode}
                 RebuildNewsCards();
 
             // Chat Module
+            _chatSyncStatusLabel.SetBounds(mainW - 352, 14, 102, 24);
             _chatCountLabel.SetBounds(mainW - 246, 14, 76, 24);
             _chatDiscordLink.SetBounds(mainW - 166, 14, 152, 24);
             _chatFeedFrame.SetBounds(14, 44, mainW - 28, stageH - 128);
@@ -5156,25 +5896,39 @@ ${seedServersCode}
             _settingsBackHomeButton.SetBounds(mainW - 244, footerBtnY, 86, 32);
             _settingsBackButton.SetBounds(mainW - 150, footerBtnY, 134, 32);
 
-            // Bottom Dock: Unified aligned Register / Store / Rankings / Notes / Chat row beside PLAY
+            // Bottom Dock: 3-Pod Compact Modular Architecture (Launch Pod | Portal & Modules Pod | Status Capsule)
             _bottomDock.SetBounds(1, dockY, mainW, dockH);
-            _playButton.SetBounds(12, 8, 232, 44);
-            int dockBtnX = 258;
-            int dockBtnW = 66;
-            int dockBtnH = 44;
-            int dockBtnY = 23;
-            int dockBtnGap = 6;
-            _dockRegisterButton.SetBounds(dockBtnX, dockBtnY, dockBtnW, dockBtnH);
-            _dockStoreButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap), dockBtnY, dockBtnW, dockBtnH);
-            _dockRankingsButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 2, dockBtnY, dockBtnW, dockBtnH);
-            _dockNotesButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 3, dockBtnY, dockBtnW, dockBtnH);
-            _dockChatButton.SetBounds(dockBtnX + (dockBtnW + dockBtnGap) * 4, dockBtnY, dockBtnW, dockBtnH);
-            _statusLabel.SetBounds(14, 58, 184, 15);
-            _progressPctLabel.SetBounds(202, 58, 40, 15);
-            _progressBar.SetBounds(14, 75, 228, 7);
-            _dockOnlineLabel.SetBounds(Math.Max(618, mainW - 180), 32, 166, 26);
+            int dockPodY = 11;
+            int playW = narrowDock ? 156 : 168;
+            int progW = narrowDock ? 142 : 154;
+            _playButton.SetBounds(18, 18, playW, 40);
+            int progX = 18 + playW + 8;
+            _statusLabel.SetBounds(progX, 18, progW - 40, 15);
+            _progressPctLabel.SetBounds(progX + progW - 38, 18, 38, 15);
+            _progressBar.SetBounds(progX, 36, progW, 6);
 
-            // Right Sidebar Rail: collapses to compact 64px icon-only strip at <=1060px width
+            int launchPodRight = progX + progW + 10;
+            int statusPodW = narrowDock ? 146 : 162;
+            int statusPodX = mainW - statusPodW - 12;
+            _dockOnlineLabel.SetBounds(statusPodX, dockPodY, statusPodW, 54);
+
+            int pTileW = narrowDock ? 58 : 60;
+            int mTileW = narrowDock ? 54 : 56;
+            int tileH = 40;
+            int tileGap = 4;
+            int divGap = 11;
+            int navInnerW = (pTileW * 3) + (tileGap * 2) + divGap + (mTileW * 2) + tileGap;
+            int navAreaMid = (launchPodRight + statusPodX) / 2;
+            int navStartX = Math.Max(launchPodRight + 14, navAreaMid - (navInnerW / 2));
+            int tileY = 18;
+            _dockRegisterButton.SetBounds(navStartX, tileY, pTileW, tileH);
+            _dockStoreButton.SetBounds(navStartX + pTileW + tileGap, tileY, pTileW, tileH);
+            _dockRankingsButton.SetBounds(navStartX + (pTileW + tileGap) * 2, tileY, pTileW, tileH);
+            int modStartX = navStartX + (pTileW * 3) + (tileGap * 2) + divGap;
+            _dockNotesButton.SetBounds(modStartX, tileY, mTileW, tileH);
+            _dockChatButton.SetBounds(modStartX + mTileW + tileGap, tileY, mTileW, tileH);
+
+            // Right Sidebar Rail: defaults to compact 64px icon strip across all resolutions; expands on demand
             _serverRail.SetBounds(mainW + 2, 1, railW, ch - 2);
             if (compactRail)
             {
@@ -5195,7 +5949,8 @@ ${seedServersCode}
                 _maxButton.SetBounds(railW - 42, 6, 18, 16);
                 _closeButton.SetBounds(railW - 22, 6, 18, 16);
                 _profileNameLabel.SetBounds(56, 10, Math.Max(90, railW - 122), 18);
-                _profileMetaLabel.SetBounds(56, 30, Math.Max(90, railW - 88), 16);
+                _profileMetaLabel.SetBounds(56, 30, Math.Max(90, railW - 114), 16);
+                _railCollapseBtn.SetBounds(railW - 54, 27, 22, 22);
                 _profileEditBadge.SetBounds(railW - 28, 27, 22, 22);
 
                 int footerH = 36;
@@ -5231,6 +5986,7 @@ ${seedServersCode}
             _profileNameLabel.Visible = showExp;
             _profileMetaLabel.Visible = showExp;
             _profileEditBadge.Visible = showExp;
+            _railCollapseBtn.Visible = showExp;
             _railScrollBody.Visible = showExp;
             _railFooter.Visible = showExp;
             _compactExpandBtn.Visible = compactRail;
@@ -5248,6 +6004,7 @@ ${seedServersCode}
             _bottomDock.Invalidate();
             _homeHeaderBar.Invalidate();
             _homeTelemetryBar.Invalidate();
+            Invalidate(false);
         }
 
         private void SwitchModuleTab(string tab)
@@ -5304,7 +6061,23 @@ ${seedServersCode}
             _chatFeedBox.SelectionColor = authorColor;
             _chatFeedBox.AppendText(msg.Author + ": ");
             _chatFeedBox.SelectionColor = HextechColors.GoldBright;
-            _chatFeedBox.AppendText(msg.Text + Environment.NewLine);
+            _chatFeedBox.AppendText(msg.Text + " ");
+            if (string.Equals(msg.DeliveryStatus, "failed", StringComparison.OrdinalIgnoreCase))
+            {
+                _chatFeedBox.SelectionColor = HextechColors.RedAlert;
+                _chatFeedBox.AppendText("[! LOCAL ONLY]");
+            }
+            else if (string.Equals(msg.DeliveryStatus, "sending", StringComparison.OrdinalIgnoreCase))
+            {
+                _chatFeedBox.SelectionColor = Color.FromArgb(142, 144, 153);
+                _chatFeedBox.AppendText("\\u2713");
+            }
+            else if (msg.VerifiedByServer)
+            {
+                _chatFeedBox.SelectionColor = Color.FromArgb(83, 189, 235);
+                _chatFeedBox.AppendText("\\u2713\\u2713");
+            }
+            _chatFeedBox.AppendText(Environment.NewLine);
         }
 
         private void OpenPlayerProfileDialog()
@@ -5471,11 +6244,40 @@ ${seedServersCode}
             }
         }
 
+        private string ComputeChatSignature()
+        {
+            var sb = new StringBuilder();
+            sb.Append(_chatFilter).Append('|').Append(_cachedChat.Count).Append('|').Append(_pendingLocalChat.Count);
+            foreach (var m in _cachedChat)
+            {
+                sb.Append('|').Append(m.Id).Append(':').Append(m.TimeLabel).Append(':').Append(m.DeliveryStatus).Append(':').Append(m.VerifiedByServer ? "1" : "0").Append(':').Append(m.Text);
+            }
+            foreach (var p in _pendingLocalChat)
+            {
+                sb.Append("|P:").Append(p.ClientMessageId).Append(':').Append(p.DeliveryStatus).Append(':').Append(p.Text);
+            }
+            return sb.ToString();
+        }
+
         private void RenderFilteredChat()
         {
+            RenderFilteredChat(false);
+        }
+
+        private void RenderFilteredChat(bool forceRedraw)
+        {
+            string sig = ComputeChatSignature();
+            if (!forceRedraw && sig == _lastRenderedChatSig)
+            {
+                return;
+            }
+            _lastRenderedChatSig = sig;
             _chatFeedBox.Clear();
+            var combined = new List<ChatEntry>(_cachedChat);
+            foreach (var p in _pendingLocalChat) combined.Add(p);
+
             int shown = 0;
-            foreach (var m in _cachedChat)
+            foreach (var m in combined)
             {
                 if (_chatFilter != "All" && !string.Equals(m.Channel, _chatFilter, StringComparison.OrdinalIgnoreCase))
                     continue;
@@ -5489,10 +6291,14 @@ ${seedServersCode}
                     Channel = "System",
                     Role = "gm",
                     Author = ActiveServer.ShortCode,
-                    Text = "No messages in " + _chatFilter + " chat yet."
+                    Text = "No messages in " + _chatFilter + " chat yet.",
+                    DeliveryStatus = "verified",
+                    VerifiedByServer = true
                 });
             }
-            _chatCountLabel.Text = "Last " + Math.Min(_cachedChat.Count, 30) + "/30";
+            _chatFeedBox.SelectionStart = _chatFeedBox.TextLength;
+            _chatFeedBox.ScrollToCaret();
+            _chatCountLabel.Text = "Last " + Math.Min(combined.Count, 30) + "/30";
             _filterAllBtn.Style = _chatFilter == "All" ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
             _filterGlobalBtn.Style = _chatFilter == "Global" ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
             _filterTradeBtn.Style = _chatFilter == "Trade" ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
@@ -5826,8 +6632,12 @@ ${seedServersCode}
             }
             string shortCode = DictStr(remote, "shortCode", "");
             if (!string.IsNullOrWhiteSpace(shortCode)) srv.ShortCode = shortCode;
+            string cardColor = DictStr(remote, "cardColor", "");
+            if (!string.IsNullOrWhiteSpace(cardColor)) srv.CardColor = cardColor;
             string heroAsset = DictStr(remote, "heroAssetName", "");
             if (!string.IsNullOrWhiteSpace(heroAsset)) srv.HeroAssetName = heroAsset;
+            // Player Settings Isolation: config.ini & Settings.ini live inside the client folder and are configured
+            // solely by Launcher.exe; preserve _installPathOverrides, _playerName, _playerClassId, and browser_window.ini.
             string defDir = DictStr(remote, "defaultInstallDir", "");
             if (!string.IsNullOrWhiteSpace(defDir) && !_installPathOverrides.ContainsKey(srv.Id)) srv.InstallDir = defDir;
 
@@ -5891,6 +6701,7 @@ ${seedServersCode}
                         Title = DictStr(nr, "title", ""),
                         Category = DictStr(nr, "category", "Update"),
                         Summary = DictStr(nr, "summary", ""),
+                        Content = DictStr(nr, "content", ""),
                         PublishedAt = DictStr(nr, "publishedAt", "")
                     });
                 }
@@ -5949,15 +6760,21 @@ ${seedServersCode}
         private async Task RefreshLiveServerStateAsync()
         {
             Stopwatch sw = Stopwatch.StartNew();
+            bool probeNeededAfterError = false;
             try
             {
                 string origin = !string.IsNullOrWhiteSpace(ActiveServer.GetOriginBase()) ? ActiveServer.GetOriginBase() : _cfg.GetOriginBase();
                 string raw = "";
+                bool primaryConfigFailed = false;
                 try
                 {
                     raw = await GetStringWithPhpFallbackAsync(origin + "/api/launcher-config", origin + "/api.php?route=launcher_config");
                 }
                 catch
+                {
+                    primaryConfigFailed = true;
+                }
+                if (primaryConfigFailed)
                 {
                     raw = await GetStringWithPhpFallbackAsync(origin + "/api/state", origin + "/api.php?route=state");
                 }
@@ -6050,6 +6867,10 @@ ${seedServersCode}
                 _webServerOnline = false;
                 _webServerLatencyMs = 0;
                 _webServerLastError = ex.Message;
+                probeNeededAfterError = true;
+            }
+            if (probeNeededAfterError)
+            {
                 await ProbeConnectServerAsync(ActiveServer);
                 RefreshServerStateUi();
             }
@@ -6068,6 +6889,7 @@ ${seedServersCode}
                 var dto = Json.Deserialize<Dictionary<string, object>>(raw);
                 var list = dto != null && dto.ContainsKey("messages") ? dto["messages"] as ArrayList : null;
                 _cachedChat.Clear();
+                var confirmedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 if (list != null)
                 {
                     foreach (Dictionary<string, object> m in list)
@@ -6075,18 +6897,35 @@ ${seedServersCode}
                         DateTime dt;
                         string tsRaw = DictStr(m, "timestamp", "");
                         string timeLbl = DateTime.TryParse(tsRaw, out dt) ? dt.ToLocalTime().ToString("HH:mm") : DateTime.Now.ToString("HH:mm");
+                        string msgId = DictStr(m, "id", "");
+                        string cMsgId = DictStr(m, "clientMessageId", "");
+                        bool isVerified = DictBool(m, "verifiedByServer", true);
+                        string dStatus = DictStr(m, "deliveryStatus", isVerified ? "verified" : "sending");
+                        if (!string.IsNullOrWhiteSpace(cMsgId)) confirmedIds.Add(cMsgId);
                         _cachedChat.Add(new ChatEntry {
+                            Id = msgId,
+                            ClientMessageId = cMsgId,
                             Channel = DictStr(m, "channel", "Global"),
                             Author = DictStr(m, "author", "Player"),
                             Role = DictStr(m, "role", "player"),
                             CharacterClassId = DictStr(m, "characterClassId", ""),
                             CharacterClass = DictStr(m, "characterClass", ""),
                             Text = DictStr(m, "text", ""),
-                            TimeLabel = timeLbl
+                            TimeLabel = timeLbl,
+                            DeliveryStatus = dStatus,
+                            VerifiedByServer = isVerified
                         });
                     }
                 }
-                RenderFilteredChat();
+                for (int p = _pendingLocalChat.Count - 1; p >= 0; p--)
+                {
+                    if (!string.IsNullOrWhiteSpace(_pendingLocalChat[p].ClientMessageId) && confirmedIds.Contains(_pendingLocalChat[p].ClientMessageId))
+                        _pendingLocalChat.RemoveAt(p);
+                }
+                _chatSyncOnline = true;
+                _chatSyncStatusLabel.ForeColor = HextechColors.EmeraldOnline;
+                _chatSyncStatusLabel.Text = "LIVE 1s SYNC";
+                RenderFilteredChat(false);
                 if (_cachedChat.Count > 0)
                 {
                     var last = _cachedChat[_cachedChat.Count - 1];
@@ -6094,17 +6933,17 @@ ${seedServersCode}
                     _chatPromoCard.Kicker = srv.InitialChatSnippet;
                 }
             }
-            catch (Exception ex)
+            catch
             {
                 if (ActiveServer.Id != targetId) return;
-                _chatFeedBox.Clear();
-                AppendColoredChatLine(new ChatEntry {
-                    TimeLabel = DateTime.Now.ToString("HH:mm"),
-                    Channel = "System",
-                    Role = "gm",
-                    Author = "WebServer",
-                    Text = "Unable to reach Game Chat (" + ex.Message + "). Checked: " + srv.ChatUrl + " and " + srv.GetPhpRouteUrl("chat")
-                });
+                _chatSyncOnline = false;
+                _chatSyncStatusLabel.ForeColor = HextechColors.RedAlert;
+                _chatSyncStatusLabel.Text = "OFFLINE \\u00b7 1s";
+                if (_cachedChat.Count == 0 && _pendingLocalChat.Count == 0)
+                {
+                    _chatNoticeLabel.ForeColor = HextechColors.RedAlert;
+                    _chatNoticeLabel.Text = "Unable to reach WebServer chat - retrying every 1s.";
+                }
             }
             finally
             {
@@ -6125,38 +6964,62 @@ ${seedServersCode}
             if (txt.Length == 0 || string.IsNullOrWhiteSpace(srv.ChatUrl)) return;
             _chatSendButton.Enabled = false;
             _chatNoticeLabel.Text = "";
+            string clientMsgId = "win-" + Guid.NewGuid().ToString("N").Substring(0, 10);
+            int cIdx = ResolveMuClassIndex(_playerClassId, "", author);
+            string ch = Convert.ToString(_chatChannelCombo.SelectedItem ?? "Global");
+            var optimistic = new ChatEntry {
+                Id = clientMsgId,
+                ClientMessageId = clientMsgId,
+                Channel = ch,
+                Author = author,
+                Role = "player",
+                CharacterClassId = MuClassIds[cIdx],
+                CharacterClass = MuClassNames[cIdx],
+                Text = txt,
+                TimeLabel = DateTime.Now.ToString("HH:mm"),
+                DeliveryStatus = "sending",
+                VerifiedByServer = false
+            };
+            _pendingLocalChat.Add(optimistic);
+            _chatInputBox.Text = "";
+            RenderFilteredChat(true);
+
             try
             {
-                int cIdx = ResolveMuClassIndex(_playerClassId, "", author);
-                string ch = Convert.ToString(_chatChannelCombo.SelectedItem ?? "Global");
                 string payload = Json.Serialize(new Dictionary<string, string> {
                     { "author", author },
                     { "channel", ch },
                     { "text", txt },
                     { "characterClassId", MuClassIds[cIdx] },
-                    { "characterClass", MuClassNames[cIdx] }
+                    { "characterClass", MuClassNames[cIdx] },
+                    { "clientMessageId", clientMsgId }
                 });
                 var resp = await PostWithPhpFallbackAsync(srv.ChatUrl, srv.GetPhpRouteUrl("chat"), payload);
                 string body = await resp.Content.ReadAsStringAsync();
                 if (!resp.IsSuccessStatusCode)
                 {
+                    optimistic.DeliveryStatus = "failed";
+                    optimistic.VerifiedByServer = false;
                     _chatNoticeLabel.ForeColor = HextechColors.RedAlert;
-                    _chatNoticeLabel.Text = "Unable to send message (HTTP " + (int)resp.StatusCode + ").";
+                    _chatNoticeLabel.Text = "Not delivered to WebServer (HTTP " + (int)resp.StatusCode + ") - local only.";
+                    RenderFilteredChat(true);
                     return;
                 }
                 var dto = Json.Deserialize<Dictionary<string, object>>(body);
                 if (DictBool(dto, "discordRelayed", false))
                 {
                     _chatNoticeLabel.ForeColor = HextechColors.DiscordText;
-                    _chatNoticeLabel.Text = "Sent to " + srv.DiscordChannel + " on Discord.";
+                    _chatNoticeLabel.Text = "Verified on WebServer & sent to " + srv.DiscordChannel + " on Discord.";
                 }
-                _chatInputBox.Text = "";
                 await LoadChatMessagesAsync(srv);
             }
             catch
             {
+                optimistic.DeliveryStatus = "failed";
+                optimistic.VerifiedByServer = false;
                 _chatNoticeLabel.ForeColor = HextechColors.RedAlert;
-                _chatNoticeLabel.Text = "Unable to reach Game Chat server.";
+                _chatNoticeLabel.Text = "Unable to reach WebServer - message only visible locally.";
+                RenderFilteredChat(true);
             }
             finally
             {
@@ -6807,7 +7670,106 @@ ${seedServersCode}
             return ok;
         }
 
-        private void ApplyMuRegistryAndConfigIni(ServerProfileEntry srv, string mainExeFullPath)
+        private static string NormalizeHkcuSubkey(string rawPath)
+        {
+            string s = (rawPath ?? "").Trim();
+            if (s.StartsWith("HKEY_CURRENT_USER\\\\", StringComparison.OrdinalIgnoreCase))
+                s = s.Substring("HKEY_CURRENT_USER\\\\".Length);
+            else if (s.StartsWith("HKCU\\\\", StringComparison.OrdinalIgnoreCase))
+                s = s.Substring("HKCU\\\\".Length);
+            return s.Trim('\\\\');
+        }
+
+        private List<string> GetWebzenRegistrySubkeys()
+        {
+            var keys = new List<string>();
+            string[] candidates = new string[] {
+                NormalizeHkcuSubkey(_cfg.RegistrySubkey),
+                @"Software\\Webzen\\Mu\\Config",
+                @"Software\\Webzen\\Mu2\\Config"
+            };
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                string cand = candidates[i];
+                if (string.IsNullOrWhiteSpace(cand)) continue;
+                bool exists = false;
+                for (int j = 0; j < keys.Count; j++)
+                {
+                    if (string.Equals(keys[j], cand, StringComparison.OrdinalIgnoreCase)) { exists = true; break; }
+                }
+                if (!exists) keys.Add(cand);
+            }
+            return keys;
+        }
+
+        private void LoadWebzenRegistryIntoControls()
+        {
+            try
+            {
+                var subkeys = GetWebzenRegistrySubkeys();
+                RegistryView view = _cfg.Registry32BitView ? RegistryView.Registry32 : RegistryView.Default;
+                using (var baseKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, view))
+                {
+                    for (int i = 0; i < subkeys.Count; i++)
+                    {
+                        using (var key = baseKey.OpenSubKey(subkeys[i], false))
+                        {
+                            if (key == null) continue;
+                            object resObj = key.GetValue("Resolution");
+                            if (resObj != null)
+                            {
+                                int resIdx = Convert.ToInt32(resObj);
+                                if (resIdx >= 0 && resIdx < _resolutionBox.Items.Count) _resolutionBox.SelectedIndex = resIdx;
+                            }
+                            object winObj = key.GetValue("WindowMode");
+                            if (winObj != null)
+                            {
+                                _displayMode = Convert.ToInt32(winObj) == 0 ? "Fullscreen" : "Windowed";
+                            }
+                            object sfxObj = key.GetValue("SoundOnOFF") ?? key.GetValue("SoundOnOff");
+                            if (sfxObj != null) _sfxEnabled = Convert.ToInt32(sfxObj) != 0;
+                            object musObj = key.GetValue("MusicOnOFF") ?? key.GetValue("MusicOnOff");
+                            if (musObj != null) _musicEnabled = Convert.ToInt32(musObj) != 0;
+                            object volObj = key.GetValue("VolumeLevel");
+                            if (volObj != null)
+                            {
+                                int vol = Math.Max(0, Math.Min(10, Convert.ToInt32(volObj)));
+                                _volumeTrack.Value = vol;
+                                _volumeValueLabel.Text = "VOL " + vol;
+                            }
+                            object langObj = key.GetValue("LangSelection");
+                            if (langObj != null)
+                            {
+                                string lVal = Convert.ToString(langObj);
+                                for (int li = 0; li < _languageBox.Items.Count; li++)
+                                {
+                                    if (string.Equals(Convert.ToString(_languageBox.Items[li]), lVal, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        _languageBox.SelectedIndex = li;
+                                        break;
+                                    }
+                                }
+                            }
+                            object idObj = key.GetValue("ID");
+                            if (idObj != null)
+                            {
+                                string acc = Convert.ToString(idObj).Trim();
+                                if (!string.IsNullOrEmpty(acc))
+                                {
+                                    _playerName = acc.Length > 14 ? acc.Substring(0, 14) : acc;
+                                    _accountIdBox.Text = _playerName;
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+                SyncGamingConfigButtons();
+            }
+            catch { }
+        }
+
+        private bool ApplyMuRegistryAndConfigIni(ServerProfileEntry srv, string mainExeFullPath)
         {
             string resText = Convert.ToString(_resolutionBox.SelectedItem ?? "1920x1080");
             string[] resParts = resText.Split('x');
@@ -6822,22 +7784,28 @@ ${seedServersCode}
 
             if (_cfg.WriteRegistryOnLaunch)
             {
+                var subkeys = GetWebzenRegistrySubkeys();
                 RegistryView view = _cfg.Registry32BitView ? RegistryView.Registry32 : RegistryView.Default;
                 using (var baseKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, view))
-                using (var key = baseKey.CreateSubKey(_cfg.RegistrySubkey))
                 {
-                    if (key != null)
+                    for (int i = 0; i < subkeys.Count; i++)
                     {
-                        key.SetValue("Resolution", _resolutionBox.SelectedIndex, RegistryValueKind.DWord);
-                        key.SetValue("ResolutionWidth", rw, RegistryValueKind.DWord);
-                        key.SetValue("ResolutionHeight", rh, RegistryValueKind.DWord);
-                        key.SetValue("WindowMode", _displayMode == "Fullscreen" ? 0 : 1, RegistryValueKind.DWord);
-                        key.SetValue("ColorDepth", 1, RegistryValueKind.DWord);
-                        key.SetValue("SoundOnOff", _sfxEnabled ? 1 : 0, RegistryValueKind.DWord);
-                        key.SetValue("MusicOnOff", _musicEnabled ? 1 : 0, RegistryValueKind.DWord);
-                        key.SetValue("VolumeLevel", _volumeTrack.Value, RegistryValueKind.DWord);
-                        key.SetValue("LangSelection", langCode, RegistryValueKind.String);
-                        key.SetValue("ID", _accountIdBox.Text.Trim(), RegistryValueKind.String);
+                        using (var key = baseKey.CreateSubKey(subkeys[i]))
+                        {
+                            if (key != null)
+                            {
+                                key.SetValue("Resolution", Math.Max(0, _resolutionBox.SelectedIndex), RegistryValueKind.DWord);
+                                key.SetValue("ResolutionWidth", rw, RegistryValueKind.DWord);
+                                key.SetValue("ResolutionHeight", rh, RegistryValueKind.DWord);
+                                key.SetValue("WindowMode", _displayMode == "Fullscreen" ? 0 : 1, RegistryValueKind.DWord);
+                                key.SetValue("ColorDepth", 1, RegistryValueKind.DWord);
+                                key.SetValue("SoundOnOFF", _sfxEnabled ? 1 : 0, RegistryValueKind.DWord);
+                                key.SetValue("MusicOnOFF", _musicEnabled ? 1 : 0, RegistryValueKind.DWord);
+                                key.SetValue("VolumeLevel", _volumeTrack.Value, RegistryValueKind.DWord);
+                                key.SetValue("LangSelection", langCode, RegistryValueKind.String);
+                                key.SetValue("ID", _accountIdBox.Text.Trim(), RegistryValueKind.String);
+                            }
+                        }
                     }
                 }
             }
@@ -6851,56 +7819,55 @@ ${seedServersCode}
             }
 
             string det;
-            string cfgFmt = DetectClientConfigFormat(srv, out det);
+            string targetIniPath;
+            string cfgFmt = ResolveClientIniTarget(srv, out det, out targetIniPath);
+            if (string.IsNullOrEmpty(targetIniPath) || !File.Exists(targetIniPath))
+            {
+                return false;
+            }
             if (cfgFmt == "settings_ini_s6")
             {
-                ApplySettingsIni(srv, _accountIdBox.Text.Trim());
-                return;
+                return ApplySettingsIni(targetIniPath, _accountIdBox.Text.Trim());
             }
 
-            string clientDir = ResolveEffectiveClientDir(srv);
-            string rootConfigPath = Path.Combine(clientDir, "config.ini");
-            if (File.Exists(rootConfigPath))
+            int[] msaaMap = new int[] { 0, 2, 4, 8 };
+            int[] shadowMap = new int[] { 0, 1, 2, 3 };
+            int[] effectMap = new int[] { 1, 2, 3, 4 };
+            int pIdx = Math.Max(0, Math.Min(3, _selectedPreset));
+            var lines = new List<string>(File.ReadAllLines(targetIniPath));
+            string sec = "";
+            for (int i = 0; i < lines.Count; i++)
             {
-                int[] msaaMap = new int[] { 0, 2, 4, 8 };
-                int[] shadowMap = new int[] { 0, 1, 2, 3 };
-                int[] effectMap = new int[] { 1, 2, 3, 4 };
-                int pIdx = Math.Max(0, Math.Min(3, _selectedPreset));
-                var lines = new List<string>(File.ReadAllLines(rootConfigPath));
-                string sec = "";
-                for (int i = 0; i < lines.Count; i++)
+                string t = lines[i].Trim();
+                if (t.StartsWith("[") && t.EndsWith("]"))
                 {
-                    string t = lines[i].Trim();
-                    if (t.StartsWith("[") && t.EndsWith("]"))
-                    {
-                        sec = t;
-                    }
-                    else if (string.Equals(sec, "[Graphics]", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (t.StartsWith("GraphicsPreset=", StringComparison.OrdinalIgnoreCase)) lines[i] = "GraphicsPreset=" + pIdx;
-                        else if (t.StartsWith("Borderless=", StringComparison.OrdinalIgnoreCase)) lines[i] = "Borderless=" + (_displayMode == "Borderless" ? 1 : 0);
-                        else if (t.StartsWith("FpsTarget=", StringComparison.OrdinalIgnoreCase)) lines[i] = "FpsTarget=" + _fpsTarget;
-                        else if (t.StartsWith("MSAALevel=", StringComparison.OrdinalIgnoreCase)) lines[i] = "MSAALevel=" + msaaMap[pIdx];
-                        else if (t.StartsWith("ShadowQuality=", StringComparison.OrdinalIgnoreCase)) lines[i] = "ShadowQuality=" + shadowMap[pIdx];
-                        else if (t.StartsWith("EffectQuality=", StringComparison.OrdinalIgnoreCase)) lines[i] = "EffectQuality=" + effectMap[pIdx];
-                        else if (t.StartsWith("GlowEnabled=", StringComparison.OrdinalIgnoreCase)) lines[i] = "GlowEnabled=" + (_glowEnabled ? 1 : 0);
-                        else if (t.StartsWith("ChromeEnabled=", StringComparison.OrdinalIgnoreCase)) lines[i] = "ChromeEnabled=" + (_chromeEnabled ? 1 : 0);
-                        else if (t.StartsWith("FXAAEnabled=", StringComparison.OrdinalIgnoreCase)) lines[i] = "FXAAEnabled=" + (_fxaaEnabled ? 1 : 0);
-                        else if (t.StartsWith("FogEnabled=", StringComparison.OrdinalIgnoreCase)) lines[i] = "FogEnabled=" + (_fogEnabled ? 1 : 0);
-                    }
-                    else if (string.Equals(sec, "[Language]", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (t.StartsWith("Code=", StringComparison.OrdinalIgnoreCase)) lines[i] = "Code=" + langCode;
-                    }
+                    sec = t;
                 }
-                File.WriteAllLines(rootConfigPath, lines.ToArray());
+                else if (string.Equals(sec, "[Graphics]", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (t.StartsWith("GraphicsPreset=", StringComparison.OrdinalIgnoreCase)) lines[i] = "GraphicsPreset=" + pIdx;
+                    else if (t.StartsWith("Borderless=", StringComparison.OrdinalIgnoreCase)) lines[i] = "Borderless=" + (_displayMode == "Borderless" ? 1 : 0);
+                    else if (t.StartsWith("FpsTarget=", StringComparison.OrdinalIgnoreCase)) lines[i] = "FpsTarget=" + _fpsTarget;
+                    else if (t.StartsWith("MSAALevel=", StringComparison.OrdinalIgnoreCase)) lines[i] = "MSAALevel=" + msaaMap[pIdx];
+                    else if (t.StartsWith("ShadowQuality=", StringComparison.OrdinalIgnoreCase)) lines[i] = "ShadowQuality=" + shadowMap[pIdx];
+                    else if (t.StartsWith("EffectQuality=", StringComparison.OrdinalIgnoreCase)) lines[i] = "EffectQuality=" + effectMap[pIdx];
+                    else if (t.StartsWith("GlowEnabled=", StringComparison.OrdinalIgnoreCase)) lines[i] = "GlowEnabled=" + (_glowEnabled ? 1 : 0);
+                    else if (t.StartsWith("ChromeEnabled=", StringComparison.OrdinalIgnoreCase)) lines[i] = "ChromeEnabled=" + (_chromeEnabled ? 1 : 0);
+                    else if (t.StartsWith("FXAAEnabled=", StringComparison.OrdinalIgnoreCase)) lines[i] = "FXAAEnabled=" + (_fxaaEnabled ? 1 : 0);
+                    else if (t.StartsWith("FogEnabled=", StringComparison.OrdinalIgnoreCase)) lines[i] = "FogEnabled=" + (_fogEnabled ? 1 : 0);
+                }
+                else if (string.Equals(sec, "[Language]", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (t.StartsWith("Code=", StringComparison.OrdinalIgnoreCase)) lines[i] = "Code=" + langCode;
+                }
             }
+            File.WriteAllLines(targetIniPath, lines.ToArray());
+            return true;
         }
 
-        private void ApplySettingsIni(ServerProfileEntry srv, string accountUser)
+        private bool ApplySettingsIni(string settingsPath, string accountUser)
         {
-            string settingsPath = Path.Combine(ResolveEffectiveClientDir(srv), "Settings.ini");
-            if (!File.Exists(settingsPath)) return;
+            if (string.IsNullOrEmpty(settingsPath) || !File.Exists(settingsPath)) return false;
             int pIdx = Math.Max(0, Math.Min(3, _selectedPreset));
             var lines = new List<string>(File.ReadAllLines(settingsPath));
             string sec = "";
@@ -6933,6 +7900,7 @@ ${seedServersCode}
                 }
             }
             File.WriteAllLines(settingsPath, lines.ToArray());
+            return true;
         }
 
         private async Task LaunchMainExeAsync(ServerProfileEntry srv)

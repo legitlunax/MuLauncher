@@ -24,6 +24,7 @@ export const RESOLUTION_PRESETS: Record<
   '1600x900': { index: 5, width: 1600, height: 900, label: '1600 x 900 (16:9 HD+)' },
   '1920x1080': { index: 6, width: 1920, height: 1080, label: '1920 x 1080 (16:9 FHD)' },
   '2560x1440': { index: 7, width: 2560, height: 1440, label: '2560 x 1440 (16:9 QHD)' },
+  '3840x2160': { index: 8, width: 3840, height: 2160, label: '3840 x 2160 (16:9 4K UHD)' },
 };
 
 export const DEFAULT_CLIENT_OPTIONS: ClientOptions = {
@@ -37,6 +38,24 @@ export const DEFAULT_CLIENT_OPTIONS: ClientOptions = {
   rememberAccount: '',
   characterClassId: DEFAULT_MU_CLASS_ID,
 };
+
+export const WEBZEN_MU_REGISTRY_PATH = 'HKEY_CURRENT_USER\\Software\\Webzen\\Mu\\Config';
+export const WEBZEN_MU2_REGISTRY_PATH = 'HKEY_CURRENT_USER\\Software\\Webzen\\Mu2\\Config';
+
+export function resolveWebzenRegistryKeys(req?: Pick<MainExeRequirements, 'registryPath'>): string[] {
+  const keys: string[] = [];
+  const addUnique = (candidate: string) => {
+    const trimmed = candidate.trim();
+    if (!trimmed) return;
+    if (!keys.some((k) => k.toLowerCase() === trimmed.toLowerCase())) {
+      keys.push(trimmed);
+    }
+  };
+  if (req?.registryPath) addUnique(req.registryPath);
+  addUnique(WEBZEN_MU_REGISTRY_PATH);
+  addUnique(WEBZEN_MU2_REGISTRY_PATH);
+  return keys;
+}
 
 export function buildMainExeCliArgs(
   req: MainExeRequirements,
@@ -61,25 +80,24 @@ export function buildRegistryEntries(
   clientOpts: ClientOptions
 ): RegistryWriteEntry[] {
   const preset = RESOLUTION_PRESETS[clientOpts.resolution] ?? RESOLUTION_PRESETS['1920x1080'];
-  const keyPath = req.registryPath.trim() || 'HKEY_CURRENT_USER\\Software\\Webzen\\Mu\\Config';
+  const keyPaths = resolveWebzenRegistryKeys(req);
+  const volume = Math.min(10, Math.max(0, Math.round(clientOpts.volumeLevel)));
 
-  const entries: RegistryWriteEntry[] = [
-    { keyPath, valueName: 'Resolution', valueType: 'REG_DWORD', value: preset.index },
-    { keyPath, valueName: 'ResolutionWidth', valueType: 'REG_DWORD', value: preset.width },
-    { keyPath, valueName: 'ResolutionHeight', valueType: 'REG_DWORD', value: preset.height },
-    { keyPath, valueName: 'WindowMode', valueType: 'REG_DWORD', value: clientOpts.windowMode ? 1 : 0 },
-    { keyPath, valueName: 'ColorDepth', valueType: 'REG_DWORD', value: clientOpts.colorDepth === 32 ? 1 : 0 },
-    { keyPath, valueName: 'SoundOnOff', valueType: 'REG_DWORD', value: clientOpts.soundEnabled ? 1 : 0 },
-    { keyPath, valueName: 'MusicOnOff', valueType: 'REG_DWORD', value: clientOpts.musicEnabled ? 1 : 0 },
-    {
-      keyPath,
-      valueName: 'VolumeLevel',
-      valueType: 'REG_DWORD',
-      value: Math.min(10, Math.max(0, Math.round(clientOpts.volumeLevel))),
-    },
-    { keyPath, valueName: 'LangSelection', valueType: 'REG_SZ', value: clientOpts.language },
-    { keyPath, valueName: 'ID', valueType: 'REG_SZ', value: clientOpts.rememberAccount },
-  ];
+  const entries: RegistryWriteEntry[] = [];
+  for (const keyPath of keyPaths) {
+    entries.push(
+      { keyPath, valueName: 'Resolution', valueType: 'REG_DWORD', value: preset.index },
+      { keyPath, valueName: 'ResolutionWidth', valueType: 'REG_DWORD', value: preset.width },
+      { keyPath, valueName: 'ResolutionHeight', valueType: 'REG_DWORD', value: preset.height },
+      { keyPath, valueName: 'WindowMode', valueType: 'REG_DWORD', value: clientOpts.windowMode ? 1 : 0 },
+      { keyPath, valueName: 'ColorDepth', valueType: 'REG_DWORD', value: clientOpts.colorDepth === 32 ? 1 : 0 },
+      { keyPath, valueName: 'SoundOnOFF', valueType: 'REG_DWORD', value: clientOpts.soundEnabled ? 1 : 0 },
+      { keyPath, valueName: 'MusicOnOFF', valueType: 'REG_DWORD', value: clientOpts.musicEnabled ? 1 : 0 },
+      { keyPath, valueName: 'VolumeLevel', valueType: 'REG_DWORD', value: volume },
+      { keyPath, valueName: 'LangSelection', valueType: 'REG_SZ', value: clientOpts.language },
+      { keyPath, valueName: 'ID', valueType: 'REG_SZ', value: clientOpts.rememberAccount }
+    );
+  }
 
   const layerFlags: string[] = [];
   if (req.dpiAwareness !== 'unaware') layerFlags.push('HIGHDPIAWARE');
@@ -98,6 +116,36 @@ export function buildRegistryEntries(
   }
 
   return entries;
+}
+
+export function buildWebzenRegScript(
+  req: MainExeRequirements,
+  clientOpts: ClientOptions
+): string {
+  const preset = RESOLUTION_PRESETS[clientOpts.resolution] ?? RESOLUTION_PRESETS['1920x1080'];
+  const keyPaths = resolveWebzenRegistryKeys(req);
+  const volume = Math.min(10, Math.max(0, Math.round(clientOpts.volumeLevel)));
+  const toDwordHex = (n: number) => `dword:${Math.max(0, n >>> 0).toString(16).padStart(8, '0')}`;
+  const escReg = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
+  const lines: string[] = ['Windows Registry Editor Version 5.00', ''];
+  for (const keyPath of keyPaths) {
+    lines.push(`[${keyPath}]`);
+    lines.push(`"Resolution"=${toDwordHex(preset.index)}`);
+    lines.push(`"ResolutionWidth"=${toDwordHex(preset.width)}`);
+    lines.push(`"ResolutionHeight"=${toDwordHex(preset.height)}`);
+    lines.push(`"WindowMode"=${toDwordHex(clientOpts.windowMode ? 1 : 0)}`);
+    lines.push(`"ColorDepth"=${toDwordHex(clientOpts.colorDepth === 32 ? 1 : 0)}`);
+    lines.push(`"SoundOnOFF"=${toDwordHex(clientOpts.soundEnabled ? 1 : 0)}`);
+    lines.push(`"MusicOnOFF"=${toDwordHex(clientOpts.musicEnabled ? 1 : 0)}`);
+    lines.push(`"VolumeLevel"=${toDwordHex(volume)}`);
+    lines.push(`"LangSelection"="${escReg(clientOpts.language)}"`);
+    if (clientOpts.rememberAccount.trim()) {
+      lines.push(`"ID"="${escReg(clientOpts.rememberAccount.trim())}"`);
+    }
+    lines.push('');
+  }
+  return lines.join('\r\n');
 }
 
 export function validateMainExeConfig(req: MainExeRequirements): string[] {

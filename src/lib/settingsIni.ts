@@ -114,6 +114,87 @@ export const CLIENT_CONFIG_FORMAT_LABELS: Record<ClientConfigFormat, string> = {
   settings_ini_s6: 'Settings.ini (S6 · AntiLag)',
 };
 
+export interface InferredClientConfigResult {
+  format: ClientConfigFormat;
+  source: 'override' | 'client_file' | 'server_hint';
+  fileName: 'config.ini' | 'Settings.ini';
+  label: string;
+}
+
+export function inferClientConfigFormatFromFiles(params: {
+  manualFormat?: ClientConfigFormat;
+  localFileNames?: string[];
+  serverId?: string;
+  shortCode?: string;
+  seasonLabel?: string;
+}): InferredClientConfigResult {
+  const { manualFormat, localFileNames = [], serverId = '', shortCode = '', seasonLabel = '' } = params;
+  const isS6Hint =
+    shortCode.toUpperCase().includes('S6') ||
+    seasonLabel.toUpperCase().includes('SEASON 6') ||
+    serverId === 'srv-season6';
+
+  if (manualFormat) {
+    const fileName = manualFormat === 'settings_ini_s6' ? 'Settings.ini' : 'config.ini';
+    return {
+      format: manualFormat,
+      source: 'override',
+      fileName,
+      label:
+        manualFormat === 'settings_ini_s6'
+          ? 'Settings.ini · S6 Custom / AntiLag (Selected)'
+          : 'config.ini · ConfigVersion v4 (Selected)',
+    };
+  }
+
+  let hasSettingsIni = false;
+  let hasConfigIni = false;
+  for (const rawName of localFileNames) {
+    const base = rawName.replace(/\\/g, '/').split('/').pop()?.toLowerCase() ?? '';
+    if (base === 'settings.ini') hasSettingsIni = true;
+    else if (base === 'config.ini') hasConfigIni = true;
+  }
+
+  if (hasSettingsIni && !hasConfigIni) {
+    return {
+      format: 'settings_ini_s6',
+      source: 'client_file',
+      fileName: 'Settings.ini',
+      label: 'Settings.ini · Auto-Detected from Client',
+    };
+  }
+  if (hasConfigIni && !hasSettingsIni) {
+    return {
+      format: 'config_ini_v4',
+      source: 'client_file',
+      fileName: 'config.ini',
+      label: 'config.ini · Auto-Detected from Client',
+    };
+  }
+  if (hasSettingsIni && hasConfigIni) {
+    const fmt: ClientConfigFormat = isS6Hint ? 'settings_ini_s6' : 'config_ini_v4';
+    const fileName = fmt === 'settings_ini_s6' ? 'Settings.ini' : 'config.ini';
+    return {
+      format: fmt,
+      source: 'client_file',
+      fileName,
+      label: `${fileName} · Auto-Detected from Client`,
+    };
+  }
+
+  const fallbackFmt: ClientConfigFormat = isS6Hint ? 'settings_ini_s6' : 'config_ini_v4';
+  const fallbackFile = fallbackFmt === 'settings_ini_s6' ? 'Settings.ini' : 'config.ini';
+  return {
+    format: fallbackFmt,
+    source: 'server_hint',
+    fileName: fallbackFile,
+    label:
+      fallbackFmt === 'settings_ini_s6'
+        ? 'Settings.ini · Auto-Detect (S6 Client)'
+        : 'config.ini · Auto-Detect (v4 Client)',
+  };
+}
+
 export function createDefaultSettingsIni(): SettingsIniConfig {
   return {
     antiLag: {

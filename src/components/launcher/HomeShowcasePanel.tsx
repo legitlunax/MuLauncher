@@ -2,6 +2,7 @@ import React from 'react';
 import { CheckCircle2, CircleDot, DownloadCloud, Layers, ShieldAlert, Swords, Users } from 'lucide-react';
 import { resolveServerHeroImage } from '../../lib/bundledAssets';
 import type { CastleSiegeScheduleSummary } from '../../lib/castleSiege';
+import { resolveServerColorTheme } from '../../lib/serverColors';
 import type { ClientInstallRecord, ServerLiveStatus, ServerProfile } from '../../lib/types';
 import { HexagonalAvatarFrame } from './HexagonalFrameArt';
 
@@ -79,18 +80,14 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
           );
           const srvCap = serverItem.realms.reduce((sum, r) => sum + r.maxPlayers, 0);
 
-          const cardGlassClass =
-            idx % 3 === 0
-              ? selected
-                ? 'border-[1.5px] border-[#5D95FF] bg-[#0F1B33]/48 shadow-[0_0_20px_rgba(77,124,255,0.22)]'
-                : 'border border-[#4767B2]/55 bg-[#0F1B33]/38 hover:border-[#6EA2FF]/75 hover:bg-[#132240]/48'
-              : idx % 3 === 1
-                ? selected
-                  ? 'border-[1.5px] border-[#829BFF] bg-[#141A33]/48 shadow-[0_0_20px_rgba(110,136,245,0.22)]'
-                  : 'border border-[#4C5C96]/52 bg-[#141932]/38 hover:border-[#7B8ED4]/75 hover:bg-[#192040]/48'
-                : selected
-                  ? 'border-[1.5px] border-[#E0B15A] bg-[#261B0E]/50 shadow-[0_0_20px_rgba(224,177,90,0.20)]'
-                  : 'border border-[#9A743B]/52 bg-[#23190E]/40 hover:border-[#C99B54]/75 hover:bg-[#2C2012]/50';
+          const cardTheme = resolveServerColorTheme(serverItem.cardColor, idx);
+          const cardColorStyle = {
+            '--srv-border': selected ? cardTheme.borderSelected : cardTheme.borderIdle,
+            '--srv-border-hover': selected ? cardTheme.borderSelected : cardTheme.borderHover,
+            '--srv-fill': selected ? cardTheme.fillSelected : cardTheme.fillIdle,
+            '--srv-fill-hover': selected ? cardTheme.fillSelected : cardTheme.fillHover,
+            boxShadow: selected ? cardTheme.selectedGlow : undefined,
+          } as React.CSSProperties;
 
           return (
             <button
@@ -99,7 +96,11 @@ export const HomeShowcasePanel: React.FC<HomeShowcasePanelProps> = ({
               aria-pressed={selected}
               onClick={() => onSelectServer(serverItem.id)}
               data-testid={`server-select-${serverItem.id}`}
-              className={`group relative flex w-full flex-col gap-2 rounded-xl px-3 py-2.5 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA] ${cardGlassClass}`}
+              data-server-color={cardTheme.id}
+              style={cardColorStyle}
+              className={`group relative flex w-full flex-col gap-2 rounded-xl px-3 py-2.5 text-left transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A8C7FA] bg-[var(--srv-fill)] hover:bg-[var(--srv-fill-hover)] border-[color:var(--srv-border)] hover:border-[color:var(--srv-border-hover)] ${
+                selected ? 'border-[1.5px]' : 'border'
+              }`}
             >
               {/* Server Identity & Status Row */}
               <div className="flex items-center justify-between gap-2.5">
