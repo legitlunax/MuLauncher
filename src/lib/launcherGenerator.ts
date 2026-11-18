@@ -643,16 +643,17 @@ namespace MuOnlineLauncher
         public static Font Create(float sizeEm, FontStyle style)
         {
             EnsureInitialized();
+            float px = Math.Max(8.5f, sizeEm * (96.0f / 72.0f));
             try
             {
                 if (_lexendFamily != null)
                 {
                     FontStyle safeStyle = _lexendFamily.IsStyleAvailable(style) ? style : FontStyle.Regular;
-                    return new Font(_lexendFamily, sizeEm, safeStyle);
+                    return new Font(_lexendFamily, px, safeStyle, GraphicsUnit.Pixel);
                 }
             }
             catch { }
-            return new Font("Segoe UI", sizeEm, style);
+            return new Font("Segoe UI", px, style, GraphicsUnit.Pixel);
         }
 
         public static Font Create(float sizeEm)
@@ -662,12 +663,13 @@ namespace MuOnlineLauncher
 
         public static Font CreateMono(float sizeEm, FontStyle style)
         {
-            return new Font("Consolas", sizeEm, style);
+            float px = Math.Max(8.5f, sizeEm * (96.0f / 72.0f));
+            return new Font("Consolas", px, style, GraphicsUnit.Pixel);
         }
 
         public static Font CreateMono(float sizeEm)
         {
-            return new Font("Consolas", sizeEm, FontStyle.Regular);
+            return CreateMono(sizeEm, FontStyle.Regular);
         }
     }
 
@@ -1593,9 +1595,9 @@ namespace MuOnlineLauncher
                             g.DrawLine(p, mx - 3, 17, mx + 3, 17);
                         }
                     }
-                    using (var f = HextechFonts.Create(6.3f, FontStyle.Bold))
+                    using (var f = HextechFonts.Create(6.5f, FontStyle.Bold))
                     {
-                        TextRenderer.DrawText(g, Text.ToUpperInvariant(), f, new Rectangle(2, 21, Width - 4, 16), _hover ? Color.White : HextechColors.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, Text.ToUpperInvariant(), f, new Rectangle(2, 22, Width - 4, Math.Max(16, Height - 24)), _hover ? Color.White : HextechColors.TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                     }
                     return;
                 }
@@ -1909,6 +1911,120 @@ namespace MuOnlineLauncher
                 {
                     g.FillPath(fill, fillPath);
                 }
+            }
+        }
+    }
+
+    public sealed class HextechVolumeSlider : Control
+    {
+        private int _min;
+        private int _max = 10;
+        private int _val = 8;
+        private bool _dragging;
+        private bool _hover;
+
+        public event EventHandler ValueChanged;
+
+        public int Minimum
+        {
+            get { return _min; }
+            set { _min = value; if (_max < _min) _max = _min; Value = _val; Invalidate(); }
+        }
+
+        public int Maximum
+        {
+            get { return _max; }
+            set { _max = Math.Max(_min, value); Value = _val; Invalidate(); }
+        }
+
+        public int Value
+        {
+            get { return _val; }
+            set
+            {
+                int clamped = Math.Max(_min, Math.Min(_max, value));
+                if (clamped == _val) return;
+                _val = clamped;
+                Invalidate();
+                var h = ValueChanged;
+                if (h != null) h(this, EventArgs.Empty);
+            }
+        }
+
+        public HextechVolumeSlider()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+            Size = new Size(120, 28);
+        }
+
+        private void UpdateFromMouseX(int mx)
+        {
+            int pad = 8;
+            int trackW = Math.Max(1, Width - pad * 2);
+            double ratio = Math.Max(0.0, Math.Min(1.0, (mx - pad) / (double)trackW));
+            Value = _min + (int)Math.Round(ratio * (_max - _min));
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left) { _dragging = true; Focus(); UpdateFromMouseX(e.X); }
+            base.OnMouseDown(e);
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (_dragging) UpdateFromMouseX(e.X);
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            _dragging = false;
+            base.OnMouseUp(e);
+        }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Down) { Value = _val - 1; e.Handled = true; }
+            else if (e.KeyCode == Keys.Right || e.KeyCode == Keys.Up) { Value = _val + 1; e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int pad = 8;
+            int cy = Height / 2;
+            int trackW = Math.Max(16, Width - pad * 2);
+            Rectangle trackRect = new Rectangle(pad, cy - 3, trackW, 6);
+            using (var tp = HextechColors.MakeRoundedRectPath(trackRect, 3))
+            using (var tbg = new SolidBrush(Color.FromArgb(210, 18, 23, 34)))
+            using (var tbdr = new Pen(HextechColors.MaterialOutlineVariant, 1.0f))
+            {
+                g.FillPath(tbg, tp);
+                g.DrawPath(tbdr, tp);
+            }
+
+            double frac = (_max > _min) ? ((double)(_val - _min) / (_max - _min)) : 0.0;
+            int knobX = pad + (int)Math.Round(frac * trackW);
+            int fillW = Math.Max(4, knobX - pad);
+            if (_val > _min)
+            {
+                Rectangle fillRect = new Rectangle(pad, cy - 3, fillW, 6);
+                using (var fp = HextechColors.MakeRoundedRectPath(fillRect, 3))
+                using (var fbr = new SolidBrush(HextechColors.MaterialBlue))
+                    g.FillPath(fbr, fp);
+            }
+
+            int r = _hover || _dragging ? 7 : 6;
+            Rectangle knobRect = new Rectangle(knobX - r, cy - r, r * 2, r * 2);
+            using (var kbr = new SolidBrush(_hover || _dragging ? Color.White : HextechColors.MaterialOnPrimaryContainer))
+            using (var kpen = new Pen(HextechColors.MaterialBlue, 1.8f))
+            {
+                g.FillEllipse(kbr, knobRect);
+                g.DrawEllipse(kpen, knobRect);
             }
         }
     }
@@ -2460,6 +2576,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
         private int _activeServerIndex;
         private bool _isBusy;
         private bool _loadingChat;
+        private bool _sendingChat;
         private bool _chatSyncOnline;
         private int _webServerPollTicks;
         private bool _webServerChecked;
@@ -2587,6 +2704,8 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
         private readonly DoubleBufferedPanel _settingsAudioCard = new DoubleBufferedPanel();
         private readonly DoubleBufferedPanel _settingsRawFrame = new DoubleBufferedPanel();
         private readonly DoubleBufferedPanel _settingsAccountWrap = new DoubleBufferedPanel();
+        private readonly Label _settingsHeaderLabel = new Label();
+        private readonly Label _settingsProfileHead = new Label();
         private readonly Label _settingsResLabel = new Label();
         private readonly Label _settingsLangLabel = new Label();
         private readonly Label _settingsAccountLabel = new Label();
@@ -2664,7 +2783,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
         private readonly HextechButton _s6DiscordBtn = new HextechButton();
         private readonly HextechButton _sfxToggleBtn = new HextechButton();
         private readonly HextechButton _musicToggleBtn = new HextechButton();
-        private readonly TrackBar _volumeTrack = new TrackBar();
+        private readonly HextechVolumeSlider _volumeTrack = new HextechVolumeSlider();
         private readonly Label _volumeValueLabel = new Label();
         private readonly TextBox _accountIdBox = new TextBox();
         private readonly HextechButton _rawConfigToggleBtn = new HextechButton();
@@ -3386,6 +3505,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _maintenanceBannerLabel.Font = HextechFonts.Create(8.0f, FontStyle.Bold);
             _maintenanceBannerLabel.ForeColor = Color.FromArgb(254, 202, 202);
             _maintenanceBannerLabel.BackColor = Color.Transparent;
+            _maintenanceBannerLabel.UseMnemonic = false;
             _maintenanceBannerLabel.AutoEllipsis = true;
             _maintenanceBannerLabel.SetBounds(12, 4, 558, 16);
             _maintenanceBanner.Controls.Add(_maintenanceBannerLabel);
@@ -3706,16 +3826,16 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
 
                 using (var fMu = HextechFonts.Create(9.0f, FontStyle.Bold))
                 {
-                    TextFormatFlags brandFlags = TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+                    TextFormatFlags brandFlags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
                     Size zSz = TextRenderer.MeasureText(g, "ZENDA", fMu, new Size(120, 20), brandFlags);
-                    TextRenderer.DrawText(g, "ZENDA", fMu, new Rectangle(56, 11, zSz.Width + 2, 16), HextechColors.GoldBright, brandFlags);
-                    TextRenderer.DrawText(g, "MU", fMu, new Rectangle(56 + zSz.Width + 4, 11, 34, 16), HextechColors.GoldPrimary, brandFlags);
+                    TextRenderer.DrawText(g, "ZENDA", fMu, new Rectangle(58, 8, zSz.Width + 4, 20), HextechColors.GoldBright, brandFlags);
+                    TextRenderer.DrawText(g, "MU", fMu, new Rectangle(58 + zSz.Width + 5, 8, 38, 20), HextechColors.GoldPrimary, brandFlags);
                 }
                 using (var fSub = HextechFonts.Create(7.2f, FontStyle.Bold))
                 {
                     string wsText = !_webServerChecked ? "CONNECTING" : (_webServerOnline ? "WEB ONLINE" : "WEB OFFLINE");
                     Color wsClr = !_webServerChecked ? HextechColors.MaterialBlue : (_webServerOnline ? HextechColors.EmeraldOnline : HextechColors.RedAlert);
-                    TextRenderer.DrawText(g, wsText, fSub, new Rectangle(56, 28, 128, 16), wsClr, TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, wsText, fSub, new Rectangle(58, 29, 132, 16), wsClr, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 }
             };
             AttachDragHandlers(_topBar);
@@ -3724,14 +3844,14 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _homeTabButton.AccessibleName = "Home Overview Tab";
             _homeTabButton.Style = HextechButtonStyle.NavTab;
             _homeTabButton.Font = HextechFonts.Create(8.5f, FontStyle.Bold);
-            _homeTabButton.SetBounds(186, 8, 64, 40);
+            _homeTabButton.SetBounds(196, 8, 64, 40);
             _homeTabButton.Click += delegate { SwitchModuleTab("home"); };
 
             _newsTabButton.Text = "NEWS";
             _newsTabButton.AccessibleName = "Patch Notes and News Tab";
             _newsTabButton.Style = HextechButtonStyle.NavTab;
             _newsTabButton.Font = HextechFonts.Create(8.5f, FontStyle.Bold);
-            _newsTabButton.SetBounds(254, 8, 64, 40);
+            _newsTabButton.SetBounds(264, 8, 64, 40);
             _newsTabButton.Click += delegate { _selectedNewsIndex = -1; SwitchModuleTab("news"); };
 
             _chatTabButton.Text = "CHAT";
@@ -3739,7 +3859,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _chatTabButton.AccessibleDescription = "CHAT (Alt+2) live 30-message feed and Discord bridge";
             _chatTabButton.Style = HextechButtonStyle.NavTab;
             _chatTabButton.Font = HextechFonts.Create(8.5f, FontStyle.Bold);
-            _chatTabButton.SetBounds(322, 8, 64, 40);
+            _chatTabButton.SetBounds(332, 8, 64, 40);
             _chatTabButton.Click += async delegate { SwitchModuleTab("chat"); await LoadChatMessagesAsync(ActiveServer); };
 
             _discordTopButton.Glyph = HextechGlyphKind.Discord;
@@ -3834,7 +3954,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                Rectangle avatarRect = new Rectangle(0, 0, 39, 39);
+                Rectangle avatarRect = new Rectangle(2, 2, Math.Max(20, _profileAvatarBtn.Width - 5), Math.Max(20, _profileAvatarBtn.Height - 5));
                 Image clsImg = GetHexImage(GetCurrentClassAssetName(), 40) ?? GetHexImage("crest.jpg", 40);
                 if (clsImg != null) g.DrawImage(clsImg, avatarRect);
                 else
@@ -3857,6 +3977,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _profileNameLabel.Font = HextechFonts.Create(8.4f, FontStyle.Bold);
             _profileNameLabel.ForeColor = HextechColors.GoldBright;
             _profileNameLabel.BackColor = Color.Transparent;
+            _profileNameLabel.UseMnemonic = false;
             _profileNameLabel.AutoEllipsis = true;
             _profileNameLabel.Cursor = Cursors.Hand;
             _profileNameLabel.SetBounds(56, 10, 152, 18);
@@ -3868,6 +3989,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _profileMetaLabel.Font = HextechFonts.Create(7.0f);
             _profileMetaLabel.ForeColor = HextechColors.MaterialBlue;
             _profileMetaLabel.BackColor = Color.Transparent;
+            _profileMetaLabel.UseMnemonic = false;
             _profileMetaLabel.AutoEllipsis = true;
             _profileMetaLabel.Cursor = Cursors.Hand;
             _profileMetaLabel.SetBounds(56, 30, 186, 16);
@@ -4246,46 +4368,49 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 }
                 using (var p = new Pen(HextechColors.CyanAccent, 1.5f))
                 {
-                    g.DrawEllipse(p, new Rectangle(3, 5, 12, 12));
+                    g.DrawEllipse(p, new Rectangle(3, 8, 12, 12));
                     using (var dot = new SolidBrush(HextechColors.CyanAccent))
-                        g.FillEllipse(dot, new Rectangle(7, 9, 4, 4));
+                        g.FillEllipse(dot, new Rectangle(7, 12, 4, 4));
                 }
                 int hw = Math.Max(300, _homeHeaderBar.Width);
+                int hh = _homeHeaderBar.Height;
                 using (var fHead = HextechFonts.Create(8.8f, FontStyle.Bold))
-                    TextRenderer.DrawText(g, "GAME SERVERS & ACTIVE REALMS", fHead, new Rectangle(22, 3, Math.Max(180, hw - 240), 18), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, "GAME SERVERS & ACTIVE REALMS", fHead, new Rectangle(22, 0, Math.Max(180, hw - 260), hh), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 using (var fRight = HextechFonts.Create(8.0f, FontStyle.Bold))
                 {
+                    TextFormatFlags rFlags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
                     string srvCountStr = _cfg.Servers.Count + " Servers";
                     string onlineStr = netOnline.ToString("N0") + " Online";
-                    Size srvSz = TextRenderer.MeasureText(g, srvCountStr, fRight, new Size(120, 16), TextFormatFlags.NoPrefix);
-                    Size onSz = TextRenderer.MeasureText(g, onlineStr, fRight, new Size(140, 16), TextFormatFlags.NoPrefix);
-                    int onX = hw - onSz.Width - 2;
-                    int divX = onX - 10;
-                    int srvX = divX - srvSz.Width - 6;
+                    Size srvSz = TextRenderer.MeasureText(g, srvCountStr, fRight, new Size(140, hh), rFlags);
+                    Size onSz = TextRenderer.MeasureText(g, onlineStr, fRight, new Size(160, hh), rFlags);
+                    int onX = hw - onSz.Width - 6;
+                    int divX = onX - 18;
+                    int srvX = divX - srvSz.Width - 8;
+                    int iconCy = hh / 2;
                     using (var lp = new Pen(HextechColors.MaterialBlue, 1.2f))
                     {
-                        int lx = srvX - 14;
-                        g.DrawLine(lp, lx + 5, 6, lx + 10, 9);
-                        g.DrawLine(lp, lx + 10, 9, lx + 5, 12);
-                        g.DrawLine(lp, lx + 5, 12, lx, 9);
-                        g.DrawLine(lp, lx, 9, lx + 5, 6);
-                        g.DrawLine(lp, lx + 1, 13, lx + 5, 15);
-                        g.DrawLine(lp, lx + 5, 15, lx + 9, 13);
+                        int lx = srvX - 15;
+                        g.DrawLine(lp, lx + 5, iconCy - 5, lx + 10, iconCy - 2);
+                        g.DrawLine(lp, lx + 10, iconCy - 2, lx + 5, iconCy + 1);
+                        g.DrawLine(lp, lx + 5, iconCy + 1, lx, iconCy - 2);
+                        g.DrawLine(lp, lx, iconCy - 2, lx + 5, iconCy - 5);
+                        g.DrawLine(lp, lx + 1, iconCy + 2, lx + 5, iconCy + 4);
+                        g.DrawLine(lp, lx + 5, iconCy + 4, lx + 9, iconCy + 2);
                     }
-                    TextRenderer.DrawText(g, srvCountStr, fRight, new Rectangle(srvX, 4, srvSz.Width + 4, 16), HextechColors.MaterialBlue, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
-                    TextRenderer.DrawText(g, "|", fRight, new Rectangle(divX - 3, 4, 10, 16), HextechColors.MaterialOutlineVariant, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, srvCountStr, fRight, new Rectangle(srvX, 0, srvSz.Width + 6, hh), HextechColors.MaterialBlue, rFlags);
+                    TextRenderer.DrawText(g, "|", fRight, new Rectangle(divX - 4, 0, 10, hh), HextechColors.MaterialOutlineVariant, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                     using (var up = new Pen(HextechColors.EmeraldOnline, 1.2f))
                     {
                         int ux = onX - 14;
-                        g.DrawEllipse(up, ux + 2, 6, 4, 4);
-                        g.DrawArc(up, ux, 11, 8, 5, 180, 180);
+                        g.DrawEllipse(up, ux + 2, iconCy - 5, 4, 4);
+                        g.DrawArc(up, ux, iconCy, 8, 5, 180, 180);
                     }
-                    TextRenderer.DrawText(g, onlineStr, fRight, new Rectangle(onX, 4, onSz.Width + 4, 16), HextechColors.EmeraldOnline, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, onlineStr, fRight, new Rectangle(onX, 0, onSz.Width + 6, hh), HextechColors.EmeraldOnline, rFlags);
                 }
             };
 
             // Scrollable Container for Merged Game Server + Realms Cards
-            _homeServersContainer.SetBounds(14, 34, 554, 322);
+            _homeServersContainer.SetBounds(14, 40, 554, 310);
             _homeServersContainer.BackColor = Color.Transparent;
             _homeServersContainer.AutoScroll = true;
             _homeServersContainer.Paint += (s, e) =>
@@ -4295,7 +4420,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             RebuildMergedServerCards();
 
             // Bottom Row: 4-Column Live Realm, Castle Siege Event.dat & Client Summary Strip
-            _homeTelemetryBar.SetBounds(14, 364, 554, 54);
+            _homeTelemetryBar.SetBounds(14, 356, 554, 64);
             _homeTelemetryBar.BackColor = Color.Transparent;
             _homeTelemetryBar.Paint += (s, e) =>
             {
@@ -4311,9 +4436,9 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     g.FillPath(bg, gp);
                 HextechColors.DrawMaterialBorder(g, full, 10, HextechColors.MaterialOutlineSubtle, 1.0f);
 
-                int c1 = (int)(full.Width * 0.22);
-                int c2 = (int)(full.Width * 0.45);
-                int c3 = (int)(full.Width * 0.72);
+                int c1 = (int)(full.Width * 0.19);
+                int c2 = (int)(full.Width * 0.37);
+                int c3 = (int)(full.Width * 0.67);
                 using (var div = new Pen(HextechColors.BorderSlate, 1f))
                 {
                     g.DrawLine(div, c1, 10, c1, full.Height - 10);
@@ -4340,33 +4465,37 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 using (var fVal = HextechFonts.Create(8.0f, FontStyle.Bold))
                 using (var fSub = HextechFonts.Create(7.0f))
                 {
-                    TextRenderer.DrawText(g, "ACTIVE PLAYERS", fLbl, new Rectangle(12, 8, Math.Max(60, c1 - 18), 14), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                    TextFormatFlags tfLeft = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+                    TextRenderer.DrawText(g, "ACTIVE PLAYERS", fLbl, new Rectangle(12, 8, Math.Max(60, c1 - 18), 16), HextechColors.TextMuted, tfLeft);
                     string popText = srv.MaintenanceMode ? "Maintenance" : (totalOnline.ToString("N0") + " / " + totalCap.ToString("N0"));
-                    TextRenderer.DrawText(g, popText, fVal, new Rectangle(12, 24, Math.Max(60, c1 - 18), 18), srv.MaintenanceMode ? HextechColors.RedAlert : HextechColors.EmeraldOnline, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, popText, fVal, new Rectangle(12, 26, Math.Max(60, c1 - 18), 20), srv.MaintenanceMode ? HextechColors.RedAlert : HextechColors.EmeraldOnline, tfLeft);
 
-                    TextRenderer.DrawText(g, "CLIENT BUILD", fLbl, new Rectangle(c1 + 10, 8, Math.Max(60, c2 - c1 - 18), 14), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, "CLIENT BUILD", fLbl, new Rectangle(c1 + 10, 8, Math.Max(60, c2 - c1 - 18), 16), HextechColors.TextMuted, tfLeft);
                     string verTxt = "v" + srv.ClientVersion + " \\u00b7 " + srv.ShortCode;
-                    TextRenderer.DrawText(g, verTxt, fVal, new Rectangle(c1 + 10, 24, Math.Max(60, c2 - c1 - 18), 18), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, verTxt, fVal, new Rectangle(c1 + 10, 26, Math.Max(60, c2 - c1 - 18), 20), HextechColors.GoldBright, tfLeft);
 
-                    TextRenderer.DrawText(g, "CONNECTSERVER", fLbl, new Rectangle(c2 + 10, 8, 92, 14), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
                     string csStatusTxt = srv.MaintenanceMode ? "Maint" : (!_connectServerChecked ? "Checking" : (_connectServerOnline ? ("Online " + _connectServerPingMs + "ms") : "Offline"));
                     Color csStatusClr = srv.MaintenanceMode ? HextechColors.GoldPrimary : (!_connectServerChecked ? HextechColors.MaterialBlue : (_connectServerOnline ? HextechColors.EmeraldOnline : HextechColors.RedAlert));
-                    Size csStatSz = TextRenderer.MeasureText(g, csStatusTxt, fSub, new Size(100, 14), TextFormatFlags.NoPrefix);
-                    TextRenderer.DrawText(g, csStatusTxt, fSub, new Rectangle(c3 - csStatSz.Width - 10, 8, csStatSz.Width + 4, 14), csStatusClr, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
-                    int csDotX = c3 - csStatSz.Width - 16;
-                    if (csDotX > c2 + 104)
+                    Size csStatSz = TextRenderer.MeasureText(g, csStatusTxt, fSub, new Size(120, 16), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    int csStatW = csStatSz.Width + 6;
+                    int csStatX = c3 - csStatW - 10;
+                    int csDotX = csStatX - 8;
+                    TextRenderer.DrawText(g, "CONNECTSERVER", fLbl, new Rectangle(c2 + 10, 8, Math.Max(90, csDotX - (c2 + 14)), 16), HextechColors.TextMuted, tfLeft);
+                    TextRenderer.DrawText(g, csStatusTxt, fSub, new Rectangle(csStatX, 8, csStatW, 16), csStatusClr, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    if (csDotX > c2 + 100)
                     {
                         using (var csDotBr = new SolidBrush(csStatusClr))
-                            g.FillEllipse(csDotBr, csDotX, 12, 5, 5);
+                            g.FillEllipse(csDotBr, csDotX, 13, 5, 5);
                     }
                     string csHostText = srv.ConnectServerHost + ":" + srv.ConnectServerPort;
                     Color csHostClr = !_connectServerChecked ? HextechColors.CyanAccent : (_connectServerOnline ? HextechColors.EmeraldOnline : HextechColors.RedAlert);
-                    TextRenderer.DrawText(g, csHostText, fVal, new Rectangle(c2 + 10, 24, Math.Max(60, c3 - c2 - 18), 18), csHostClr, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, csHostText, fVal, new Rectangle(c2 + 10, 26, Math.Max(60, c3 - c2 - 18), 20), csHostClr, tfLeft);
 
                     string siegeHdr = csLive ? ("CASTLE SIEGE \\u00b7 S" + csStateCode + " LIVE") : ("CASTLE SIEGE \\u00b7 S" + csStateCode);
-                    TextRenderer.DrawText(g, siegeHdr, fLbl, new Rectangle(c3 + 10, 7, Math.Max(70, full.Width - c3 - 18), 14), csLive ? HextechColors.EmeraldOnline : HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                    TextRenderer.DrawText(g, csCountdown, fVal, new Rectangle(c3 + 10, 21, Math.Max(70, full.Width - c3 - 18), 16), csLive ? HextechColors.EmeraldOnline : HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                    TextRenderer.DrawText(g, csState + " \\u00b7 " + csSchedule, fSub, new Rectangle(c3 + 10, 37, Math.Max(70, full.Width - c3 - 18), 13), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    int col4W = Math.Max(90, full.Width - c3 - 18);
+                    TextRenderer.DrawText(g, siegeHdr, fLbl, new Rectangle(c3 + 10, 7, col4W, 16), csLive ? HextechColors.EmeraldOnline : HextechColors.GoldPrimary, tfLeft);
+                    TextRenderer.DrawText(g, csCountdown, fVal, new Rectangle(c3 + 10, 23, col4W, 18), csLive ? HextechColors.EmeraldOnline : HextechColors.GoldBright, tfLeft);
+                    TextRenderer.DrawText(g, csState + " \\u00b7 " + csSchedule, fSub, new Rectangle(c3 + 10, 42, col4W, 16), HextechColors.TextMuted, tfLeft);
                 }
             };
 
@@ -4380,8 +4509,8 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _homeServersContainer.Controls.Clear();
             _mergedServerCards.Clear();
             int availW = Math.Max(460, _homeServersContainer.ClientSize.Width);
-            int cardH = 116;
-            int stepY = 124;
+            int cardH = 122;
+            int stepY = 129;
             bool needsScroll = (_cfg.Servers.Count * stepY) > _homeServersContainer.Height;
             int cardW = availW - (needsScroll ? 20 : 2);
             int y = 0;
@@ -4403,7 +4532,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 {
                     int nextR = -1;
                     int rc = Math.Min(3, srv.Realms.Count);
-                    if (rc > 0 && me.Y >= 54 && me.Y <= 102)
+                    if (rc > 0 && me.Y >= 56 && me.Y <= 112)
                     {
                         int gap = 6;
                         int tw = (card.Width - 22 - gap * (rc - 1)) / rc;
@@ -4471,32 +4600,33 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
 
                     using (var fStat = HextechFonts.Create(8.0f, FontStyle.Bold))
                     {
-                        Size stSz = TextRenderer.MeasureText(g, statusText, fStat, new Size(statusBoxW, 16), TextFormatFlags.NoPrefix);
-                        statusBoxW = Math.Max(90, stSz.Width + 24);
-                        int stX = card.Width - 12 - stSz.Width;
+                        TextFormatFlags statFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+                        Size stSz = TextRenderer.MeasureText(g, statusText, fStat, new Size(200, 20), statFlags);
+                        statusBoxW = Math.Max(100, stSz.Width + 28);
+                        int stX = card.Width - 14 - stSz.Width;
                         int icoX = stX - 15;
                         using (var sp = new Pen(statusClr, 1.3f))
                         {
                             if (srv.MaintenanceMode)
                             {
-                                g.DrawRectangle(sp, icoX + 1, 11, 8, 8);
-                                g.DrawLine(sp, icoX + 5, 13, icoX + 5, 16);
+                                g.DrawRectangle(sp, icoX + 1, 13, 8, 8);
+                                g.DrawLine(sp, icoX + 5, 15, icoX + 5, 18);
                             }
                             else if (installed)
                             {
-                                g.DrawEllipse(sp, icoX, 10, 10, 10);
-                                g.DrawLine(sp, icoX + 3, 15, icoX + 5, 17);
-                                g.DrawLine(sp, icoX + 5, 17, icoX + 8, 13);
+                                g.DrawEllipse(sp, icoX, 12, 10, 10);
+                                g.DrawLine(sp, icoX + 3, 17, icoX + 5, 19);
+                                g.DrawLine(sp, icoX + 5, 19, icoX + 8, 15);
                             }
                             else
                             {
-                                g.DrawEllipse(sp, icoX, 10, 10, 8);
-                                g.DrawLine(sp, icoX + 5, 12, icoX + 5, 18);
-                                g.DrawLine(sp, icoX + 3, 16, icoX + 5, 18);
-                                g.DrawLine(sp, icoX + 7, 16, icoX + 5, 18);
+                                g.DrawEllipse(sp, icoX, 12, 10, 8);
+                                g.DrawLine(sp, icoX + 5, 14, icoX + 5, 20);
+                                g.DrawLine(sp, icoX + 3, 18, icoX + 5, 20);
+                                g.DrawLine(sp, icoX + 7, 18, icoX + 5, 20);
                             }
                         }
-                        TextRenderer.DrawText(g, statusText, fStat, new Rectangle(stX - 2, 9, stSz.Width + 4, 16), statusClr, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, statusText, fStat, new Rectangle(stX - 2, 8, stSz.Width + 6, 20), statusClr, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                     }
 
                     int srvOnline = 0;
@@ -4507,24 +4637,24 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                         if (r.Online && !srv.MaintenanceMode) srvOnline += r.PlayersOnline;
                     }
                     string capLine = srv.MaintenanceMode ? "Offline" : (srvOnline.ToString("N0") + " / " + srvCap.ToString("N0") + " players");
-                    int rightColW = Math.Max(statusBoxW, 164);
+                    int rightColW = Math.Max(statusBoxW, 178);
                     using (var fCap = HextechFonts.Create(7.6f))
-                        TextRenderer.DrawText(g, capLine, fCap, new Rectangle(card.Width - rightColW - 12, 28, rightColW, 15), HextechColors.GoldPrimary, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, capLine, fCap, new Rectangle(card.Width - rightColW - 14, 30, rightColW + 2, 19), HextechColors.GoldPrimary, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
                     string shortTag = "[" + srv.ShortCode + "]";
-                    int leftInfoW = Math.Max(140, card.Width - rightColW - 70);
+                    int leftInfoW = Math.Max(140, card.Width - rightColW - 76);
                     using (var fName = HextechFonts.Create(9.5f, FontStyle.Bold))
                     using (var fTag = HextechFonts.Create(7.8f, FontStyle.Bold))
                     {
-                        Size tagSz = TextRenderer.MeasureText(g, shortTag, fTag, new Size(96, 16), TextFormatFlags.NoPrefix);
-                        int maxNameW = Math.Max(80, leftInfoW - tagSz.Width - 6);
-                        Size nameSz = TextRenderer.MeasureText(g, srv.Name, fName, new Size(maxNameW, 18), TextFormatFlags.NoPrefix);
-                        int drawNameW = Math.Min(maxNameW, nameSz.Width + 4);
-                        TextRenderer.DrawText(g, srv.Name, fName, new Rectangle(52, 9, drawNameW, 18), selected ? HextechColors.MaterialOnPrimaryContainer : HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                        TextRenderer.DrawText(g, shortTag, fTag, new Rectangle(52 + drawNameW + 4, 11, tagSz.Width + 4, 16), HextechColors.CyanAccent, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                        Size tagSz = TextRenderer.MeasureText(g, shortTag, fTag, new Size(110, 20), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                        int maxNameW = Math.Max(80, leftInfoW - tagSz.Width - 8);
+                        Size nameSz = TextRenderer.MeasureText(g, srv.Name, fName, new Size(maxNameW, 22), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                        int drawNameW = Math.Min(maxNameW, nameSz.Width + 6);
+                        TextRenderer.DrawText(g, srv.Name, fName, new Rectangle(54, 8, drawNameW, 21), selected ? HextechColors.MaterialOnPrimaryContainer : HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, shortTag, fTag, new Rectangle(54 + drawNameW + 4, 10, tagSz.Width + 6, 18), HextechColors.CyanAccent, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                     }
                     using (var fMeta = HextechFonts.Create(7.6f))
-                        TextRenderer.DrawText(g, srv.Season + " \\u00b7 EXP " + srv.ExpRate + " \\u00b7 Drop " + srv.DropRate, fMeta, new Rectangle(52, 28, Math.Max(140, card.Width - rightColW - 64), 16), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                        TextRenderer.DrawText(g, srv.Season + " \\u00b7 EXP " + srv.ExpRate + " \\u00b7 Drop " + srv.DropRate, fMeta, new Rectangle(54, 30, Math.Max(140, card.Width - rightColW - 70), 19), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
                     // Embedded Active Realms Row (up to 3 side-by-side tiles inside each server card)
                     int realmCount = Math.Min(3, srv.Realms.Count);
@@ -4533,8 +4663,8 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                         int gap = 6;
                         int tileW = (card.Width - 22 - gap * (realmCount - 1)) / realmCount;
                         int rx = 11;
-                        int ry = 54;
-                        int rh = 48;
+                        int ry = 56;
+                        int rh = 52;
                         using (var fRName = HextechFonts.Create(7.8f, FontStyle.Bold))
                         using (var fRType = HextechFonts.Create(6.8f))
                         using (var fRPop = HextechFonts.Create(7.2f, FontStyle.Bold))
@@ -4555,21 +4685,21 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                                     g.DrawPath(rPen, rBorder);
 
                                 using (var dotBrush = new SolidBrush(online ? HextechColors.EmeraldOnline : HextechColors.RedAlert))
-                                    g.FillEllipse(dotBrush, rx + 7, ry + 11, 5, 5);
+                                    g.FillEllipse(dotBrush, rx + 7, ry + 12, 5, 5);
 
                                 string popTxt = online ? (r.PlayersOnline + "/" + r.MaxPlayers) : "Off";
-                                Size popSz = TextRenderer.MeasureText(g, popTxt, fRPop, new Size(64, 18), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-                                int popW = Math.Max(34, popSz.Width + 4);
-                                TextRenderer.DrawText(g, r.Name, fRName, new Rectangle(rx + 15, ry + 4, Math.Max(40, tileW - popW - 21), 19), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-                                TextRenderer.DrawText(g, popTxt, fRPop, new Rectangle(rx + tileW - popW - 6, ry + 4, popW, 19), online ? HextechColors.EmeraldOnline : HextechColors.RedAlert, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                                Size popSz = TextRenderer.MeasureText(g, popTxt, fRPop, new Size(72, 20), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                                int popW = Math.Max(36, popSz.Width + 6);
+                                TextRenderer.DrawText(g, r.Name, fRName, new Rectangle(rx + 16, ry + 5, Math.Max(40, tileW - popW - 22), 20), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                                TextRenderer.DrawText(g, popTxt, fRPop, new Rectangle(rx + tileW - popW - 6, ry + 5, popW, 20), online ? HextechColors.EmeraldOnline : HextechColors.RedAlert, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
                                 string typeTxt = (r.Type ?? "").ToUpperInvariant();
-                                Size typeSz = TextRenderer.MeasureText(g, typeTxt, fRType, new Size(tileW - 20, 15), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-                                int typeW = Math.Min(Math.Max(28, tileW - 44), typeSz.Width + 2);
-                                TextRenderer.DrawText(g, typeTxt, fRType, new Rectangle(rx + 7, ry + 27, typeW, 15), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                                Size typeSz = TextRenderer.MeasureText(g, typeTxt, fRType, new Size(tileW - 20, 18), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                                int typeW = Math.Min(Math.Max(28, tileW - 44), typeSz.Width + 4);
+                                TextRenderer.DrawText(g, typeTxt, fRType, new Rectangle(rx + 7, ry + 29, typeW, 18), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
                                 int barX = rx + 7 + typeW + 6;
-                                int barY = ry + 32;
+                                int barY = ry + 36;
                                 int barW = Math.Max(14, (rx + tileW - 7) - barX);
                                 using (var trackPath = HextechColors.MakeRoundedRectPath(new Rectangle(barX, barY, barW, 4), 2))
                                 using (var trackBg = new SolidBrush(Color.FromArgb(43, 48, 58)))
