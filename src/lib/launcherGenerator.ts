@@ -219,7 +219,7 @@ dotnet build MuLauncher.csproj -c Release -o ./dist
 if %ERRORLEVEL% NEQ 0 (
   echo [WARN] net472 dotnet build failed; trying net8.0-windows fallback...
   dotnet restore MuLauncher.csproj --force -p:TargetFramework=net8.0-windows
-  dotnet build MuLauncher.csproj -c Release --no-restore -p:TargetFramework=net8.0-windows -p:Nullable=disable -p:ImplicitUsings=disable -p:PublishSingleFile=false -o ./dist
+  dotnet build MuLauncher.csproj -c Release --no-restore -p:TargetFramework=net8.0-windows -p:PlatformTarget=AnyCPU -p:Nullable=disable -p:ImplicitUsings=disable -p:PublishSingleFile=false -o ./dist
 )
 if %ERRORLEVEL% NEQ 0 (
   echo [ERROR] Build failed. Review compiler messages above.
@@ -2024,6 +2024,7 @@ namespace MuOnlineLauncher
     {
 ${formatCSharpChunkedBase64('public', 'EmbeddedLexendRegularBase64', EMBEDDED_LEXEND_REGULAR_TTF_BASE64)}
 ${formatCSharpChunkedBase64('public', 'EmbeddedLexendBoldBase64', EMBEDDED_LEXEND_BOLD_TTF_BASE64)}
+${formatCSharpChunkedBase64('public', 'EmbeddedAppIcoBase64', EMBEDDED_LAUNCHER_ICON_ICO_BASE64)}
         public string NetworkName = "${escapeCSharpString(networkName)}";
         public string WebServerHost = "${escapeCSharpString(resolved.host)}";
         public int WebServerPort = ${resolved.port};
@@ -2430,7 +2431,6 @@ ${seedServersCode}
             catch { return false; }
         }
 ${formatCSharpChunkedBase64('private', 'EmbeddedLogoPngBase64', EMBEDDED_LAUNCHER_LOGO_PNG_BASE64)}
-${formatCSharpChunkedBase64('private', 'EmbeddedAppIcoBase64', EMBEDDED_LAUNCHER_ICON_ICO_BASE64)}
 ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CASTLES_BG_PNG_BASE64)}
         private readonly Dictionary<string, Image> _imageCache = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
         private Image _embeddedLogoImage;
@@ -3100,8 +3100,8 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
         {
             try
             {
-                if (string.IsNullOrEmpty(EmbeddedAppIcoBase64)) return null;
-                byte[] raw = Convert.FromBase64String(EmbeddedAppIcoBase64);
+                if (string.IsNullOrEmpty(LauncherIniConfig.EmbeddedAppIcoBase64)) return null;
+                byte[] raw = Convert.FromBase64String(LauncherIniConfig.EmbeddedAppIcoBase64);
                 using (var ms = new MemoryStream(raw))
                     return new Icon(ms);
             }
@@ -7641,6 +7641,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             bool hasDiscord = srv.DiscordEnabled && !string.IsNullOrWhiteSpace(srv.DiscordInvite);
             _chatDiscordLink.Text = "Discord " + (string.IsNullOrWhiteSpace(srv.DiscordChannel) ? "#global-chat" : srv.DiscordChannel);
             _chatDiscordLink.Visible = hasDiscord;
+            _toolTip.SetToolTip(_chatSyncStatusLabel, _chatSyncOnline ? "WebServer live chat synchronized (1s poll)" : "WebServer chat waiting / retrying every 1s");
             _discordTopButton.Enabled = hasDiscord;
             _discordFooterBtn.Enabled = hasDiscord;
             _compactDiscordBtn.Enabled = hasDiscord;

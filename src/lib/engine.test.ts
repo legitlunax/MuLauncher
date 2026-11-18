@@ -564,10 +564,10 @@ test('Hextech GDI+ WinForms Launcher.cs is strictly C# 5 compatible and supports
   assert.match(cs, /GAME & ENGINE CONFIGURATION/);
   assert.match(cs, /HARDWARE RENDER PROFILE/);
   assert.match(cs, /SyncGamingConfigButtons/);
-  assert.match(cs, /FpsTarget=/);
-  assert.match(cs, /GlowEnabled=/);
-  assert.match(cs, /ChromeEnabled=/);
-  assert.match(cs, /Borderless=/);
+  assert.match(cs, /"FpsTarget"/);
+  assert.match(cs, /"GlowEnabled"/);
+  assert.match(cs, /"ChromeEnabled"/);
+  assert.match(cs, /"Borderless"/);
   assert.match(cs, /ApplyResponsiveLayout/);
   assert.match(cs, /WM_NCHITTEST/);
   assert.match(cs, /logo_zendamu\.png/);
@@ -767,7 +767,7 @@ test('Settings.ini parser, serializer, presets, and client config version detect
   assert.match(cs, /_dockRankingsButton/);
   assert.equal(/_dockServerCombo/.test(cs), false);
   assert.equal(/"""/.test(cs), false, 'Generated C# must not contain broken unescaped triple quotes');
-  assert.match(cs, /"User = \\"" \+ accountUser \+ "\\""/);
+  assert.match(cs, /UpsertIniKey\(lines, "\[AutoLogin\]", "User", "\\"" \+ accountUser \+ "\\"", " = "\);/);
 
   const bat = generateBuildBat(state);
   assert.match(bat, /:try_dotnet/);
@@ -1703,7 +1703,11 @@ test('Launcher.cs 1:1 production parity, net8 fallback build script, and strict 
   assert.match(bat, /dotnet build MuLauncher\.csproj -c Release --no-restore -p:TargetFramework=net8\.0-windows/);
 
   const cs = generateLauncherCs(state, 'https://mu.example.com');
-  // Production hardening & atomic downloads
+  // EmbeddedAppIcoBase64 must be public on LauncherIniConfig for EnsureFirstRunSetup + Form icon loading
+  assert.match(cs, /public static readonly string EmbeddedAppIcoBase64/);
+  assert.equal(/private static readonly string EmbeddedAppIcoBase64/.test(cs), false);
+  assert.match(cs, /LauncherIniConfig\.EmbeddedAppIcoBase64/);
+  assert.match(cs, /_toolTip\.SetToolTip\(_chatSyncStatusLabel, _chatSyncOnline/);
   assert.match(cs, /DownloadHttp/);
   assert.match(cs, /TimeSpan\.FromMinutes\(30\)/);
   assert.match(cs, /Utf8NoBom = new UTF8Encoding\(false\)/);
