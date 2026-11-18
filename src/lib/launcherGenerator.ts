@@ -1053,7 +1053,8 @@ namespace MuOnlineLauncher
         PlayGold,
         Discord,
         NavTab,
-        DarkSolid
+        DarkSolid,
+        WindowPresetChip
     }
 
     public sealed class HextechButton : Control
@@ -1147,6 +1148,26 @@ namespace MuOnlineLauncher
                 }
                 Color tc = _selectedTab ? HextechColors.MaterialBlue : (_hover ? HextechColors.GoldBright : HextechColors.TextMuted);
                 TextRenderer.DrawText(g, Text, Font, ClientRectangle, tc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                return;
+            }
+
+            if (_style == HextechButtonStyle.WindowPresetChip)
+            {
+                Rectangle chipR = new Rectangle(0, 0, Width - 1, Height - 1);
+                Color chipFill = _selectedTab
+                    ? Color.FromArgb(228, 8, 66, 160)
+                    : (_hover ? Color.FromArgb(215, 36, 42, 54) : Color.FromArgb(195, 22, 26, 36));
+                Color chipBorder = _selectedTab
+                    ? HextechColors.MaterialBlue
+                    : (_hover ? HextechColors.MaterialOutline : Color.FromArgb(68, 71, 79));
+                Color chipText = _selectedTab
+                    ? HextechColors.MaterialOnPrimaryContainer
+                    : (_hover ? Color.FromArgb(227, 226, 230) : HextechColors.TextMuted);
+                using (var gp = HextechColors.MakeRoundedRectPath(chipR, 9))
+                using (var fillBr = new SolidBrush(chipFill))
+                    g.FillPath(fillBr, gp);
+                HextechColors.DrawMaterialBorder(g, ClientRectangle, 9, chipBorder, 1.0f);
+                TextRenderer.DrawText(g, Text, Font, ClientRectangle, chipText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 return;
             }
 
@@ -2378,6 +2399,13 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
         private int _selectedNewsIndex = -1;
         private int _lastNewsLayoutW;
 
+        // Top Window Frame Bar (28px): Status dot + Launcher title + Size readout + Size Presets + Min/Max/Close
+        private readonly DoubleBufferedPanel _windowFrameBar = new DoubleBufferedPanel();
+        private readonly HextechButton _preset1000Btn = new HextechButton();
+        private readonly HextechButton _preset1280Btn = new HextechButton();
+        private readonly HextechButton _preset1600Btn = new HextechButton();
+        private readonly HextechButton _presetMaxBtn = new HextechButton();
+
         // Top Bar & Optional Maintenance Strip
         private readonly DoubleBufferedPanel _topBar = new DoubleBufferedPanel();
         private readonly HextechButton _homeTabButton = new HextechButton();
@@ -2700,6 +2728,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             ApplySmoothWindowRegion();
             PreloadBundledAssets();
             ApplyLauncherWindowIcon();
+            BuildWindowFrameBar();
             BuildTopActionBar();
             BuildMaintenanceBanner();
             BuildServerRail();
@@ -2733,7 +2762,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             };
 
             Controls.AddRange(new Control[] {
-                _topBar, _maintenanceBanner, _serverRail, _homeModule, _newsModule, _chatModule, _settingsModule, _bottomDock
+                _windowFrameBar, _topBar, _maintenanceBanner, _serverRail, _homeModule, _newsModule, _chatModule, _settingsModule, _bottomDock
             });
 
             ScrollEventHandler scrollRedraw = delegate(object sender, ScrollEventArgs se)
@@ -2756,6 +2785,10 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _toolTip.SetToolTip(_discordTopButton, "Join Discord Community");
             _toolTip.SetToolTip(_optionsTopButton, "Game & Engine Configuration (config.ini / Settings.ini)");
             _toolTip.SetToolTip(_syncTopButton, "Sync Client Files (F5)");
+            _toolTip.SetToolTip(_preset1000Btn, "Switch Window to Compact 1000x640");
+            _toolTip.SetToolTip(_preset1280Btn, "Switch Window to Standard 1280x800");
+            _toolTip.SetToolTip(_preset1600Btn, "Switch Window to Wide 1600x1000");
+            _toolTip.SetToolTip(_presetMaxBtn, "Maximize / Restore Launcher Window");
             _toolTip.SetToolTip(_minButton, "Minimize Window");
             _toolTip.SetToolTip(_maxButton, "Maximize / Restore Window");
             _toolTip.SetToolTip(_closeButton, "Close Launcher");
@@ -3374,9 +3407,127 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             catch { }
         }
 
+        private void UpdateWindowPresetButtons()
+        {
+            bool isMax = (WindowState == FormWindowState.Maximized);
+            _preset1000Btn.SelectedTab = (!isMax && ClientSize.Width <= 1060);
+            _preset1280Btn.SelectedTab = (!isMax && ClientSize.Width > 1060 && ClientSize.Width < 1500);
+            _preset1600Btn.SelectedTab = (!isMax && ClientSize.Width >= 1500);
+            _presetMaxBtn.SelectedTab = isMax;
+            _presetMaxBtn.Text = isMax ? "Restore" : "Max";
+            _windowFrameBar.Invalidate();
+        }
+
+        private void ApplyWindowPreset(int targetW, int targetH, bool maximize)
+        {
+            Rectangle wa = Screen.FromControl(this).WorkingArea;
+            if (maximize)
+            {
+                MaximizedBounds = wa;
+                WindowState = FormWindowState.Maximized;
+            }
+            else
+            {
+                if (WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
+                int w = Math.Max(1000, Math.Min(targetW, Math.Max(1000, wa.Width)));
+                int h = Math.Max(640, Math.Min(targetH, Math.Max(640, wa.Height)));
+                _savedRestoreSize = new Size(w, h);
+                Size = new Size(w, h);
+                ClientSize = new Size(w, h);
+                Left = wa.Left + Math.Max(0, (wa.Width - w) / 2);
+                Top = wa.Top + Math.Max(0, (wa.Height - h) / 2);
+            }
+            ApplySmoothWindowRegion();
+            ApplyResponsiveLayout();
+            SaveBrowserWindowConfig();
+        }
+
+        private void BuildWindowFrameBar()
+        {
+            _windowFrameBar.SetBounds(1, 1, 1278, 28);
+            _windowFrameBar.BackColor = Color.Transparent;
+            _windowFrameBar.Paint += (s, e) =>
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                DrawTransparentCastleBackdrop(g, _windowFrameBar, 24);
+                using (var bg = new SolidBrush(Color.FromArgb(165, 10, 13, 20)))
+                    g.FillRectangle(bg, _windowFrameBar.ClientRectangle);
+                HextechColors.DrawMaterialLine(g, 0, _windowFrameBar.Height - 1, _windowFrameBar.Width, _windowFrameBar.Height - 1, HextechColors.MaterialOutlineSubtle, 1.0f);
+
+                using (var dotBr = new SolidBrush(HextechColors.EmeraldOnline))
+                    g.FillEllipse(dotBr, 12, 10, 8, 8);
+
+                string titleTxt = "ZENDA MU LAUNCHER";
+                string sizeTxt = (WindowState == FormWindowState.Maximized)
+                    ? ("Maximized (" + ClientSize.Width + "\\u00d7" + ClientSize.Height + ")")
+                    : (ClientSize.Width + "\\u00d7" + ClientSize.Height);
+
+                using (var fFrame = HextechFonts.Create(7.5f, FontStyle.Bold))
+                using (var fSize = HextechFonts.Create(7.5f))
+                {
+                    TextFormatFlags tf = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+                    Size tSz = TextRenderer.MeasureText(g, titleTxt, fFrame, new Size(320, 20), tf);
+                    TextRenderer.DrawText(g, titleTxt, fFrame, new Rectangle(26, 0, tSz.Width + 4, _windowFrameBar.Height), Color.FromArgb(227, 226, 230), tf);
+
+                    int pipeX = 26 + tSz.Width + 6;
+                    TextRenderer.DrawText(g, "|", fSize, new Rectangle(pipeX, 0, 10, _windowFrameBar.Height), Color.FromArgb(90, 96, 110), tf);
+                    TextRenderer.DrawText(g, sizeTxt, fSize, new Rectangle(pipeX + 10, 0, 190, _windowFrameBar.Height), HextechColors.MaterialBlue, tf);
+                }
+            };
+            _windowFrameBar.DoubleClick += delegate
+            {
+                ApplyWindowPreset(0, 0, WindowState != FormWindowState.Maximized);
+            };
+            AttachDragHandlers(_windowFrameBar);
+
+            Font chipFont = HextechFonts.Create(7.2f, FontStyle.Bold);
+            _preset1000Btn.Text = "1000\\u00d7640";
+            _preset1000Btn.AccessibleName = "Window Size 1000x640 Preset";
+            _preset1000Btn.Style = HextechButtonStyle.WindowPresetChip;
+            _preset1000Btn.Font = chipFont;
+            _preset1000Btn.Click += delegate { ApplyWindowPreset(1000, 640, false); };
+
+            _preset1280Btn.Text = "1280\\u00d7800";
+            _preset1280Btn.AccessibleName = "Window Size 1280x800 Preset";
+            _preset1280Btn.Style = HextechButtonStyle.WindowPresetChip;
+            _preset1280Btn.Font = chipFont;
+            _preset1280Btn.Click += delegate { ApplyWindowPreset(1280, 800, false); };
+
+            _preset1600Btn.Text = "1600\\u00d71000";
+            _preset1600Btn.AccessibleName = "Window Size 1600x1000 Preset";
+            _preset1600Btn.Style = HextechButtonStyle.WindowPresetChip;
+            _preset1600Btn.Font = chipFont;
+            _preset1600Btn.Click += delegate { ApplyWindowPreset(1600, 1000, false); };
+
+            _presetMaxBtn.Text = "Max";
+            _presetMaxBtn.AccessibleName = "Maximize or Restore Window Preset";
+            _presetMaxBtn.Style = HextechButtonStyle.WindowPresetChip;
+            _presetMaxBtn.Font = chipFont;
+            _presetMaxBtn.Click += delegate { ApplyWindowPreset(0, 0, WindowState != FormWindowState.Maximized); };
+
+            _minButton.Glyph = HextechGlyphKind.Minimize;
+            _minButton.AccessibleName = "Minimize Launcher Window";
+            _minButton.Click += delegate { WindowState = FormWindowState.Minimized; };
+
+            _maxButton.Glyph = HextechGlyphKind.Maximize;
+            _maxButton.AccessibleName = "Maximize or Restore Launcher Window";
+            _maxButton.Click += delegate { ApplyWindowPreset(0, 0, WindowState != FormWindowState.Maximized); };
+
+            _closeButton.Glyph = HextechGlyphKind.Close;
+            _closeButton.AccessibleName = "Close Launcher Window";
+            _closeButton.Click += delegate { Close(); };
+
+            _windowFrameBar.Controls.AddRange(new Control[] {
+                _preset1000Btn, _preset1280Btn, _preset1600Btn, _presetMaxBtn,
+                _minButton, _maxButton, _closeButton
+            });
+        }
+
         private void BuildTopActionBar()
         {
-            _topBar.SetBounds(1, 1, 1000, 54);
+            _topBar.SetBounds(1, 29, 1000, 54);
             _topBar.BackColor = Color.Transparent;
             _topBar.Paint += (s, e) =>
             {
@@ -3502,7 +3653,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 }
                 HextechColors.DrawMaterialLine(g, 0, 0, 0, _serverRail.Height, HextechColors.MaterialOutlineSubtle, 1.0f);
 
-                int headH = compact ? 70 : 54;
+                int headH = 54;
                 Rectangle headRect = new Rectangle(1, 0, _serverRail.Width - 1, headH);
                 using (var hBg = new SolidBrush(compact ? Color.FromArgb(138, 15, 20, 32) : Color.FromArgb(255, 16, 21, 34)))
                     g.FillRectangle(hBg, headRect);
@@ -3555,33 +3706,6 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 }
             };
             _profileAvatarBtn.Click += delegate { OpenPlayerProfileDialog(); };
-
-            _minButton.Glyph = HextechGlyphKind.Minimize;
-            _minButton.AccessibleName = "Minimize Launcher Window";
-            _minButton.SetBounds(214, 6, 18, 16);
-            _minButton.Click += delegate { WindowState = FormWindowState.Minimized; };
-
-            _maxButton.Glyph = HextechGlyphKind.Maximize;
-            _maxButton.AccessibleName = "Maximize or Restore Launcher Window";
-            _maxButton.SetBounds(234, 6, 18, 16);
-            _maxButton.Click += delegate
-            {
-                if (WindowState == FormWindowState.Maximized)
-                {
-                    WindowState = FormWindowState.Normal;
-                }
-                else
-                {
-                    MaximizedBounds = Screen.FromControl(this).WorkingArea;
-                    WindowState = FormWindowState.Maximized;
-                }
-                SaveBrowserWindowConfig();
-            };
-
-            _closeButton.Glyph = HextechGlyphKind.Close;
-            _closeButton.AccessibleName = "Close Launcher Window";
-            _closeButton.SetBounds(254, 6, 18, 16);
-            _closeButton.Click += delegate { Close(); };
 
             _profileNameLabel.Text = _playerName;
             _profileNameLabel.Font = HextechFonts.Create(8.4f, FontStyle.Bold);
@@ -3944,7 +4068,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _railFooter.Controls.AddRange(new Control[] { _portalFooterBtn, _discordFooterBtn });
 
             _serverRail.Controls.AddRange(new Control[] {
-                _profileAvatarBtn, _minButton, _maxButton, _closeButton, _profileNameLabel, _profileMetaLabel, _profileEditBadge, _railCollapseBtn,
+                _profileAvatarBtn, _profileNameLabel, _profileMetaLabel, _profileEditBadge, _railCollapseBtn,
                 _railScrollBody, _railFooter,
                 _compactExpandBtn, _compactNewsBtn, _compactChatBtn, _compactPortalBtn, _compactDiscordBtn
             });
@@ -5782,17 +5906,28 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             int dockH = 76;
             int dockY = ch - dockH - 1;
 
-            _topBar.SetBounds(1, 1, mainW, 54);
+            int fw = Math.Max(998, cw - 2);
+            _windowFrameBar.SetBounds(1, 1, fw, 28);
+            _closeButton.SetBounds(fw - 24, 6, 18, 16);
+            _maxButton.SetBounds(fw - 44, 6, 18, 16);
+            _minButton.SetBounds(fw - 64, 6, 18, 16);
+            _presetMaxBtn.SetBounds(fw - 134, 4, 62, 20);
+            _preset1600Btn.SetBounds(fw - 208, 4, 70, 20);
+            _preset1280Btn.SetBounds(fw - 276, 4, 64, 20);
+            _preset1000Btn.SetBounds(fw - 344, 4, 64, 20);
+            UpdateWindowPresetButtons();
+
+            _topBar.SetBounds(1, 29, mainW, 54);
             _syncTopButton.SetBounds(mainW - 40, 12, 30, 30);
             _optionsTopButton.SetBounds(mainW - 74, 12, 30, 30);
             _discordTopButton.SetBounds(mainW - 108, 12, 30, 30);
 
-            _maintenanceBanner.SetBounds(1, 55, mainW, 24);
+            _maintenanceBanner.SetBounds(1, 83, mainW, 24);
             _maintenanceBannerLabel.SetBounds(12, 4, mainW - 24, 16);
 
             bool maint = ActiveServer.MaintenanceMode;
             _maintenanceBanner.Visible = maint;
-            int topY = maint ? 79 : 55;
+            int topY = maint ? 107 : 83;
             int stageH = Math.Max(300, dockY - topY - 1);
 
             _homeModule.SetBounds(1, topY, mainW, stageH);
@@ -5928,33 +6063,28 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _dockNotesButton.SetBounds(modStartX, tileY, mTileW, tileH);
             _dockChatButton.SetBounds(modStartX + mTileW + tileGap, tileY, mTileW, tileH);
 
-            // Right Sidebar Rail: defaults to compact 64px icon strip across all resolutions; expands on demand
-            _serverRail.SetBounds(mainW + 2, 1, railW, ch - 2);
+            // Right Sidebar Rail: starts below 28px window frame bar; defaults to 64px compact strip across all resolutions
+            int railH = Math.Max(300, ch - 30);
+            _serverRail.SetBounds(mainW + 2, 29, railW, railH);
             if (compactRail)
             {
-                _profileAvatarBtn.SetBounds(12, 26, 40, 40);
-                _minButton.SetBounds(4, 4, 18, 16);
-                _maxButton.SetBounds(23, 4, 18, 16);
-                _closeButton.SetBounds(42, 4, 18, 16);
-                _compactExpandBtn.SetBounds(14, 78, 36, 32);
-                _compactNewsBtn.SetBounds(14, 120, 36, 36);
-                _compactChatBtn.SetBounds(14, 168, 36, 36);
-                _compactPortalBtn.SetBounds(14, ch - 94, 36, 34);
-                _compactDiscordBtn.SetBounds(14, ch - 52, 36, 34);
+                _profileAvatarBtn.SetBounds(12, 7, 40, 40);
+                _compactExpandBtn.SetBounds(14, 64, 36, 32);
+                _compactNewsBtn.SetBounds(14, 108, 36, 36);
+                _compactChatBtn.SetBounds(14, 156, 36, 36);
+                _compactPortalBtn.SetBounds(14, railH - 92, 36, 34);
+                _compactDiscordBtn.SetBounds(14, railH - 50, 36, 34);
             }
             else
             {
                 _profileAvatarBtn.SetBounds(11, 7, 40, 40);
-                _minButton.SetBounds(railW - 62, 6, 18, 16);
-                _maxButton.SetBounds(railW - 42, 6, 18, 16);
-                _closeButton.SetBounds(railW - 22, 6, 18, 16);
-                _profileNameLabel.SetBounds(56, 10, Math.Max(90, railW - 122), 18);
-                _profileMetaLabel.SetBounds(56, 30, Math.Max(90, railW - 114), 16);
-                _railCollapseBtn.SetBounds(railW - 54, 27, 22, 22);
-                _profileEditBadge.SetBounds(railW - 28, 27, 22, 22);
+                _profileNameLabel.SetBounds(56, 10, Math.Max(90, railW - 120), 18);
+                _profileMetaLabel.SetBounds(56, 30, Math.Max(90, railW - 120), 16);
+                _railCollapseBtn.SetBounds(railW - 54, 16, 22, 22);
+                _profileEditBadge.SetBounds(railW - 28, 16, 22, 22);
 
                 int footerH = 36;
-                int bodyH = Math.Max(180, (ch - 2) - 55 - footerH);
+                int bodyH = Math.Max(180, railH - 55 - footerH);
                 _railScrollBody.SetBounds(1, 55, railW - 2, bodyH);
 
                 var srv = ActiveServer;
@@ -5976,10 +6106,10 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 _siegePromoCard.SetBounds(10, promoY, innerRailW, 54);
                 _chatPromoCard.SetBounds(10, promoY + 60, innerRailW, 54);
 
-                _railFooter.SetBounds(1, ch - 2 - footerH, railW - 2, footerH);
-                int fw = Math.Max(80, (_railFooter.Width - 26) / 2);
-                _portalFooterBtn.SetBounds(10, 6, fw, 24);
-                _discordFooterBtn.SetBounds(16 + fw, 6, fw, 24);
+                _railFooter.SetBounds(1, railH - footerH, railW - 2, footerH);
+                int fwFooter = Math.Max(80, (_railFooter.Width - 26) / 2);
+                _portalFooterBtn.SetBounds(10, 6, fwFooter, 24);
+                _discordFooterBtn.SetBounds(16 + fwFooter, 6, fwFooter, 24);
             }
 
             bool showExp = !compactRail;
@@ -5995,6 +6125,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _compactPortalBtn.Visible = compactRail;
             _compactDiscordBtn.Visible = compactRail;
 
+            _windowFrameBar.Invalidate();
             _serverRail.Invalidate();
             _railSectionHead.Invalidate();
             _railFooter.Invalidate();

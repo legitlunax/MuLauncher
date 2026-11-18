@@ -1675,6 +1675,13 @@ test('configurable server cardColor themes sync across seed state, WebServer API
 
   const cs = generateLauncherCs(state, 'https://mu.example.com');
   assert.match(cs, /using System\.Globalization;/);
+  assert.match(cs, /WindowPresetChip/);
+  assert.match(cs, /BuildWindowFrameBar/);
+  assert.match(cs, /ApplyWindowPreset/);
+  assert.match(cs, /ZENDA MU LAUNCHER/);
+  assert.match(cs, /1000\\u00d7640/);
+  assert.match(cs, /1280\\u00d7800/);
+  assert.match(cs, /1600\\u00d71000/);
   assert.match(cs, /public string CardColor = "blue";/);
   assert.match(cs, /CardColor = "crimson"/);
   assert.match(cs, /CardColor = "#4CD49A"/);
