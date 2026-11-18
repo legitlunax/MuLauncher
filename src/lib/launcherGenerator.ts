@@ -154,6 +154,8 @@ export function generateCsproj(stateOrServer: WebServerState | ServerProfile): s
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>Launcher</AssemblyName>
     <RootNamespace>MuOnlineLauncher</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -216,7 +218,8 @@ if %ERRORLEVEL% NEQ 0 (
 dotnet build MuLauncher.csproj -c Release -o ./dist
 if %ERRORLEVEL% NEQ 0 (
   echo [WARN] net472 dotnet build failed; trying net8.0-windows fallback...
-  dotnet build MuLauncher.csproj -c Release -p:TargetFramework=net8.0-windows -p:PublishSingleFile=false -o ./dist
+  dotnet restore MuLauncher.csproj --force -p:TargetFramework=net8.0-windows
+  dotnet build MuLauncher.csproj -c Release --no-restore -p:TargetFramework=net8.0-windows -p:Nullable=disable -p:ImplicitUsings=disable -p:PublishSingleFile=false -o ./dist
 )
 if %ERRORLEVEL% NEQ 0 (
   echo [ERROR] Build failed. Review compiler messages above.
@@ -398,9 +401,18 @@ namespace MuOnlineLauncher
         {
             ${
               primary.mainExe.forceTls12Legacy
-                ? 'ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)768 | SecurityProtocolType.Tls;'
-                : '// Legacy TLS 1.2 shim disabled'
+                ? 'ServicePointManager.SecurityProtocol = (SecurityProtocolType)12288 | (SecurityProtocolType)3072 | (SecurityProtocolType)768 | SecurityProtocolType.Tls;\n            ServicePointManager.DefaultConnectionLimit = 12;'
+                : 'ServicePointManager.DefaultConnectionLimit = 12; // Legacy TLS 1.2 shim disabled'
             }
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, exArgs) =>
+            {
+                HextechLauncherForm.AppLog("UI thread error: " + (exArgs != null && exArgs.Exception != null ? exArgs.Exception.ToString() : "Unknown"));
+            };
+            AppDomain.CurrentDomain.UnhandledException += (s, exArgs) =>
+            {
+                HextechLauncherForm.AppLog("Fatal domain error: " + (exArgs != null && exArgs.ExceptionObject != null ? exArgs.ExceptionObject.ToString() : "Unknown"));
+            };
             HextechFonts.EnsureInitialized();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -1064,6 +1076,7 @@ namespace MuOnlineLauncher
         private HextechButtonStyle _style = HextechButtonStyle.GoldOutline;
         private bool _selectedTab;
         private bool _showChevron;
+        private bool _showMaximizeGlyph;
 
         public HextechButtonStyle Style
         {
@@ -1081,6 +1094,12 @@ namespace MuOnlineLauncher
         {
             get { return _showChevron; }
             set { _showChevron = value; Invalidate(); }
+        }
+
+        public bool ShowMaximizeGlyph
+        {
+            get { return _showMaximizeGlyph; }
+            set { _showMaximizeGlyph = value; Invalidate(); }
         }
 
         public HextechButton()
@@ -1167,7 +1186,25 @@ namespace MuOnlineLauncher
                 using (var fillBr = new SolidBrush(chipFill))
                     g.FillPath(fillBr, gp);
                 HextechColors.DrawMaterialBorder(g, ClientRectangle, 9, chipBorder, 1.0f);
-                TextRenderer.DrawText(g, Text, Font, ClientRectangle, chipText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                if (_showMaximizeGlyph)
+                {
+                    int gx = 12;
+                    int gy = Height / 2;
+                    using (var gp = new Pen(chipText, 1.25f))
+                    {
+                        g.DrawLine(gp, gx + 1, gy - 1, gx + 4, gy - 4);
+                        g.DrawLine(gp, gx + 2, gy - 4, gx + 4, gy - 4);
+                        g.DrawLine(gp, gx + 4, gy - 4, gx + 4, gy - 2);
+                        g.DrawLine(gp, gx - 1, gy + 1, gx - 4, gy + 4);
+                        g.DrawLine(gp, gx - 4, gy + 2, gx - 4, gy + 4);
+                        g.DrawLine(gp, gx - 4, gy + 4, gx - 2, gy + 4);
+                    }
+                    TextRenderer.DrawText(g, Text, Font, new Rectangle(16, 0, Math.Max(20, Width - 20), Height), chipText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                }
+                else
+                {
+                    TextRenderer.DrawText(g, Text, Font, ClientRectangle, chipText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                }
                 return;
             }
 
@@ -2148,12 +2185,12 @@ ${seedServersCode}
             string iniPath = Path.Combine(launcherBase, "launcher.ini");
             if (!File.Exists(iniPath))
             {
-                try { File.WriteAllText(iniPath, BuildDefaultIniText(), Encoding.UTF8); } catch { }
+                try { File.WriteAllText(iniPath, BuildDefaultIniText(), new UTF8Encoding(false)); } catch { }
             }
             string verPath = Path.Combine(launcherBase, "version.dat");
             if (!File.Exists(verPath) && Servers.Count > 0)
             {
-                try { File.WriteAllText(verPath, "Version=" + Servers[0].ClientVersion + Environment.NewLine + "ServerId=" + Servers[0].Id + Environment.NewLine, Encoding.UTF8); } catch { }
+                try { File.WriteAllText(verPath, "Version=" + Servers[0].ClientVersion + Environment.NewLine + "ServerId=" + Servers[0].Id + Environment.NewLine, new UTF8Encoding(false)); } catch { }
             }
         }
 
@@ -2342,11 +2379,56 @@ ${seedServersCode}
 
     public sealed class HextechLauncherForm : Form
     {
-        private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+        private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        private static readonly HttpClient DownloadHttp = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+        private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
+        private static readonly object LogLock = new object();
+        private static string _logAssetsSubdir = "${escapeCSharpString(assetsDirWin)}";
         private static readonly SimpleJsonCodec Json = new SimpleJsonCodec();
         private readonly string _launcherRoot = LauncherIniConfig.ResolveWritableRoot(AppDomain.CurrentDomain.BaseDirectory);
         private readonly LauncherIniConfig _cfg;
         private readonly List<Mutex> _heldMutexes = new List<Mutex>();
+
+        static HextechLauncherForm()
+        {
+            try { Http.DefaultRequestHeaders.UserAgent.ParseAdd("ZendaMuLauncher/2.4"); } catch { }
+            try { DownloadHttp.DefaultRequestHeaders.UserAgent.ParseAdd("ZendaMuLauncher/2.4"); } catch { }
+        }
+
+        public static void AppLog(string message)
+        {
+            try
+            {
+                string root = LauncherIniConfig.ResolveLauncherRoot(LauncherIniConfig.ResolveWritableRoot(AppDomain.CurrentDomain.BaseDirectory));
+                string dir = Path.Combine(root, _logAssetsSubdir);
+                Directory.CreateDirectory(dir);
+                string logPath = Path.Combine(dir, "launcher.log");
+                lock (LogLock)
+                {
+                    if (File.Exists(logPath) && new FileInfo(logPath).Length > 262144)
+                    {
+                        string bak = logPath + ".1";
+                        if (File.Exists(bak)) File.Delete(bak);
+                        File.Move(logPath, bak);
+                    }
+                    File.AppendAllText(logPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " | " + (message ?? "") + Environment.NewLine, Utf8NoBom);
+                }
+            }
+            catch { }
+        }
+
+        private static bool IsPathInsideRoot(string candidatePath, string rootDir)
+        {
+            try
+            {
+                string fullCandidate = Path.GetFullPath(candidatePath);
+                string fullRoot = Path.GetFullPath(rootDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (string.Equals(fullCandidate, fullRoot, StringComparison.OrdinalIgnoreCase)) return true;
+                string normPrefix = fullRoot + Path.DirectorySeparatorChar;
+                return fullCandidate.StartsWith(normPrefix, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
 ${formatCSharpChunkedBase64('private', 'EmbeddedLogoPngBase64', EMBEDDED_LAUNCHER_LOGO_PNG_BASE64)}
 ${formatCSharpChunkedBase64('private', 'EmbeddedAppIcoBase64', EMBEDDED_LAUNCHER_ICON_ICO_BASE64)}
 ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CASTLES_BG_PNG_BASE64)}
@@ -2500,6 +2582,8 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
         private readonly DoubleBufferedPanel _settingsModule = new DoubleBufferedPanel();
         private readonly DoubleBufferedPanel _settingsDisplayCard = new DoubleBufferedPanel();
         private readonly DoubleBufferedPanel _settingsFpsCard = new DoubleBufferedPanel();
+        private readonly DoubleBufferedPanel _settingsS6GfxCard = new DoubleBufferedPanel();
+        private readonly DoubleBufferedPanel _settingsS6AntiLagCard = new DoubleBufferedPanel();
         private readonly DoubleBufferedPanel _settingsAudioCard = new DoubleBufferedPanel();
         private readonly DoubleBufferedPanel _settingsRawFrame = new DoubleBufferedPanel();
         private readonly DoubleBufferedPanel _settingsAccountWrap = new DoubleBufferedPanel();
@@ -2517,6 +2601,24 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
         private bool _fogEnabled = ${(primary.rootConfigIni?.graphics.FogEnabled ?? 1) === 1 ? 'true' : 'false'};
         private bool _sfxEnabled = true;
         private bool _musicEnabled = true;
+        private int _s6CustomInterface = 6;
+        private int _s6Anisotropy = 1;
+        private int _s6MaxAnisotropy = 16;
+        private int _s6TronEffects = 1;
+        private int _s6WideScreenMode = 1;
+        private int _s6SkyBox;
+        private int _s6DayNight;
+        private int _s6NoGlow;
+        private int _s6NoStatic;
+        private int _s6NoDyn;
+        private int _s6NoSkill;
+        private int _s6NoWings;
+        private int _s6NoShadow = 1;
+        private int _s6NoBlur = 1;
+        private int _s6ReduceMem = 1;
+        private int _s6HpPlayer = 1;
+        private int _s6HpMonster = 1;
+        private int _s6DiscordPresence = 1;
         private bool _showingRawConfigIni;
         private string _configFormatMode = "auto";
         private readonly Dictionary<string, string> _detectedIniPathByServer = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -2524,6 +2626,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
         private readonly HextechButton _browseClientDirBtn = new HextechButton();
         private readonly HextechButton _detectIniBtn = new HextechButton();
         private readonly HextechButton _configFormatBtn = new HextechButton();
+        private readonly HextechButton _exportRegBtn = new HextechButton();
         private readonly HextechButton _modeWindowedBtn = new HextechButton();
         private readonly HextechButton _modeBorderlessBtn = new HextechButton();
         private readonly HextechButton _modeFullBtn = new HextechButton();
@@ -2537,6 +2640,28 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
         private readonly HextechButton _shaderChromeBtn = new HextechButton();
         private readonly HextechButton _shaderFxaaBtn = new HextechButton();
         private readonly HextechButton _shaderFogBtn = new HextechButton();
+        private readonly Label _s6IfaceLabel = new Label();
+        private readonly ComboBox _s6CustomIfaceBox = new ComboBox();
+        private readonly Label _s6ResLabel = new Label();
+        private readonly ComboBox _s6ResBox = new ComboBox();
+        private readonly HextechButton _s6MaxAnisoBtn = new HextechButton();
+        private readonly HextechButton _s6AnisoBtn = new HextechButton();
+        private readonly HextechButton _s6FogBtn = new HextechButton();
+        private readonly HextechButton _s6TronBtn = new HextechButton();
+        private readonly HextechButton _s6WideBtn = new HextechButton();
+        private readonly HextechButton _s6SkyBoxBtn = new HextechButton();
+        private readonly HextechButton _s6DayNightBtn = new HextechButton();
+        private readonly HextechButton _s6NoGlowBtn = new HextechButton();
+        private readonly HextechButton _s6NoDynBtn = new HextechButton();
+        private readonly HextechButton _s6NoSkillBtn = new HextechButton();
+        private readonly HextechButton _s6NoWingsBtn = new HextechButton();
+        private readonly HextechButton _s6NoShadowBtn = new HextechButton();
+        private readonly HextechButton _s6NoBlurBtn = new HextechButton();
+        private readonly HextechButton _s6NoStaticBtn = new HextechButton();
+        private readonly HextechButton _s6ReduceMemBtn = new HextechButton();
+        private readonly HextechButton _s6HpPlayerBtn = new HextechButton();
+        private readonly HextechButton _s6HpMobBtn = new HextechButton();
+        private readonly HextechButton _s6DiscordBtn = new HextechButton();
         private readonly HextechButton _sfxToggleBtn = new HextechButton();
         private readonly HextechButton _musicToggleBtn = new HextechButton();
         private readonly TrackBar _volumeTrack = new TrackBar();
@@ -2685,7 +2810,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     + "[PlayerProfile]" + Environment.NewLine
                     + "Name=" + _playerName + Environment.NewLine
                     + "ClassId=" + _playerClassId + Environment.NewLine;
-                File.WriteAllText(cfgPath, content);
+                File.WriteAllText(cfgPath, content, Utf8NoBom);
             }
             catch { }
         }
@@ -2693,6 +2818,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
         public HextechLauncherForm()
         {
             _cfg = LauncherIniConfig.LoadFromClientRoot(_launcherRoot);
+            _logAssetsSubdir = string.IsNullOrWhiteSpace(_cfg.AssetsDir) ? _logAssetsSubdir : _cfg.AssetsDir;
             _cfg.EnsureFirstRunSetup(_launcherRoot);
             LoadInstallPathOverrides();
 
@@ -2808,6 +2934,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _toolTip.SetToolTip(_browseClientDirBtn, "Select an existing client folder on this PC");
             _toolTip.SetToolTip(_detectIniBtn, "Inspect a local config.ini or Settings.ini file");
             _toolTip.SetToolTip(_configFormatBtn, "Switch between Auto, config.ini (v4), and Settings.ini (S6)");
+            _toolTip.SetToolTip(_exportRegBtn, "Save Windows Registry script (HKCU Webzen Mu & Mu2)");
 
             _uiReady = true;
             ApplyResponsiveLayout();
@@ -2919,6 +3046,11 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             if (_embeddedCastlesBgImage != null) { _embeddedCastlesBgImage.Dispose(); _embeddedCastlesBgImage = null; }
             _imageCache.Clear();
             _circularCache.Clear();
+            foreach (var mtx in _heldMutexes)
+            {
+                try { mtx.Dispose(); } catch { }
+            }
+            _heldMutexes.Clear();
             base.OnFormClosed(e);
         }
 
@@ -3051,6 +3183,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                             SetCircularCacheEntry(name + "_34", CreateCircularBitmap(bmp, 34));
                             SetCircularCacheEntry(name + "_30", CreateCircularBitmap(bmp, 30));
                             SetCircularCacheEntry(name + "_hex40", CreateHexBitmap(bmp, 40));
+                            SetCircularCacheEntry(name + "_hex34", CreateHexBitmap(bmp, 34));
                             SetCircularCacheEntry(name + "_hex30", CreateHexBitmap(bmp, 30));
                         }
                     }
@@ -3286,7 +3419,14 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
 
         private static void ComputeCastleSiegeSummary(ServerProfileEntry srv, out string stateLabel, out string countdownText, out string scheduleText, out bool isLive)
         {
+            int unusedCode;
+            ComputeCastleSiegeSummary(srv, out stateLabel, out countdownText, out scheduleText, out isLive, out unusedCode);
+        }
+
+        private static void ComputeCastleSiegeSummary(ServerProfileEntry srv, out string stateLabel, out string countdownText, out string scheduleText, out bool isLive, out int stateCode)
+        {
             isLive = false;
+            stateCode = 0;
             if (srv == null || !srv.CastleSiegeEnabled)
             {
                 stateLabel = "Disabled";
@@ -3317,6 +3457,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     while (now >= battleStart + duration) battleStart = battleStart + week;
                     isLive = now >= battleStart && now < battleStart + duration;
                     activeState = 7;
+                    stateCode = activeState;
                     stateLabel = isLive ? "Siege Battle Live" : "Siege State 7";
                     TimeSpan rem = isLive ? (battleStart + duration - now) : (battleStart - now);
                     countdownText = isLive ? ("LIVE (" + FormatSiegeCountdown(rem) + " left)") : FormatSiegeCountdown(rem);
@@ -3337,6 +3478,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     bool stateOverride = specState > 0 && (!hasState || now >= new DateTime(srv.CastleSiegeStateStartYear, srv.CastleSiegeStateStartMonth, srv.CastleSiegeStateStartDay, stHour, stMin, 0));
                     int autoCode = isLive ? 7 : (rem.TotalHours <= 1 ? 6 : (rem.TotalHours <= 24 ? 5 : (rem.TotalDays <= 3 ? 3 : 1)));
                     activeState = isLive ? 7 : (stateOverride ? specState : autoCode);
+                    stateCode = activeState;
                     stateLabel = GetCastleSiegeStateName(activeState);
                     countdownText = isLive ? ("LIVE (" + FormatSiegeCountdown(rem) + " left)") : FormatSiegeCountdown(rem);
                     scheduleText = battleStart.ToString("ddd yyyy-MM-dd HH:mm");
@@ -3352,6 +3494,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             isLive = now >= battleStart && now < battleStart + duration;
             TimeSpan remAuto = isLive ? (battleStart + duration - now) : (battleStart - now);
             int codeAuto = isLive ? 7 : (specState > 0 ? specState : (remAuto.TotalHours <= 1 ? 6 : (remAuto.TotalHours <= 24 ? 5 : (remAuto.TotalDays <= 3 ? 3 : 1))));
+            stateCode = codeAuto;
             stateLabel = GetCastleSiegeStateName(codeAuto);
             countdownText = isLive ? ("LIVE (" + FormatSiegeCountdown(remAuto) + " left)") : FormatSiegeCountdown(remAuto);
             scheduleText = battleStart.ToString("ddd yyyy-MM-dd HH:mm");
@@ -3502,6 +3645,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _preset1600Btn.Click += delegate { ApplyWindowPreset(1600, 1000, false); };
 
             _presetMaxBtn.Text = "Max";
+            _presetMaxBtn.ShowMaximizeGlyph = true;
             _presetMaxBtn.AccessibleName = "Maximize or Restore Window Preset";
             _presetMaxBtn.Style = HextechButtonStyle.WindowPresetChip;
             _presetMaxBtn.Font = chipFont;
@@ -3691,18 +3835,20 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Rectangle avatarRect = new Rectangle(0, 0, 39, 39);
-                Image clsImg = GetCircularImage(GetCurrentClassAssetName(), 40) ?? GetCircularImage("crest.jpg", 40);
+                Image clsImg = GetHexImage(GetCurrentClassAssetName(), 40) ?? GetHexImage("crest.jpg", 40);
                 if (clsImg != null) g.DrawImage(clsImg, avatarRect);
                 else
                 {
+                    using (var hex = HextechColors.MakeHexagonPath(avatarRect))
                     using (var fill = new SolidBrush(HextechColors.BgCard))
-                        g.FillEllipse(fill, avatarRect);
+                        g.FillPath(fill, hex);
                 }
-                HextechColors.DrawMaterialCircleRing(g, avatarRect, true);
+                HextechColors.DrawMaterialHexRing(g, avatarRect, true);
                 if (_profileHover)
                 {
+                    using (var hex = HextechColors.MakeHexagonPath(avatarRect))
                     using (var hp = new Pen(HextechColors.MaterialOnPrimaryContainer, 1.4f))
-                        g.DrawEllipse(hp, avatarRect);
+                        g.DrawPath(hp, hex);
                 }
             };
             _profileAvatarBtn.Click += delegate { OpenPlayerProfileDialog(); };
@@ -4187,7 +4333,8 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 string csCountdown;
                 string csSchedule;
                 bool csLive;
-                ComputeCastleSiegeSummary(srv, out csState, out csCountdown, out csSchedule, out csLive);
+                int csStateCode;
+                ComputeCastleSiegeSummary(srv, out csState, out csCountdown, out csSchedule, out csLive, out csStateCode);
 
                 using (var fLbl = HextechFonts.Create(7.0f, FontStyle.Bold))
                 using (var fVal = HextechFonts.Create(8.0f, FontStyle.Bold))
@@ -4201,12 +4348,22 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     string verTxt = "v" + srv.ClientVersion + " \\u00b7 " + srv.ShortCode;
                     TextRenderer.DrawText(g, verTxt, fVal, new Rectangle(c1 + 10, 24, Math.Max(60, c2 - c1 - 18), 18), HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-                    TextRenderer.DrawText(g, "CONNECTSERVER", fLbl, new Rectangle(c2 + 10, 8, Math.Max(60, c3 - c2 - 18), 14), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, "CONNECTSERVER", fLbl, new Rectangle(c2 + 10, 8, 92, 14), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                    string csStatusTxt = srv.MaintenanceMode ? "Maint" : (!_connectServerChecked ? "Checking" : (_connectServerOnline ? ("Online " + _connectServerPingMs + "ms") : "Offline"));
+                    Color csStatusClr = srv.MaintenanceMode ? HextechColors.GoldPrimary : (!_connectServerChecked ? HextechColors.MaterialBlue : (_connectServerOnline ? HextechColors.EmeraldOnline : HextechColors.RedAlert));
+                    Size csStatSz = TextRenderer.MeasureText(g, csStatusTxt, fSub, new Size(100, 14), TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, csStatusTxt, fSub, new Rectangle(c3 - csStatSz.Width - 10, 8, csStatSz.Width + 4, 14), csStatusClr, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+                    int csDotX = c3 - csStatSz.Width - 16;
+                    if (csDotX > c2 + 104)
+                    {
+                        using (var csDotBr = new SolidBrush(csStatusClr))
+                            g.FillEllipse(csDotBr, csDotX, 12, 5, 5);
+                    }
                     string csHostText = srv.ConnectServerHost + ":" + srv.ConnectServerPort;
                     Color csHostClr = !_connectServerChecked ? HextechColors.CyanAccent : (_connectServerOnline ? HextechColors.EmeraldOnline : HextechColors.RedAlert);
                     TextRenderer.DrawText(g, csHostText, fVal, new Rectangle(c2 + 10, 24, Math.Max(60, c3 - c2 - 18), 18), csHostClr, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-                    string siegeHdr = csLive ? "CASTLE SIEGE (LIVE)" : "CASTLE SIEGE";
+                    string siegeHdr = csLive ? ("CASTLE SIEGE \\u00b7 S" + csStateCode + " LIVE") : ("CASTLE SIEGE \\u00b7 S" + csStateCode);
                     TextRenderer.DrawText(g, siegeHdr, fLbl, new Rectangle(c3 + 10, 7, Math.Max(70, full.Width - c3 - 18), 14), csLive ? HextechColors.EmeraldOnline : HextechColors.GoldPrimary, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                     TextRenderer.DrawText(g, csCountdown, fVal, new Rectangle(c3 + 10, 21, Math.Max(70, full.Width - c3 - 18), 16), csLive ? HextechColors.EmeraldOnline : HextechColors.GoldBright, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                     TextRenderer.DrawText(g, csState + " \\u00b7 " + csSchedule, fSub, new Rectangle(c3 + 10, 37, Math.Max(70, full.Width - c3 - 18), 13), HextechColors.TextMuted, TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -4297,14 +4454,15 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     HextechColors.DrawMaterialBorder(g, card.ClientRectangle, 11, cardBorder, selected ? 1.5f : 1.0f);
 
                     Rectangle thumbRect = new Rectangle(11, 10, 34, 34);
-                    Image thumb = GetCircularImage(srv.HeroAssetName, 34);
+                    Image thumb = GetHexImage(srv.HeroAssetName, 34) ?? GetHexImage("hero_seasonx.jpg", 34);
                     if (thumb != null) g.DrawImage(thumb, thumbRect);
                     else
                     {
+                        using (var hex = HextechColors.MakeHexagonPath(thumbRect))
                         using (var fb = new SolidBrush(HextechColors.MaterialSurfaceHigh))
-                            g.FillEllipse(fb, thumbRect);
+                            g.FillPath(fb, hex);
                     }
-                    HextechColors.DrawMaterialCircleRing(g, thumbRect, selected);
+                    HextechColors.DrawMaterialHexRing(g, thumbRect, selected);
 
                     int cardPending = _pendingUpdateCounts.ContainsKey(srv.Id) ? _pendingUpdateCounts[srv.Id] : 0;
                     string statusText = srv.MaintenanceMode ? "Maint" : (!installed ? srv.DisplayArchiveSize : (cardPending > 0 ? ("Update (" + cardPending + ")") : ("Ready v" + srv.ClientVersion)));
@@ -4950,6 +5108,13 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 RefreshServerStateUi();
             };
 
+            _exportRegBtn.Text = ".REG";
+            _exportRegBtn.AccessibleName = "Export Windows Registry Webzen Mu and Mu2 Script";
+            _exportRegBtn.Style = HextechButtonStyle.DarkSolid;
+            _exportRegBtn.Font = HextechFonts.Create(7.4f, FontStyle.Bold);
+            _exportRegBtn.SetBounds(388, 14, 50, 28);
+            _exportRegBtn.Click += delegate { ExportWebzenRegScript(); };
+
             _rawConfigToggleBtn.Text = "RAW CONFIG.INI";
             _rawConfigToggleBtn.AccessibleName = "Toggle Raw Client INI Preview";
             _rawConfigToggleBtn.Style = HextechButtonStyle.DarkSolid;
@@ -4967,6 +5132,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 string det;
                 string fmt = DetectClientConfigFormat(ActiveServer, out det);
                 _rawConfigToggleBtn.Text = _showingRawConfigIni ? "CONFIG VIEW" : (fmt == "settings_ini_s6" ? "RAW SETTINGS" : "RAW CONFIG.INI");
+                SyncGamingConfigButtons();
             };
 
             Label profileHead = new Label();
@@ -5025,6 +5191,17 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     _chromeEnabled = presetIdx >= 1;
                     _fxaaEnabled = presetIdx >= 2;
                     _fogEnabled = presetIdx >= 1;
+                    _s6NoGlow = presetIdx == 0 ? 1 : 0;
+                    _s6NoStatic = presetIdx == 0 ? 1 : 0;
+                    _s6NoDyn = presetIdx <= 1 ? 1 : 0;
+                    _s6NoSkill = presetIdx == 0 ? 1 : 0;
+                    _s6NoWings = presetIdx == 0 ? 1 : 0;
+                    _s6NoShadow = presetIdx <= 1 ? 1 : 0;
+                    _s6NoBlur = presetIdx <= 2 ? 1 : 0;
+                    _s6ReduceMem = presetIdx < 3 ? 1 : 0;
+                    _s6Anisotropy = presetIdx >= 1 ? 1 : 0;
+                    _s6MaxAnisotropy = presetIdx == 0 ? 1 : (presetIdx == 1 ? 8 : (presetIdx == 2 ? 16 : 32));
+                    _s6TronEffects = presetIdx >= 2 ? 1 : 0;
                     SyncGamingConfigButtons();
                 };
                 _presetCards[i] = card;
@@ -5157,8 +5334,148 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 _shaderGlowBtn, _shaderChromeBtn, _shaderFxaaBtn, _shaderFogBtn
             });
 
+            // S6 Left Card: [Other] UI & [Graphics]
+            _settingsS6GfxCard.SetBounds(16, 130, 270, 144);
+            _settingsS6GfxCard.BackColor = Color.Transparent;
+            _settingsS6GfxCard.Visible = false;
+            _settingsS6GfxCard.Paint += (s, e) =>
+            {
+                DrawTransparentCastleBackdrop(e.Graphics, _settingsS6GfxCard, 24);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle dr = new Rectangle(0, 0, _settingsS6GfxCard.Width - 1, _settingsS6GfxCard.Height - 1);
+                using (var gp = HextechColors.MakeRoundedRectPath(dr, 12))
+                using (var bg = new SolidBrush(Color.FromArgb(132, 14, 19, 32)))
+                    e.Graphics.FillPath(bg, gp);
+                HextechColors.DrawMaterialBorder(e.Graphics, _settingsS6GfxCard.ClientRectangle, 12, HextechColors.MaterialOutlineVariant, 1.0f);
+            };
+            Label s6GfxHead = new Label { Text = "[OTHER] UI & [GRAPHICS]", Font = HextechFonts.Create(8.0f, FontStyle.Bold), ForeColor = HextechColors.GoldBright, BackColor = Color.Transparent };
+            s6GfxHead.SetBounds(12, 10, 168, 16);
+            _s6MaxAnisoBtn.Font = HextechFonts.Create(7.2f, FontStyle.Bold);
+            _s6MaxAnisoBtn.Style = HextechButtonStyle.DarkSolid;
+            _s6MaxAnisoBtn.SetBounds(184, 7, 74, 22);
+            _s6MaxAnisoBtn.Click += delegate
+            {
+                int[] levels = new int[] { 1, 2, 4, 8, 16, 32 };
+                int cur = Array.IndexOf(levels, _s6MaxAnisotropy);
+                _s6MaxAnisotropy = levels[(cur + 1) % levels.Length];
+                SyncGamingConfigButtons();
+            };
+
+            _s6IfaceLabel.Text = "CustomInterface";
+            _s6IfaceLabel.Font = HextechFonts.Create(7.3f);
+            _s6IfaceLabel.ForeColor = HextechColors.TextMuted;
+            _s6IfaceLabel.BackColor = Color.Transparent;
+            _s6IfaceLabel.SetBounds(12, 32, 120, 14);
+            _s6CustomIfaceBox.AccessibleName = "Season 6 Custom Interface Theme";
+            _s6CustomIfaceBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _s6CustomIfaceBox.Font = HextechFonts.Create(8.0f);
+            _s6CustomIfaceBox.BackColor = HextechColors.BgCard;
+            _s6CustomIfaceBox.ForeColor = HextechColors.GoldBright;
+            _s6CustomIfaceBox.FlatStyle = FlatStyle.Flat;
+            _s6CustomIfaceBox.Items.AddRange(new object[] {
+                "0: Season 6 Default", "1: Season 1", "2: Season 2",
+                "3: Season 3", "4: Season 8", "5: Navi Blue", "6: Mu Legend"
+            });
+            _s6CustomIfaceBox.SelectedIndex = 6;
+            AttachDarkComboRenderer(_s6CustomIfaceBox);
+            _s6CustomIfaceBox.SelectedIndexChanged += delegate
+            {
+                if (_s6CustomIfaceBox.SelectedIndex >= 0) _s6CustomInterface = _s6CustomIfaceBox.SelectedIndex;
+            };
+            _s6CustomIfaceBox.SetBounds(12, 48, 120, 24);
+
+            _s6ResLabel.Text = "Resolution";
+            _s6ResLabel.Font = HextechFonts.Create(7.3f);
+            _s6ResLabel.ForeColor = HextechColors.TextMuted;
+            _s6ResLabel.BackColor = Color.Transparent;
+            _s6ResLabel.SetBounds(140, 32, 118, 14);
+            _s6ResBox.AccessibleName = "S6 Screen Resolution";
+            _s6ResBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            _s6ResBox.Font = HextechFonts.Create(8.0f);
+            _s6ResBox.BackColor = HextechColors.BgCard;
+            _s6ResBox.ForeColor = HextechColors.GoldBright;
+            _s6ResBox.FlatStyle = FlatStyle.Flat;
+            _s6ResBox.Items.AddRange(new object[] { "640x480", "800x600", "1024x768", "1280x1024", "1366x768", "1600x900", "1920x1080", "2560x1440", "3840x2160" });
+            _s6ResBox.SelectedIndex = 6;
+            AttachDarkComboRenderer(_s6ResBox);
+            _s6ResBox.SelectedIndexChanged += delegate
+            {
+                if (_s6ResBox.SelectedIndex >= 0 && _s6ResBox.SelectedIndex < _resolutionBox.Items.Count && _resolutionBox.SelectedIndex != _s6ResBox.SelectedIndex)
+                    _resolutionBox.SelectedIndex = _s6ResBox.SelectedIndex;
+            };
+            _resolutionBox.SelectedIndexChanged += delegate
+            {
+                if (_resolutionBox.SelectedIndex >= 0 && _resolutionBox.SelectedIndex < _s6ResBox.Items.Count && _s6ResBox.SelectedIndex != _resolutionBox.SelectedIndex)
+                    _s6ResBox.SelectedIndex = _resolutionBox.SelectedIndex;
+            };
+            _s6ResBox.SetBounds(140, 48, 118, 24);
+
+            _s6AnisoBtn.Font = HextechFonts.Create(7.2f, FontStyle.Bold);
+            _s6AnisoBtn.Click += delegate { _s6Anisotropy = _s6Anisotropy == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6FogBtn.Font = HextechFonts.Create(7.2f, FontStyle.Bold);
+            _s6FogBtn.Click += delegate { _fogEnabled = !_fogEnabled; SyncGamingConfigButtons(); };
+            _s6TronBtn.Font = HextechFonts.Create(7.2f, FontStyle.Bold);
+            _s6TronBtn.Click += delegate { _s6TronEffects = _s6TronEffects == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6WideBtn.Font = HextechFonts.Create(7.2f, FontStyle.Bold);
+            _s6WideBtn.Click += delegate { _s6WideScreenMode = _s6WideScreenMode == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6SkyBoxBtn.Font = HextechFonts.Create(7.2f, FontStyle.Bold);
+            _s6SkyBoxBtn.Click += delegate { _s6SkyBox = _s6SkyBox == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6DayNightBtn.Font = HextechFonts.Create(7.2f, FontStyle.Bold);
+            _s6DayNightBtn.Click += delegate { _s6DayNight = _s6DayNight == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+
+            _settingsS6GfxCard.Controls.AddRange(new Control[] {
+                s6GfxHead, _s6MaxAnisoBtn, _s6IfaceLabel, _s6CustomIfaceBox, _s6ResLabel, _s6ResBox,
+                _s6AnisoBtn, _s6FogBtn, _s6TronBtn, _s6WideBtn, _s6SkyBoxBtn, _s6DayNightBtn
+            });
+
+            // S6 Right Card: [AntiLag] & [Options]/[Discord]
+            _settingsS6AntiLagCard.SetBounds(296, 130, 270, 144);
+            _settingsS6AntiLagCard.BackColor = Color.Transparent;
+            _settingsS6AntiLagCard.Visible = false;
+            _settingsS6AntiLagCard.Paint += (s, e) =>
+            {
+                DrawTransparentCastleBackdrop(e.Graphics, _settingsS6AntiLagCard, 24);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle fr = new Rectangle(0, 0, _settingsS6AntiLagCard.Width - 1, _settingsS6AntiLagCard.Height - 1);
+                using (var gp = HextechColors.MakeRoundedRectPath(fr, 12))
+                using (var bg = new SolidBrush(Color.FromArgb(132, 14, 19, 32)))
+                    e.Graphics.FillPath(bg, gp);
+                HextechColors.DrawMaterialBorder(e.Graphics, _settingsS6AntiLagCard.ClientRectangle, 12, HextechColors.MaterialOutlineVariant, 1.0f);
+            };
+            Label s6AntiHead = new Label { Text = "[ANTILAG] & [OPTIONS] FLAGS", Font = HextechFonts.Create(8.0f, FontStyle.Bold), ForeColor = HextechColors.GoldBright, BackColor = Color.Transparent };
+            s6AntiHead.SetBounds(12, 10, 246, 16);
+
+            _s6NoGlowBtn.Font = HextechFonts.Create(7.0f, FontStyle.Bold);
+            _s6NoGlowBtn.Click += delegate { _s6NoGlow = _s6NoGlow == 1 ? 0 : 1; _glowEnabled = _s6NoGlow == 0; SyncGamingConfigButtons(); };
+            _s6NoDynBtn.Font = HextechFonts.Create(7.0f, FontStyle.Bold);
+            _s6NoDynBtn.Click += delegate { _s6NoDyn = _s6NoDyn == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6NoSkillBtn.Font = HextechFonts.Create(7.0f, FontStyle.Bold);
+            _s6NoSkillBtn.Click += delegate { _s6NoSkill = _s6NoSkill == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6NoWingsBtn.Font = HextechFonts.Create(7.0f, FontStyle.Bold);
+            _s6NoWingsBtn.Click += delegate { _s6NoWings = _s6NoWings == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6NoShadowBtn.Font = HextechFonts.Create(7.0f, FontStyle.Bold);
+            _s6NoShadowBtn.Click += delegate { _s6NoShadow = _s6NoShadow == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6NoBlurBtn.Font = HextechFonts.Create(7.0f, FontStyle.Bold);
+            _s6NoBlurBtn.Click += delegate { _s6NoBlur = _s6NoBlur == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6NoStaticBtn.Font = HextechFonts.Create(7.0f, FontStyle.Bold);
+            _s6NoStaticBtn.Click += delegate { _s6NoStatic = _s6NoStatic == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6ReduceMemBtn.Font = HextechFonts.Create(7.0f, FontStyle.Bold);
+            _s6ReduceMemBtn.Click += delegate { _s6ReduceMem = _s6ReduceMem == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6HpPlayerBtn.Font = HextechFonts.Create(7.0f, FontStyle.Bold);
+            _s6HpPlayerBtn.Click += delegate { _s6HpPlayer = _s6HpPlayer == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6HpMobBtn.Font = HextechFonts.Create(7.0f, FontStyle.Bold);
+            _s6HpMobBtn.Click += delegate { _s6HpMonster = _s6HpMonster == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+            _s6DiscordBtn.Font = HextechFonts.Create(7.0f, FontStyle.Bold);
+            _s6DiscordBtn.Click += delegate { _s6DiscordPresence = _s6DiscordPresence == 1 ? 0 : 1; SyncGamingConfigButtons(); };
+
+            _settingsS6AntiLagCard.Controls.AddRange(new Control[] {
+                s6AntiHead, _s6NoGlowBtn, _s6NoDynBtn, _s6NoSkillBtn, _s6NoWingsBtn,
+                _s6NoShadowBtn, _s6NoBlurBtn, _s6NoStaticBtn, _s6ReduceMemBtn,
+                _s6HpPlayerBtn, _s6HpMobBtn, _s6DiscordBtn
+            });
+
             // Bottom Strip Card: Audio & Commander ID
-            _settingsAudioCard.SetBounds(16, 266, 550, 96);
+            _settingsAudioCard.SetBounds(16, 282, 550, 94);
             _settingsAudioCard.BackColor = Color.Transparent;
             _settingsAudioCard.Paint += (s, e) =>
             {
@@ -5239,7 +5556,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 _sfxToggleBtn, _musicToggleBtn, _volumeTrack, _volumeValueLabel, _settingsAccountLabel, _settingsAccountWrap, _installPathLabel
             });
 
-            _settingsRawFrame.SetBounds(16, 56, 550, 310);
+            _settingsRawFrame.SetBounds(16, 56, 550, 320);
             _settingsRawFrame.BackColor = Color.Transparent;
             _settingsRawFrame.Padding = new Padding(10);
             _settingsRawFrame.Visible = false;
@@ -5266,7 +5583,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _settingsResetButton.Text = "RESET DEFAULTS";
             _settingsResetButton.Style = HextechButtonStyle.DarkSolid;
             _settingsResetButton.Font = HextechFonts.Create(8.0f, FontStyle.Bold);
-            _settingsResetButton.SetBounds(16, 378, 126, 32);
+            _settingsResetButton.SetBounds(16, 386, 126, 32);
             _settingsResetButton.Click += delegate
             {
                 _selectedPreset = 2;
@@ -5278,6 +5595,25 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 _fogEnabled = true;
                 _sfxEnabled = true;
                 _musicEnabled = true;
+                _s6CustomInterface = 6;
+                if (_s6CustomIfaceBox.Items.Count > 6) _s6CustomIfaceBox.SelectedIndex = 6;
+                _s6Anisotropy = 1;
+                _s6MaxAnisotropy = 16;
+                _s6TronEffects = 1;
+                _s6WideScreenMode = 1;
+                _s6SkyBox = 0;
+                _s6DayNight = 0;
+                _s6NoGlow = 0;
+                _s6NoStatic = 0;
+                _s6NoDyn = 0;
+                _s6NoSkill = 0;
+                _s6NoWings = 0;
+                _s6NoShadow = 1;
+                _s6NoBlur = 1;
+                _s6ReduceMem = 1;
+                _s6HpPlayer = 1;
+                _s6HpMonster = 1;
+                _s6DiscordPresence = 1;
                 _volumeTrack.Value = 8;
                 _resolutionBox.SelectedIndex = 6;
                 _languageBox.SelectedIndex = 0;
@@ -5291,18 +5627,18 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _settingsFeedbackLabel.BackColor = Color.Transparent;
             _settingsFeedbackLabel.TextAlign = ContentAlignment.MiddleRight;
             _settingsFeedbackLabel.AutoEllipsis = true;
-            _settingsFeedbackLabel.SetBounds(148, 384, 174, 20);
+            _settingsFeedbackLabel.SetBounds(148, 392, 174, 20);
 
             _settingsBackHomeButton.Text = "BACK";
             _settingsBackHomeButton.Style = HextechButtonStyle.DarkSolid;
             _settingsBackHomeButton.Font = HextechFonts.Create(8.0f, FontStyle.Bold);
-            _settingsBackHomeButton.SetBounds(328, 378, 86, 32);
+            _settingsBackHomeButton.SetBounds(328, 386, 86, 32);
             _settingsBackHomeButton.Click += delegate { SwitchModuleTab("home"); };
 
             _settingsBackButton.Text = "SAVE & APPLY";
             _settingsBackButton.Style = HextechButtonStyle.PlayGold;
             _settingsBackButton.Font = HextechFonts.Create(8.5f, FontStyle.Bold);
-            _settingsBackButton.SetBounds(422, 378, 144, 32);
+            _settingsBackButton.SetBounds(422, 386, 144, 32);
             _settingsBackButton.Click += delegate
             {
                 string clientDir = ResolveEffectiveClientDir(ActiveServer);
@@ -5326,8 +5662,8 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             };
 
             _settingsModule.Controls.AddRange(new Control[] {
-                hdr, _configFormatSubLabel, _browseClientDirBtn, _detectIniBtn, _configFormatBtn, _rawConfigToggleBtn, profileHead,
-                _settingsDisplayCard, _settingsFpsCard, _settingsAudioCard, _settingsRawFrame,
+                hdr, _configFormatSubLabel, _browseClientDirBtn, _detectIniBtn, _configFormatBtn, _exportRegBtn, _rawConfigToggleBtn, profileHead,
+                _settingsDisplayCard, _settingsFpsCard, _settingsS6GfxCard, _settingsS6AntiLagCard, _settingsAudioCard, _settingsRawFrame,
                 _settingsResetButton, _settingsFeedbackLabel, _settingsBackHomeButton, _settingsBackButton
             });
             SyncGamingConfigButtons();
@@ -5412,6 +5748,14 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
 
         private void SyncGamingConfigButtons()
         {
+            string det;
+            bool isS6 = DetectClientConfigFormat(ActiveServer, out det) == "settings_ini_s6";
+            bool showCards = !_showingRawConfigIni;
+            _settingsDisplayCard.Visible = showCards && !isS6;
+            _settingsFpsCard.Visible = showCards && !isS6;
+            _settingsS6GfxCard.Visible = showCards && isS6;
+            _settingsS6AntiLagCard.Visible = showCards && isS6;
+
             for (int i = 0; i < _presetCards.Length; i++)
             {
                 if (_presetCards[i] != null) _presetCards[i].Invalidate();
@@ -5433,6 +5777,43 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _shaderFxaaBtn.Style = _fxaaEnabled ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
             _shaderFogBtn.Text = "Fog: " + (_fogEnabled ? "ON" : "OFF");
             _shaderFogBtn.Style = _fogEnabled ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
+
+            _s6MaxAnisoBtn.Text = "MaxAniso:" + _s6MaxAnisotropy + "x";
+            _s6AnisoBtn.Text = "Aniso: " + _s6Anisotropy;
+            _s6AnisoBtn.Style = _s6Anisotropy == 1 ? HextechButtonStyle.TealOutline : HextechButtonStyle.DarkSolid;
+            _s6FogBtn.Text = "Fog: " + (_fogEnabled ? "1" : "0");
+            _s6FogBtn.Style = _fogEnabled ? HextechButtonStyle.TealOutline : HextechButtonStyle.DarkSolid;
+            _s6TronBtn.Text = "TronFX: " + _s6TronEffects;
+            _s6TronBtn.Style = _s6TronEffects == 1 ? HextechButtonStyle.TealOutline : HextechButtonStyle.DarkSolid;
+            _s6WideBtn.Text = "Wide16:9: " + _s6WideScreenMode;
+            _s6WideBtn.Style = _s6WideScreenMode == 1 ? HextechButtonStyle.TealOutline : HextechButtonStyle.DarkSolid;
+            _s6SkyBoxBtn.Text = "SkyBox: " + _s6SkyBox;
+            _s6SkyBoxBtn.Style = _s6SkyBox == 1 ? HextechButtonStyle.TealOutline : HextechButtonStyle.DarkSolid;
+            _s6DayNightBtn.Text = "DayNight: " + _s6DayNight;
+            _s6DayNightBtn.Style = _s6DayNight == 1 ? HextechButtonStyle.TealOutline : HextechButtonStyle.DarkSolid;
+
+            _s6NoGlowBtn.Text = "No Glow: " + _s6NoGlow;
+            _s6NoGlowBtn.Style = _s6NoGlow == 1 ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
+            _s6NoDynBtn.Text = "No DynFX: " + _s6NoDyn;
+            _s6NoDynBtn.Style = _s6NoDyn == 1 ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
+            _s6NoSkillBtn.Text = "No Skill: " + _s6NoSkill;
+            _s6NoSkillBtn.Style = _s6NoSkill == 1 ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
+            _s6NoWingsBtn.Text = "No Wings: " + _s6NoWings;
+            _s6NoWingsBtn.Style = _s6NoWings == 1 ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
+            _s6NoShadowBtn.Text = "No Shad: " + _s6NoShadow;
+            _s6NoShadowBtn.Style = _s6NoShadow == 1 ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
+            _s6NoBlurBtn.Text = "No Blur: " + _s6NoBlur;
+            _s6NoBlurBtn.Style = _s6NoBlur == 1 ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
+            _s6NoStaticBtn.Text = "No Stat: " + _s6NoStatic;
+            _s6NoStaticBtn.Style = _s6NoStatic == 1 ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
+            _s6ReduceMemBtn.Text = "RedMem: " + _s6ReduceMem;
+            _s6ReduceMemBtn.Style = _s6ReduceMem == 1 ? HextechButtonStyle.GoldOutline : HextechButtonStyle.DarkSolid;
+            _s6HpPlayerBtn.Text = "HP Plyr: " + _s6HpPlayer;
+            _s6HpPlayerBtn.Style = _s6HpPlayer == 1 ? HextechButtonStyle.TealOutline : HextechButtonStyle.DarkSolid;
+            _s6HpMobBtn.Text = "HP Mob: " + _s6HpMonster;
+            _s6HpMobBtn.Style = _s6HpMonster == 1 ? HextechButtonStyle.TealOutline : HextechButtonStyle.DarkSolid;
+            _s6DiscordBtn.Text = "Discord: " + _s6DiscordPresence;
+            _s6DiscordBtn.Style = _s6DiscordPresence == 1 ? HextechButtonStyle.TealOutline : HextechButtonStyle.DarkSolid;
 
             _sfxToggleBtn.Text = "SFX: " + (_sfxEnabled ? "ON" : "OFF");
             _sfxToggleBtn.Style = _sfxEnabled ? HextechButtonStyle.TealOutline : HextechButtonStyle.DarkSolid;
@@ -5640,7 +6021,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
         private void LoadClientIniTextIntoControls(string iniText, string schema)
         {
             if (string.IsNullOrWhiteSpace(iniText)) return;
-            string[] lines = iniText.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None);
+            string[] lines = iniText.Split(new string[] { "\\r\\n", "\\n" }, StringSplitOptions.None);
             string sec = "";
             bool hasStaticDisable = false;
             bool hasDynDisable = false;
@@ -5668,14 +6049,45 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 {
                     if (sec == "[antilag]" && isNum)
                     {
-                        if (k == "disablegloweffect") _glowEnabled = numVal == 0;
-                        else if (k == "disablestaticeffect") hasStaticDisable = numVal == 1;
-                        else if (k == "disabledynamiceffect") hasDynDisable = numVal == 1;
-                        else if (k == "reducememory") hasReduceMem = numVal == 1;
+                        if (k == "disablegloweffect") { _s6NoGlow = numVal == 1 ? 1 : 0; _glowEnabled = _s6NoGlow == 0; }
+                        else if (k == "disablestaticeffect") { _s6NoStatic = numVal == 1 ? 1 : 0; hasStaticDisable = numVal == 1; }
+                        else if (k == "disabledynamiceffect") { _s6NoDyn = numVal == 1 ? 1 : 0; hasDynDisable = numVal == 1; }
+                        else if (k == "disableskilleffect") _s6NoSkill = numVal == 1 ? 1 : 0;
+                        else if (k == "disablewings") _s6NoWings = numVal == 1 ? 1 : 0;
+                        else if (k == "disableshadow") _s6NoShadow = numVal == 1 ? 1 : 0;
+                        else if (k == "disableblur") _s6NoBlur = numVal == 1 ? 1 : 0;
+                        else if (k == "reducememory") { _s6ReduceMem = numVal == 1 ? 1 : 0; hasReduceMem = numVal == 1; }
                     }
                     else if (sec == "[graphics]" && isNum)
                     {
                         if (k == "fog") _fogEnabled = numVal == 1;
+                        else if (k == "anisotropy") _s6Anisotropy = numVal == 1 ? 1 : 0;
+                        else if (k == "maxanisotropy") _s6MaxAnisotropy = Math.Max(1, Math.Min(32, numVal));
+                        else if (k == "troneffects") _s6TronEffects = numVal == 1 ? 1 : 0;
+                    }
+                    else if (sec == "[other]" && isNum)
+                    {
+                        if (k == "custominterface")
+                        {
+                            _s6CustomInterface = Math.Max(0, Math.Min(6, numVal));
+                            if (_s6CustomInterface >= 0 && _s6CustomInterface < _s6CustomIfaceBox.Items.Count)
+                                _s6CustomIfaceBox.SelectedIndex = _s6CustomInterface;
+                        }
+                        else if (k == "widescreenmode") _s6WideScreenMode = numVal == 1 ? 1 : 0;
+                    }
+                    else if (sec == "[configuracion]" && isNum)
+                    {
+                        if (k == "skybox") _s6SkyBox = numVal == 1 ? 1 : 0;
+                        else if (k == "daynight") _s6DayNight = numVal == 1 ? 1 : 0;
+                    }
+                    else if (sec == "[options]" && isNum)
+                    {
+                        if (k == "healthbarplayer") _s6HpPlayer = numVal == 1 ? 1 : 0;
+                        else if (k == "healthbarmonster") _s6HpMonster = numVal == 1 ? 1 : 0;
+                    }
+                    else if (sec == "[discord]" && isNum)
+                    {
+                        if (k == "discordshowpresence") _s6DiscordPresence = numVal == 1 ? 1 : 0;
                     }
                     else if (sec == "[autologin]" && k == "user" && !string.IsNullOrWhiteSpace(v))
                     {
@@ -5971,11 +6383,12 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _chatInputWrap.SetBounds(284, inputY, inputWrapW, 30);
             _chatInputBox.SetBounds(8, 7, inputWrapW - 16, 18);
 
-            // Settings Module (responsive reflow for display, FPS/shaders, audio & Commander ID)
-            _configFormatSubLabel.SetBounds(16, 34, Math.Max(140, mainW - 456), 16);
-            _browseClientDirBtn.SetBounds(mainW - 432, 14, 78, 28);
-            _detectIniBtn.SetBounds(mainW - 348, 14, 92, 28);
-            _configFormatBtn.SetBounds(mainW - 250, 14, 108, 28);
+            // Settings Module (responsive reflow for v4 config.ini, S6 Settings.ini, audio & Commander ID)
+            _configFormatSubLabel.SetBounds(16, 34, Math.Max(140, mainW - 510), 16);
+            _browseClientDirBtn.SetBounds(mainW - 492, 14, 78, 28);
+            _detectIniBtn.SetBounds(mainW - 408, 14, 92, 28);
+            _configFormatBtn.SetBounds(mainW - 310, 14, 108, 28);
+            _exportRegBtn.SetBounds(mainW - 196, 14, 54, 28);
             _rawConfigToggleBtn.SetBounds(mainW - 136, 14, 120, 28);
             int presetW = (mainW - 32 - 24) / 4;
             for (int i = 0; i < 4; i++)
@@ -5983,33 +6396,64 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 if (_presetCards[i] != null) _presetCards[i].SetBounds(16 + i * (presetW + 8), 74, presetW, 48);
             }
             int halfCardW = (mainW - 44) / 2;
-            _settingsDisplayCard.SetBounds(16, 130, halfCardW, 128);
+            int cfgCardH = 144;
+            _settingsDisplayCard.SetBounds(16, 130, halfCardW, cfgCardH);
             int modeGap = 4;
             int modeBtnW = Math.Max(64, (halfCardW - 24 - modeGap * 2) / 3);
-            _modeWindowedBtn.SetBounds(12, 30, modeBtnW, 26);
-            _modeBorderlessBtn.SetBounds(12 + modeBtnW + modeGap, 30, modeBtnW, 26);
-            _modeFullBtn.SetBounds(12 + (modeBtnW + modeGap) * 2, 30, halfCardW - 24 - (modeBtnW + modeGap) * 2, 26);
+            _modeWindowedBtn.SetBounds(12, 34, modeBtnW, 28);
+            _modeBorderlessBtn.SetBounds(12 + modeBtnW + modeGap, 34, modeBtnW, 28);
+            _modeFullBtn.SetBounds(12 + (modeBtnW + modeGap) * 2, 34, halfCardW - 24 - (modeBtnW + modeGap) * 2, 28);
             int halfSelectW = Math.Max(80, (halfCardW - 32) / 2);
-            _settingsResLabel.SetBounds(12, 66, halfSelectW, 14);
-            _resolutionBox.SetBounds(12, 83, halfSelectW, 26);
-            _settingsLangLabel.SetBounds(20 + halfSelectW, 66, halfSelectW, 14);
-            _languageBox.SetBounds(20 + halfSelectW, 83, halfCardW - 32 - halfSelectW, 26);
+            _settingsResLabel.SetBounds(12, 76, halfSelectW, 14);
+            _resolutionBox.SetBounds(12, 94, halfSelectW, 26);
+            _settingsLangLabel.SetBounds(20 + halfSelectW, 76, halfSelectW, 14);
+            _languageBox.SetBounds(20 + halfSelectW, 94, halfCardW - 32 - halfSelectW, 26);
 
-            _settingsFpsCard.SetBounds(28 + halfCardW, 130, halfCardW, 128);
+            _settingsFpsCard.SetBounds(28 + halfCardW, 130, halfCardW, cfgCardH);
             int fpsGap = 4;
             int fpsBtnW = Math.Max(46, (halfCardW - 24 - fpsGap * 3) / 4);
-            _fps60Btn.SetBounds(12, 30, fpsBtnW, 26);
-            _fps120Btn.SetBounds(12 + fpsBtnW + fpsGap, 30, fpsBtnW, 26);
-            _fps144Btn.SetBounds(12 + (fpsBtnW + fpsGap) * 2, 30, fpsBtnW, 26);
-            _fpsMaxBtn.SetBounds(12 + (fpsBtnW + fpsGap) * 3, 30, halfCardW - 24 - (fpsBtnW + fpsGap) * 3, 26);
+            _fps60Btn.SetBounds(12, 34, fpsBtnW, 28);
+            _fps120Btn.SetBounds(12 + fpsBtnW + fpsGap, 34, fpsBtnW, 28);
+            _fps144Btn.SetBounds(12 + (fpsBtnW + fpsGap) * 2, 34, fpsBtnW, 28);
+            _fpsMaxBtn.SetBounds(12 + (fpsBtnW + fpsGap) * 3, 34, halfCardW - 24 - (fpsBtnW + fpsGap) * 3, 28);
             int shaderW = Math.Max(90, (halfCardW - 30) / 2);
-            _shaderGlowBtn.SetBounds(12, 64, shaderW, 24);
-            _shaderChromeBtn.SetBounds(18 + shaderW, 64, halfCardW - 30 - shaderW, 24);
-            _shaderFxaaBtn.SetBounds(12, 93, shaderW, 24);
-            _shaderFogBtn.SetBounds(18 + shaderW, 93, halfCardW - 30 - shaderW, 24);
+            _shaderGlowBtn.SetBounds(12, 72, shaderW, 26);
+            _shaderChromeBtn.SetBounds(18 + shaderW, 72, halfCardW - 30 - shaderW, 26);
+            _shaderFxaaBtn.SetBounds(12, 104, shaderW, 26);
+            _shaderFogBtn.SetBounds(18 + shaderW, 104, halfCardW - 30 - shaderW, 26);
+
+            _settingsS6GfxCard.SetBounds(16, 130, halfCardW, cfgCardH);
+            _s6MaxAnisoBtn.SetBounds(halfCardW - 92, 7, 80, 22);
+            _s6IfaceLabel.SetBounds(12, 32, halfSelectW, 14);
+            _s6CustomIfaceBox.SetBounds(12, 48, halfSelectW, 24);
+            _s6ResLabel.SetBounds(20 + halfSelectW, 32, halfSelectW, 14);
+            _s6ResBox.SetBounds(20 + halfSelectW, 48, halfCardW - 32 - halfSelectW, 24);
+            int s6C3Gap = 4;
+            int s6C3W = Math.Max(68, (halfCardW - 24 - s6C3Gap * 2) / 3);
+            _s6AnisoBtn.SetBounds(12, 82, s6C3W, 24);
+            _s6FogBtn.SetBounds(12 + s6C3W + s6C3Gap, 82, s6C3W, 24);
+            _s6TronBtn.SetBounds(12 + (s6C3W + s6C3Gap) * 2, 82, halfCardW - 24 - (s6C3W + s6C3Gap) * 2, 24);
+            _s6WideBtn.SetBounds(12, 111, s6C3W, 24);
+            _s6SkyBoxBtn.SetBounds(12 + s6C3W + s6C3Gap, 111, s6C3W, 24);
+            _s6DayNightBtn.SetBounds(12 + (s6C3W + s6C3Gap) * 2, 111, halfCardW - 24 - (s6C3W + s6C3Gap) * 2, 24);
+
+            _settingsS6AntiLagCard.SetBounds(28 + halfCardW, 130, halfCardW, cfgCardH);
+            int alGap = 4;
+            int alW = Math.Max(46, (halfCardW - 24 - alGap * 3) / 4);
+            _s6NoGlowBtn.SetBounds(12, 34, alW, 28);
+            _s6NoDynBtn.SetBounds(12 + alW + alGap, 34, alW, 28);
+            _s6NoSkillBtn.SetBounds(12 + (alW + alGap) * 2, 34, alW, 28);
+            _s6NoWingsBtn.SetBounds(12 + (alW + alGap) * 3, 34, halfCardW - 24 - (alW + alGap) * 3, 28);
+            _s6NoShadowBtn.SetBounds(12, 68, alW, 28);
+            _s6NoBlurBtn.SetBounds(12 + alW + alGap, 68, alW, 28);
+            _s6NoStaticBtn.SetBounds(12 + (alW + alGap) * 2, 68, alW, 28);
+            _s6ReduceMemBtn.SetBounds(12 + (alW + alGap) * 3, 68, halfCardW - 24 - (alW + alGap) * 3, 28);
+            _s6HpPlayerBtn.SetBounds(12, 106, s6C3W, 26);
+            _s6HpMobBtn.SetBounds(12 + s6C3W + s6C3Gap, 106, s6C3W, 26);
+            _s6DiscordBtn.SetBounds(12 + (s6C3W + s6C3Gap) * 2, 106, halfCardW - 24 - (s6C3W + s6C3Gap) * 2, 26);
 
             int audioCardW = mainW - 32;
-            _settingsAudioCard.SetBounds(16, 266, audioCardW, 96);
+            _settingsAudioCard.SetBounds(16, 282, audioCardW, 94);
             _sfxToggleBtn.SetBounds(12, 14, 72, 28);
             _musicToggleBtn.SetBounds(90, 14, 78, 28);
             int rightAccountW = Math.Min(180, Math.Max(114, audioCardW / 5));
@@ -6025,7 +6469,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _installPathLabel.SetBounds(12, 54, audioCardW - 24, 32);
 
             _settingsRawFrame.SetBounds(16, 56, mainW - 32, Math.Max(140, stageH - 124));
-            int footerBtnY = Math.Max(376, stageH - 48);
+            int footerBtnY = Math.Max(384, stageH - 46);
             _settingsResetButton.SetBounds(16, footerBtnY, 126, 32);
             _settingsFeedbackLabel.SetBounds(148, footerBtnY + 6, Math.Max(60, mainW - 394), 20);
             _settingsBackHomeButton.SetBounds(mainW - 244, footerBtnY, 86, 32);
@@ -6549,7 +6993,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 var sb = new StringBuilder();
                 foreach (var kv in _installPathOverrides)
                     sb.AppendLine(kv.Key + "=" + kv.Value);
-                File.WriteAllText(fp, sb.ToString(), Encoding.UTF8);
+                File.WriteAllText(fp, sb.ToString(), Utf8NoBom);
             }
             catch { }
         }
@@ -6705,6 +7149,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     string dest = Path.Combine(assetsFolder, name);
                     string url = DictStr(item, "url", origin + "/api/launcher-assets/" + Uri.EscapeDataString(name));
                     string phpUrl = DictStr(item, "phpUrl", origin + "/api.php?route=launcher_asset&file=" + Uri.EscapeDataString(name));
+                    string itemCrc = DictStr(item, "crc32", "");
                     try
                     {
                         if (!_isBusy)
@@ -6712,7 +7157,16 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                         byte[] bytes = await GetBytesWithPhpFallbackAsync(url, phpUrl);
                         if (bytes != null && bytes.Length > 0)
                         {
-                            File.WriteAllBytes(dest, bytes);
+                            if (!string.IsNullOrEmpty(itemCrc))
+                            {
+                                string actualCrc = Crc32Helper.ComputeBytesHex(bytes);
+                                if (!string.Equals(actualCrc, itemCrc, StringComparison.OrdinalIgnoreCase))
+                                    continue;
+                            }
+                            string partDest = dest + ".part";
+                            File.WriteAllBytes(partDest, bytes);
+                            if (File.Exists(dest)) File.Delete(dest);
+                            File.Move(partDest, dest);
                             changedAny = true;
                         }
                     }
@@ -6850,6 +7304,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 srv.CastleSiegeStateStartDay = DictInt(csMap, "CastleSiegeStateStartDay", srv.CastleSiegeStateStartDay);
                 srv.CastleSiegeStateStartHour = DictInt(csMap, "CastleSiegeStateStartHour", srv.CastleSiegeStateStartHour);
                 srv.CastleSiegeStateStartMinute = DictInt(csMap, "CastleSiegeStateStartMinute", srv.CastleSiegeStateStartMinute);
+                srv.CastleSiegeDurationMinutes = DictInt(csMap, "siegeDurationMinutes", srv.CastleSiegeDurationMinutes);
                 srv.CastleSiegeDefaultDayOfWeek = DictInt(csMap, "defaultDayOfWeek", srv.CastleSiegeDefaultDayOfWeek);
                 srv.CastleSiegeDefaultStartHour = DictInt(csMap, "defaultStartHour", srv.CastleSiegeDefaultStartHour);
                 srv.CastleSiegeDefaultStartMinute = DictInt(csMap, "defaultStartMinute", srv.CastleSiegeDefaultStartMinute);
@@ -6935,7 +7390,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     {
                         string iniPath = _cfg.GetIniPath(_launcherRoot);
                         Directory.CreateDirectory(Path.GetDirectoryName(iniPath));
-                        File.WriteAllText(iniPath, remoteIni, Encoding.UTF8);
+                        File.WriteAllText(iniPath, remoteIni, Utf8NoBom);
                     }
                     catch { }
                 }
@@ -7341,19 +7796,21 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
 
                 string assetBase = LauncherIniConfig.ResolveLauncherRoot(_launcherRoot);
                 string cacheZipPath = Path.Combine(assetBase, _cfg.CacheDir, srv.ClientZipName);
+                string partZipPath = cacheZipPath + ".part";
                 Directory.CreateDirectory(Path.GetDirectoryName(cacheZipPath));
+                if (File.Exists(partZipPath)) { try { File.Delete(partZipPath); } catch { } }
 
                 _statusLabel.Text = "Downloading " + srv.ClientZipName + "...";
                 HttpResponseMessage resp = null;
                 try
                 {
-                    resp = await Http.GetAsync(srv.ClientZipUrl, HttpCompletionOption.ResponseHeadersRead);
+                    resp = await DownloadHttp.GetAsync(srv.ClientZipUrl, HttpCompletionOption.ResponseHeadersRead);
                     if (!resp.IsSuccessStatusCode) { resp.Dispose(); resp = null; }
                 }
                 catch { resp = null; }
 
                 if (resp == null)
-                    resp = await Http.GetAsync(srv.GetPhpRouteUrl("client_zip"), HttpCompletionOption.ResponseHeadersRead);
+                    resp = await DownloadHttp.GetAsync(srv.GetPhpRouteUrl("client_zip"), HttpCompletionOption.ResponseHeadersRead);
 
                 using (resp)
                 {
@@ -7362,7 +7819,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     _webServerOnline = true;
                     long totalBytes = resp.Content.Headers.ContentLength ?? -1;
                     using (var netStream = await resp.Content.ReadAsStreamAsync())
-                    using (var fileStream = File.Create(cacheZipPath))
+                    using (var fileStream = File.Create(partZipPath))
                     {
                         byte[] buf = new byte[65536];
                         long received = 0;
@@ -7380,6 +7837,15 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                         }
                     }
                 }
+
+                byte[] sig = new byte[2];
+                using (var chk = File.OpenRead(partZipPath))
+                {
+                    if (chk.Read(sig, 0, 2) < 2 || sig[0] != 0x50 || sig[1] != 0x4B)
+                        throw new InvalidDataException("Downloaded client package is not a valid ZIP archive.");
+                }
+                if (File.Exists(cacheZipPath)) File.Delete(cacheZipPath);
+                File.Move(partZipPath, cacheZipPath);
 
                 _statusLabel.Text = "Extracting .zip...";
                 await Task.Run(() =>
@@ -7417,7 +7883,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                             if (string.IsNullOrWhiteSpace(norm)) { done++; continue; }
 
                             string destPath = Path.GetFullPath(Path.Combine(fullRoot, norm.Replace('/', Path.DirectorySeparatorChar)));
-                            if (!destPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!IsPathInsideRoot(destPath, fullRoot)) continue;
                             Directory.CreateDirectory(Path.GetDirectoryName(destPath));
                             entry.ExtractToFile(destPath, true);
                             done++;
@@ -7438,6 +7904,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             }
             catch (Exception ex)
             {
+                AppLog("InstallZipClientAsync error: " + ex.Message);
                 _webServerChecked = true;
                 _webServerOnline = false;
                 _webServerLastError = ex.Message;
@@ -7529,7 +7996,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                         if (string.IsNullOrEmpty(rel)) continue;
                         string safeRel = rel.Replace('/', Path.DirectorySeparatorChar);
                         string targetPath = Path.GetFullPath(Path.Combine(clientDir, safeRel));
-                        if (!targetPath.StartsWith(fullClientRoot, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!IsPathInsideRoot(targetPath, fullClientRoot)) continue;
 
                         if (!string.IsNullOrEmpty(_currentExePath)
                             && string.Equals(targetPath, Path.GetFullPath(_currentExePath), StringComparison.OrdinalIgnoreCase))
@@ -7710,7 +8177,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     string expectedCrc = Convert.ToString(entry["crc32"]);
                     string safeRel = rel.Replace('/', Path.DirectorySeparatorChar);
                     string targetPath = Path.GetFullPath(Path.Combine(clientDir, safeRel));
-                    if (!targetPath.StartsWith(fullClientRoot, StringComparison.OrdinalIgnoreCase))
+                    if (!IsPathInsideRoot(targetPath, fullClientRoot))
                         throw new InvalidOperationException("Unsafe manifest path: " + rel);
 
                     bool isRunningSelf = !string.IsNullOrEmpty(_currentExePath)
@@ -7751,7 +8218,10 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                             if (!string.Equals(gotCrc, expectedCrc, StringComparison.OrdinalIgnoreCase))
                                 throw new InvalidOperationException("CRC32 mismatch on " + rel);
                         }
-                        File.WriteAllBytes(targetPath, bytes);
+                        string partTarget = targetPath + ".part";
+                        File.WriteAllBytes(partTarget, bytes);
+                        if (File.Exists(targetPath)) File.Delete(targetPath);
+                        File.Move(partTarget, targetPath);
                     }
                     processed++;
                     int pct = Math.Min(100, (int)(processed * 100.0 / total));
@@ -7770,7 +8240,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     File.WriteAllText(
                         Path.Combine(vdatDir, "version.dat"),
                         "ServerId=" + srv.Id + Environment.NewLine + "Version=" + clientVersion + Environment.NewLine,
-                        Encoding.UTF8
+                        Utf8NoBom
                     );
                 }
                 catch { }
@@ -7779,6 +8249,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             }
             catch (Exception ex)
             {
+                AppLog("RunAutoUpdateAsync error: " + ex.Message);
                 _webServerChecked = true;
                 _webServerOnline = false;
                 _webServerLastError = ex.Message;
@@ -7966,72 +8437,132 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             int[] effectMap = new int[] { 1, 2, 3, 4 };
             int pIdx = Math.Max(0, Math.Min(3, _selectedPreset));
             var lines = new List<string>(File.ReadAllLines(targetIniPath));
+            UpsertIniKey(lines, "[Graphics]", "GraphicsPreset", pIdx.ToString(), "=");
+            UpsertIniKey(lines, "[Graphics]", "Borderless", (_displayMode == "Borderless" ? 1 : 0).ToString(), "=");
+            UpsertIniKey(lines, "[Graphics]", "FpsTarget", _fpsTarget.ToString(), "=");
+            UpsertIniKey(lines, "[Graphics]", "MSAALevel", msaaMap[pIdx].ToString(), "=");
+            UpsertIniKey(lines, "[Graphics]", "ShadowQuality", shadowMap[pIdx].ToString(), "=");
+            UpsertIniKey(lines, "[Graphics]", "EffectQuality", effectMap[pIdx].ToString(), "=");
+            UpsertIniKey(lines, "[Graphics]", "GlowEnabled", (_glowEnabled ? 1 : 0).ToString(), "=");
+            UpsertIniKey(lines, "[Graphics]", "ChromeEnabled", (_chromeEnabled ? 1 : 0).ToString(), "=");
+            UpsertIniKey(lines, "[Graphics]", "FXAAEnabled", (_fxaaEnabled ? 1 : 0).ToString(), "=");
+            UpsertIniKey(lines, "[Graphics]", "FogEnabled", (_fogEnabled ? 1 : 0).ToString(), "=");
+            UpsertIniKey(lines, "[Language]", "Code", langCode, "=");
+            File.WriteAllLines(targetIniPath, lines.ToArray(), Utf8NoBom);
+            return true;
+        }
+
+        private static void UpsertIniKey(List<string> lines, string sectionHeader, string key, string value, string sep)
+        {
             string sec = "";
+            int secHeaderIdx = -1;
+            int secInsertIdx = -1;
             for (int i = 0; i < lines.Count; i++)
             {
                 string t = lines[i].Trim();
                 if (t.StartsWith("[") && t.EndsWith("]"))
                 {
+                    if (string.Equals(sec, sectionHeader, StringComparison.OrdinalIgnoreCase) && secInsertIdx < 0)
+                        secInsertIdx = i;
                     sec = t;
+                    if (string.Equals(sec, sectionHeader, StringComparison.OrdinalIgnoreCase))
+                        secHeaderIdx = i;
+                    continue;
                 }
-                else if (string.Equals(sec, "[Graphics]", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(sec, sectionHeader, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (t.StartsWith("GraphicsPreset=", StringComparison.OrdinalIgnoreCase)) lines[i] = "GraphicsPreset=" + pIdx;
-                    else if (t.StartsWith("Borderless=", StringComparison.OrdinalIgnoreCase)) lines[i] = "Borderless=" + (_displayMode == "Borderless" ? 1 : 0);
-                    else if (t.StartsWith("FpsTarget=", StringComparison.OrdinalIgnoreCase)) lines[i] = "FpsTarget=" + _fpsTarget;
-                    else if (t.StartsWith("MSAALevel=", StringComparison.OrdinalIgnoreCase)) lines[i] = "MSAALevel=" + msaaMap[pIdx];
-                    else if (t.StartsWith("ShadowQuality=", StringComparison.OrdinalIgnoreCase)) lines[i] = "ShadowQuality=" + shadowMap[pIdx];
-                    else if (t.StartsWith("EffectQuality=", StringComparison.OrdinalIgnoreCase)) lines[i] = "EffectQuality=" + effectMap[pIdx];
-                    else if (t.StartsWith("GlowEnabled=", StringComparison.OrdinalIgnoreCase)) lines[i] = "GlowEnabled=" + (_glowEnabled ? 1 : 0);
-                    else if (t.StartsWith("ChromeEnabled=", StringComparison.OrdinalIgnoreCase)) lines[i] = "ChromeEnabled=" + (_chromeEnabled ? 1 : 0);
-                    else if (t.StartsWith("FXAAEnabled=", StringComparison.OrdinalIgnoreCase)) lines[i] = "FXAAEnabled=" + (_fxaaEnabled ? 1 : 0);
-                    else if (t.StartsWith("FogEnabled=", StringComparison.OrdinalIgnoreCase)) lines[i] = "FogEnabled=" + (_fogEnabled ? 1 : 0);
-                }
-                else if (string.Equals(sec, "[Language]", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (t.StartsWith("Code=", StringComparison.OrdinalIgnoreCase)) lines[i] = "Code=" + langCode;
+                    int eq = t.IndexOf('=');
+                    if (eq > 0)
+                    {
+                        string curKey = t.Substring(0, eq).Trim();
+                        if (string.Equals(curKey, key, StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines[i] = key + sep + value;
+                            return;
+                        }
+                    }
                 }
             }
-            File.WriteAllLines(targetIniPath, lines.ToArray());
-            return true;
+            if (secHeaderIdx >= 0)
+            {
+                int pos = secInsertIdx > secHeaderIdx ? secInsertIdx : lines.Count;
+                lines.Insert(pos, key + sep + value);
+            }
+            else
+            {
+                if (lines.Count > 0 && !string.IsNullOrWhiteSpace(lines[lines.Count - 1])) lines.Add("");
+                lines.Add(sectionHeader);
+                lines.Add(key + sep + value);
+            }
         }
 
         private bool ApplySettingsIni(string settingsPath, string accountUser)
         {
             if (string.IsNullOrEmpty(settingsPath) || !File.Exists(settingsPath)) return false;
-            int pIdx = Math.Max(0, Math.Min(3, _selectedPreset));
             var lines = new List<string>(File.ReadAllLines(settingsPath));
-            string sec = "";
-            for (int i = 0; i < lines.Count; i++)
-            {
-                string t = lines[i].Trim();
-                if (t.StartsWith("[") && t.EndsWith("]"))
-                {
-                    sec = t;
-                }
-                else if (string.Equals(sec, "[AntiLag]", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (t.StartsWith("DisableGlowEffect", StringComparison.OrdinalIgnoreCase)) lines[i] = "DisableGlowEffect = " + (_glowEnabled ? 0 : 1);
-                    else if (t.StartsWith("DisableStaticEffect", StringComparison.OrdinalIgnoreCase)) lines[i] = "DisableStaticEffect = " + (pIdx == 0 ? 1 : 0);
-                    else if (t.StartsWith("DisableDynamicEffect", StringComparison.OrdinalIgnoreCase)) lines[i] = "DisableDynamicEffect = " + (pIdx <= 1 ? 1 : 0);
-                    else if (t.StartsWith("DisableSkillEffect", StringComparison.OrdinalIgnoreCase)) lines[i] = "DisableSkillEffect = " + (pIdx == 0 ? 1 : 0);
-                    else if (t.StartsWith("DisableShadow", StringComparison.OrdinalIgnoreCase)) lines[i] = "DisableShadow = " + (pIdx <= 1 ? 1 : 0);
-                    else if (t.StartsWith("ReduceMemory", StringComparison.OrdinalIgnoreCase)) lines[i] = "ReduceMemory = " + (pIdx < 3 ? 1 : 0);
-                }
-                else if (string.Equals(sec, "[Graphics]", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (t.StartsWith("Fog", StringComparison.OrdinalIgnoreCase)) lines[i] = "Fog = " + (_fogEnabled ? 1 : 0);
-                    else if (t.StartsWith("Anisotropy", StringComparison.OrdinalIgnoreCase)) lines[i] = "Anisotropy = " + (pIdx >= 1 ? 1 : 0);
-                    else if (t.StartsWith("TronEffects", StringComparison.OrdinalIgnoreCase)) lines[i] = "TronEffects = " + (pIdx >= 1 ? 1 : 0);
-                }
-                else if (string.Equals(sec, "[AutoLogin]", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (t.StartsWith("User", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(accountUser))
-                        lines[i] = "User = \\"" + accountUser + "\\"";
-                }
-            }
-            File.WriteAllLines(settingsPath, lines.ToArray());
+            UpsertIniKey(lines, "[AntiLag]", "DisableStaticEffect", _s6NoStatic.ToString(), " = ");
+            UpsertIniKey(lines, "[AntiLag]", "DisableDynamicEffect", _s6NoDyn.ToString(), " = ");
+            UpsertIniKey(lines, "[AntiLag]", "DisableSkillEffect", _s6NoSkill.ToString(), " = ");
+            UpsertIniKey(lines, "[AntiLag]", "DisableGlowEffect", _s6NoGlow.ToString(), " = ");
+            UpsertIniKey(lines, "[AntiLag]", "DisableWings", _s6NoWings.ToString(), " = ");
+            UpsertIniKey(lines, "[AntiLag]", "DisableShadow", _s6NoShadow.ToString(), " = ");
+            UpsertIniKey(lines, "[AntiLag]", "DisableBlur", _s6NoBlur.ToString(), " = ");
+            UpsertIniKey(lines, "[AntiLag]", "ReduceMemory", _s6ReduceMem.ToString(), " = ");
+            UpsertIniKey(lines, "[Graphics]", "Anisotropy", _s6Anisotropy.ToString(), " = ");
+            UpsertIniKey(lines, "[Graphics]", "MaxAnisotropy", _s6MaxAnisotropy.ToString(), " = ");
+            UpsertIniKey(lines, "[Graphics]", "TronEffects", _s6TronEffects.ToString(), " = ");
+            UpsertIniKey(lines, "[Graphics]", "Fog", (_fogEnabled ? 1 : 0).ToString(), " = ");
+            UpsertIniKey(lines, "[Other]", "CustomInterface", _s6CustomInterface.ToString(), " = ");
+            UpsertIniKey(lines, "[Other]", "WideScreenMode", _s6WideScreenMode.ToString(), " = ");
+            UpsertIniKey(lines, "[Options]", "HealthBarPlayer", _s6HpPlayer.ToString(), " = ");
+            UpsertIniKey(lines, "[Options]", "HealthBarMonster", _s6HpMonster.ToString(), " = ");
+            UpsertIniKey(lines, "[Configuracion]", "SkyBox", _s6SkyBox.ToString(), " = ");
+            UpsertIniKey(lines, "[Configuracion]", "DayNight", _s6DayNight.ToString(), " = ");
+            UpsertIniKey(lines, "[Discord]", "DiscordShowPresence", _s6DiscordPresence.ToString(), " = ");
+            if (!string.IsNullOrWhiteSpace(accountUser))
+                UpsertIniKey(lines, "[AutoLogin]", "User", "\\"" + accountUser + "\\"", " = ");
+            File.WriteAllLines(settingsPath, lines.ToArray(), Utf8NoBom);
             return true;
+        }
+
+        private void ExportWebzenRegScript()
+        {
+            using (var sfd = new SaveFileDialog())
+            {
+                sfd.Title = "Export Webzen MU Online Registry Script";
+                sfd.Filter = "Windows Registry Script (*.reg)|*.reg|All Files (*.*)|*.*";
+                sfd.FileName = "Mu_Mu2_Config.reg";
+                if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+                string resHex = Math.Max(0, _resolutionBox.SelectedIndex).ToString("x8");
+                string winHex = (_displayMode == "Fullscreen" ? 0 : 1).ToString("x8");
+                string sfxHex = (_sfxEnabled ? 1 : 0).ToString("x8");
+                string musHex = (_musicEnabled ? 1 : 0).ToString("x8");
+                string volHex = Math.Max(0, Math.Min(10, _volumeTrack.Value)).ToString("x8");
+                string langCode = Convert.ToString(_languageBox.SelectedItem ?? "Eng");
+
+                var sb = new StringBuilder();
+                sb.AppendLine("Windows Registry Editor Version 5.00");
+                sb.AppendLine();
+                string[] roots = new string[] {
+                    "HKEY_CURRENT_USER\\\\Software\\\\Webzen\\\\Mu\\\\Config",
+                    "HKEY_CURRENT_USER\\\\Software\\\\Webzen\\\\Mu2\\\\Config"
+                };
+                for (int i = 0; i < roots.Length; i++)
+                {
+                    sb.AppendLine("[" + roots[i] + "]");
+                    sb.AppendLine("\\"Resolution\\"=dword:" + resHex);
+                    sb.AppendLine("\\"WindowMode\\"=dword:" + winHex);
+                    sb.AppendLine("\\"SoundOnOFF\\"=dword:" + sfxHex);
+                    sb.AppendLine("\\"MusicOnOFF\\"=dword:" + musHex);
+                    sb.AppendLine("\\"VolumeLevel\\"=dword:" + volHex);
+                    sb.AppendLine("\\"LangSelection\\"=\\"" + langCode + "\\"");
+                    sb.AppendLine();
+                }
+                File.WriteAllText(sfd.FileName, sb.ToString(), Encoding.Unicode);
+                _settingsFeedbackLabel.ForeColor = HextechColors.EmeraldOnline;
+                _settingsFeedbackLabel.Text = "Exported " + Path.GetFileName(sfd.FileName);
+            }
         }
 
         private async Task LaunchMainExeAsync(ServerProfileEntry srv)

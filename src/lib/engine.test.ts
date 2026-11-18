@@ -1689,3 +1689,121 @@ test('configurable server cardColor themes sync across seed state, WebServer API
   assert.match(cs, /DictStr\(remote, "cardColor"/);
   assert.equal(/[^\x00-\x7F]/.test(cs), false, 'Launcher.cs must remain pure ASCII');
 });
+
+test('Launcher.cs 1:1 production parity, net8 fallback build script, and strict C# 5 lexer validation', () => {
+  const state = makeMockState();
+  state.servers[0].mainExe.targetArchitecture = 'net8-x64';
+  const net8Csproj = generateCsproj(state);
+  assert.match(net8Csproj, /<Nullable>disable<\/Nullable>/);
+  assert.match(net8Csproj, /<ImplicitUsings>disable<\/ImplicitUsings>/);
+
+  state.servers[0].mainExe.targetArchitecture = 'x86-universal';
+  const bat = generateBuildBat(state);
+  assert.match(bat, /dotnet restore MuLauncher\.csproj --force -p:TargetFramework=net8\.0-windows/);
+  assert.match(bat, /dotnet build MuLauncher\.csproj -c Release --no-restore -p:TargetFramework=net8\.0-windows/);
+
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+  // Production hardening & atomic downloads
+  assert.match(cs, /DownloadHttp/);
+  assert.match(cs, /TimeSpan\.FromMinutes\(30\)/);
+  assert.match(cs, /Utf8NoBom = new UTF8Encoding\(false\)/);
+  assert.match(cs, /AppLog\(/);
+  assert.match(cs, /UnhandledExceptionMode\.CatchException/);
+  assert.match(cs, /IsPathInsideRoot/);
+  assert.match(cs, /\.part/);
+  assert.match(cs, /0x50.*0x4B/);
+  assert.match(cs, /\(SecurityProtocolType\)12288/);
+
+  // 1:1 Visual & S6 Settings.ini + .REG export parity
+  assert.match(cs, /ShowMaximizeGlyph/);
+  assert.match(cs, /GetHexImage\(/);
+  assert.match(cs, /DrawMaterialHexRing/);
+  assert.match(cs, /CASTLE SIEGE \\u00b7 S/);
+  assert.match(cs, /Online " \+ _connectServerPingMs \+ "ms"/);
+  assert.match(cs, /_settingsS6GfxCard/);
+  assert.match(cs, /_settingsS6AntiLagCard/);
+  assert.match(cs, /_s6CustomIfaceBox/);
+  assert.match(cs, /_s6MaxAnisoBtn/);
+  assert.match(cs, /UpsertIniKey/);
+  assert.match(cs, /_exportRegBtn/);
+  assert.match(cs, /ExportWebzenRegScript/);
+  assert.match(cs, /new string\[\] \{ "\\r\\n", "\\n" \}/);
+
+  // Strict C# 5 lexer validation (catches CS1010 newline-in-constant, unbalanced braces/parens, C# 6+ syntax)
+  const lines = cs.split(/\r?\n/);
+  let inBlockComment = false;
+  let braceDepth = 0;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  const lexerErrors: string[] = [];
+
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
+    if (line.length > 2500) lexerErrors.push(`Line ${li + 1} exceeds 2500 chars (${line.length})`);
+    let i = 0;
+    let inString = false;
+    let inChar = false;
+    while (i < line.length) {
+      const c = line[i];
+      const next = i + 1 < line.length ? line[i + 1] : '';
+      if (inBlockComment) {
+        if (c === '*' && next === '/') { inBlockComment = false; i += 2; continue; }
+        i++; continue;
+      }
+      if (inString) {
+        if (c === '\\') { i += 2; continue; }
+        if (c === '"') { inString = false; i++; continue; }
+        i++; continue;
+      }
+      if (inChar) {
+        if (c === '\\') { i += 2; continue; }
+        if (c === "'") { inChar = false; i++; continue; }
+        i++; continue;
+      }
+      if (c === '/' && next === '/') break;
+      if (c === '/' && next === '*') { inBlockComment = true; i += 2; continue; }
+      if (c === '@' && next === '"') {
+        i += 2;
+        let closed = false;
+        while (i < line.length) {
+          if (line[i] === '"') {
+            if (i + 1 < line.length && line[i + 1] === '"') { i += 2; continue; }
+            closed = true; i++; break;
+          }
+          i++;
+        }
+        if (!closed) lexerErrors.push(`Unclosed @" literal at line ${li + 1}`);
+        continue;
+      }
+      if (c === '"') { inString = true; i++; continue; }
+      if (c === "'") { inChar = true; i++; continue; }
+      if (c === '{') braceDepth++;
+      else if (c === '}') {
+        braceDepth--;
+        if (braceDepth < 0) lexerErrors.push(`Negative brace depth at line ${li + 1}`);
+      } else if (c === '(') parenDepth++;
+      else if (c === ')') {
+        parenDepth--;
+        if (parenDepth < 0) lexerErrors.push(`Negative paren depth at line ${li + 1}`);
+      } else if (c === '[') bracketDepth++;
+      else if (c === ']') {
+        bracketDepth--;
+        if (bracketDepth < 0) lexerErrors.push(`Negative bracket depth at line ${li + 1}`);
+      }
+      i++;
+    }
+    if (inString) lexerErrors.push(`Unterminated string literal at line ${li + 1}: ${line}`);
+    if (inChar) lexerErrors.push(`Unterminated char literal at line ${li + 1}: ${line}`);
+  }
+
+  assert.deepEqual(lexerErrors, []);
+  assert.equal(braceDepth, 0);
+  assert.equal(parenDepth, 0);
+  assert.equal(bracketDepth, 0);
+  assert.equal(cs.includes('$' + '"'), false);
+  assert.equal(cs.includes('?.'), false);
+  assert.equal(cs.includes('nameof('), false);
+  assert.equal(/\bout\s+var\b/.test(cs), false);
+  assert.equal(/[^\x00-\x7F]/.test(cs), false);
+});
+
