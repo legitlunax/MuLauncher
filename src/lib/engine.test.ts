@@ -1173,7 +1173,7 @@ test('Task A-D: client.zip helpers, Lexend TTF embedding, CastleSiege Event.dat,
   assert.match(cs, /new TcpClient\(\)/);
   assert.match(cs, /_connectServerOnline/);
   assert.match(cs, /remote\["castleSiege"\]/);
-  assert.match(cs, /_dockOnlineLabel\.SetBounds\(statusPodX, dockPodY, statusPodW, 54\)/);
+  assert.match(cs, /_dockOnlineLabel\.SetBounds\(statusPodX, dockPodY, statusPodW, 56\)/);
   assert.match(cs, /_dockOnlineText = "ONLINE"/);
   assert.match(cs, /dlg\.ClientSize = new Size\(648, 558\)/);
   assert.match(cs, /Width = 142, Height = 96/);
@@ -1351,7 +1351,7 @@ test('Compiler hardening: zero await in catch/finally, chunked Base64 literals, 
   assert.match(bat, /EmbeddedAppIcoBase64/);
 
   // 5. Compact 3-pod modular bottom dock geometry
-  assert.match(cs, /int dockH = 76;/);
+  assert.match(cs, /int dockH = 78;/);
   assert.match(cs, /int dockPodY = 11;/);
   assert.match(cs, /Module 1 Pod Frame: Launch CTA \+ Readiness Progress/);
   assert.match(cs, /Module 2 Pod Frame: Segmented Portal \+ Launcher Modules/);
@@ -1810,4 +1810,50 @@ test('Launcher.cs 1:1 production parity, net8 fallback build script, and strict 
   assert.equal(/\bout\s+var\b/.test(cs), false);
   assert.equal(/[^\x00-\x7F]/.test(cs), false);
 });
+
+test('WinForms High-DPI pixel fonts, HextechVolumeSlider, UseMnemonic=false, widened bounds, and Chat deduplication guards', () => {
+  const state = makeMockState();
+  const cs = generateLauncherCs(state, 'https://mu.example.com');
+
+  // 1. High-DPI Pixel Fonts
+  assert.match(cs, /GraphicsUnit\.Pixel/);
+
+  // 2. Custom HextechVolumeSlider replacing WinForms TrackBar (no TickStyle left behind)
+  assert.match(cs, /public sealed class HextechVolumeSlider : Control/);
+  assert.match(cs, /private readonly HextechVolumeSlider _volumeTrack = new HextechVolumeSlider\(\);/);
+  assert.equal(/TickStyle/.test(cs), false, 'HextechVolumeSlider must not reference WinForms TrackBar.TickStyle');
+
+  // 3. Mnemonic & prefix stripping prevented across settings headers and labels
+  assert.match(cs, /_settingsHeaderLabel\.UseMnemonic = false;/);
+  assert.match(cs, /UseMnemonic = false, Text = "DISPLAY & RESOLUTION"/);
+  assert.match(cs, /UseMnemonic = false, Text = "FRAME CAP & SHADERS"/);
+  assert.match(cs, /UseMnemonic = false, Text = "\[ANTILAG\] & \[OPTIONS\] FLAGS"/);
+
+  // 4. Widened chat, dock, telemetry, and server card layout bounds + underscore-safe TextBox heights
+  assert.match(cs, /_chatChannelCombo\.ItemHeight = 22;/);
+  assert.match(cs, /_chatAuthorWrap\.SetBounds\(186, inputY, 156, 30\)/);
+  assert.match(cs, /_chatAuthorBox\.SetBounds\(8, 6, 140, 20\)/);
+  assert.match(cs, /_accountIdBox\.MaxLength = 24;/);
+  assert.match(cs, /_accountIdBox\.SetBounds\(8, 5, rightAccountW - 16, 20\)/);
+  assert.match(cs, /int telemetryH = 64;/);
+  assert.match(cs, /card\.SetBounds\(0, cardY, cardW, 122\)/);
+  assert.match(cs, /int pTileW = narrowDock \? 68 : 76;/);
+  assert.match(cs, /"UPDATE \(" \+ activePending \+ "\): "/);
+
+  // 5. Chat duplicate & race guards
+  assert.match(cs, /ChatEntriesMatchPending\(/);
+  assert.match(cs, /ApplyChatMessagesDto\(/);
+  assert.match(cs, /if \(_sendingChat\) return;/);
+  assert.match(cs, /_sendingChat = true;/);
+  assert.match(cs, /while \(_loadingChat\) await Task\.Delay\(40\);/);
+  assert.match(cs, /_pendingLocalChat\.Remove\(optimistic\);/);
+
+  // 6. Strict C# 5 + ASCII + short line guard after edits
+  const longLines = cs.split(/\r?\n/).filter((l) => l.length > 2500);
+  assert.equal(longLines.length, 0, 'Launcher.cs lines must be <= 2500 chars for csc.exe');
+  assert.equal(/[^\x00-\x7F]/.test(cs), false, 'Launcher.cs must remain strictly ASCII');
+  assert.equal(cs.includes('?.'), false);
+  assert.equal(cs.includes('$' + '"'), false);
+});
+
 

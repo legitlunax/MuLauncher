@@ -4808,6 +4808,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _newsModule.Paint += (s, e) => { DrawTransparentCastleBackdrop(e.Graphics, _newsModule, 24); };
 
             Label title = new Label();
+            title.UseMnemonic = false;
             title.Text = "PATCH NOTES & NETWORK ANNOUNCEMENTS";
             title.Font = HextechFonts.Create(11.0f, FontStyle.Bold);
             title.ForeColor = HextechColors.GoldBright;
@@ -4829,6 +4830,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             if (srv.News == null || srv.News.Count == 0)
             {
                 Label empty = new Label();
+                empty.UseMnemonic = false;
                 empty.Text = "No announcements published for " + srv.Name + " yet.";
                 empty.Font = HextechFonts.Create(8.8f);
                 empty.ForeColor = HextechColors.TextMuted;
@@ -5020,21 +5022,25 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             SetupFilterButton(_filterGuildBtn, "Guild", 198, 56);
             SetupFilterButton(_filterDiscordBtn, "Discord", 258, 66);
 
+            _chatSyncStatusLabel.UseMnemonic = false;
             _chatSyncStatusLabel.Text = "LIVE 1s SYNC";
             _chatSyncStatusLabel.AccessibleName = "WebServer Chat Auto Sync Status";
             _chatSyncStatusLabel.Font = HextechFonts.Create(7.8f, FontStyle.Bold);
             _chatSyncStatusLabel.ForeColor = HextechColors.EmeraldOnline;
             _chatSyncStatusLabel.BackColor = Color.Transparent;
             _chatSyncStatusLabel.TextAlign = ContentAlignment.MiddleRight;
-            _chatSyncStatusLabel.SetBounds(330, 14, 96, 24);
+            _chatSyncStatusLabel.SetBounds(330, 14, 118, 24);
 
+            _chatCountLabel.UseMnemonic = false;
             _chatCountLabel.Text = "Last 0/30";
             _chatCountLabel.Font = HextechFonts.Create(8.5f);
             _chatCountLabel.ForeColor = HextechColors.TextMuted;
             _chatCountLabel.BackColor = Color.Transparent;
             _chatCountLabel.TextAlign = ContentAlignment.MiddleRight;
-            _chatCountLabel.SetBounds(428, 14, 72, 24);
+            _chatCountLabel.SetBounds(454, 14, 88, 24);
 
+            _chatDiscordLink.UseMnemonic = false;
+            _chatDiscordLink.AutoEllipsis = true;
             _chatDiscordLink.Text = "Discord #global";
             _chatDiscordLink.LinkColor = HextechColors.DiscordText;
             _chatDiscordLink.ActiveLinkColor = Color.White;
@@ -5042,7 +5048,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _chatDiscordLink.Font = HextechFonts.Create(8.5f, FontStyle.Bold);
             _chatDiscordLink.BackColor = Color.Transparent;
             _chatDiscordLink.TextAlign = ContentAlignment.MiddleRight;
-            _chatDiscordLink.SetBounds(504, 14, 152, 24);
+            _chatDiscordLink.SetBounds(546, 14, 190, 24);
             _chatDiscordLink.LinkClicked += delegate
             {
                 OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.DiscordInvite, ActiveServer.WebsiteUrl, ""));
@@ -5073,12 +5079,13 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _chatFeedBox.AccessibleName = "Game Chat Last 30 Messages";
             _chatFeedFrame.Controls.Add(_chatFeedBox);
 
+            _chatNoticeLabel.UseMnemonic = false;
             _chatNoticeLabel.Font = HextechFonts.Create(8.0f);
             _chatNoticeLabel.ForeColor = HextechColors.DiscordText;
             _chatNoticeLabel.BackColor = Color.Transparent;
-            _chatNoticeLabel.SetBounds(14, 374, 554, 16);
+            _chatNoticeLabel.SetBounds(14, 374, 554, 18);
 
-            _chatClassBtn.SetBounds(14, 396, 62, 30);
+            _chatClassBtn.SetBounds(14, 396, 64, 30);
             _chatClassBtn.BackColor = Color.Transparent;
             _chatClassBtn.Cursor = Cursors.Hand;
             _chatClassBtn.AccessibleName = "Choose Character Class Icon";
@@ -5109,12 +5116,13 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _chatChannelCombo.BackColor = HextechColors.BgCard;
             _chatChannelCombo.ForeColor = HextechColors.GoldBright;
             _chatChannelCombo.FlatStyle = FlatStyle.Flat;
+            _chatChannelCombo.ItemHeight = 22;
             _chatChannelCombo.Items.AddRange(new object[] { "Global", "Trade", "Guild" });
             _chatChannelCombo.SelectedIndex = 0;
             AttachDarkComboRenderer(_chatChannelCombo);
-            _chatChannelCombo.SetBounds(82, 396, 76, 30);
+            _chatChannelCombo.SetBounds(84, 396, 96, 30);
 
-            _chatAuthorWrap.SetBounds(164, 396, 114, 30);
+            _chatAuthorWrap.SetBounds(186, 396, 156, 30);
             _chatAuthorWrap.BackColor = Color.Transparent;
             _chatAuthorWrap.Paint += (s, e) =>
             {
@@ -5129,15 +5137,15 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _chatAuthorBox.BackColor = HextechColors.BgTop;
             _chatAuthorBox.ForeColor = HextechColors.GoldBright;
             _chatAuthorBox.BorderStyle = BorderStyle.None;
-            _chatAuthorBox.Font = HextechFonts.Create(9.2f);
+            _chatAuthorBox.Font = HextechFonts.Create(9.0f);
             _chatAuthorBox.Text = _playerName;
             _chatAuthorBox.MaxLength = 24;
-            _chatAuthorBox.SetBounds(8, 7, 98, 18);
+            _chatAuthorBox.SetBounds(8, 6, 140, 20);
             _chatAuthorBox.GotFocus += delegate { _chatAuthorWrap.Invalidate(); };
             _chatAuthorBox.LostFocus += delegate { _chatAuthorWrap.Invalidate(); };
             _chatAuthorWrap.Controls.Add(_chatAuthorBox);
 
-            _chatInputWrap.SetBounds(284, 396, 196, 30);
+            _chatInputWrap.SetBounds(348, 396, 196, 30);
             _chatInputWrap.BackColor = Color.Transparent;
             _chatInputWrap.Paint += (s, e) =>
             {
@@ -5152,9 +5160,9 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _chatInputBox.BackColor = HextechColors.BgTop;
             _chatInputBox.ForeColor = HextechColors.GoldBright;
             _chatInputBox.BorderStyle = BorderStyle.None;
-            _chatInputBox.Font = HextechFonts.Create(9.2f);
+            _chatInputBox.Font = HextechFonts.Create(9.0f);
             _chatInputBox.MaxLength = 240;
-            _chatInputBox.SetBounds(8, 7, 180, 18);
+            _chatInputBox.SetBounds(8, 6, 180, 20);
             _chatInputBox.GotFocus += delegate { _chatInputWrap.Invalidate(); };
             _chatInputBox.LostFocus += delegate { _chatInputWrap.Invalidate(); };
             _chatInputBox.KeyDown += async (s, e) =>
@@ -5166,7 +5174,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _chatSendButton.Text = "SEND";
             _chatSendButton.AccessibleName = "Send Chat Message";
             _chatSendButton.Style = HextechButtonStyle.PlayGold;
-            _chatSendButton.SetBounds(486, 396, 82, 30);
+            _chatSendButton.SetBounds(550, 396, 86, 30);
             _chatSendButton.Click += async delegate { await SendChatMessageAsync(ActiveServer); };
 
             _chatModule.Controls.AddRange(new Control[] {
@@ -5195,19 +5203,21 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _settingsModule.AutoScroll = true;
             _settingsModule.Paint += (s, e) => { DrawTransparentCastleBackdrop(e.Graphics, _settingsModule, 24); };
 
-            Label hdr = new Label();
-            hdr.Text = "GAME & ENGINE CONFIGURATION";
-            hdr.Font = HextechFonts.Create(11.5f, FontStyle.Bold);
-            hdr.ForeColor = HextechColors.GoldBright;
-            hdr.BackColor = Color.Transparent;
-            hdr.SetBounds(16, 12, 300, 22);
+            _settingsHeaderLabel.UseMnemonic = false;
+            _settingsHeaderLabel.Text = "GAME & ENGINE CONFIGURATION";
+            _settingsHeaderLabel.Font = HextechFonts.Create(11.0f, FontStyle.Bold);
+            _settingsHeaderLabel.ForeColor = HextechColors.GoldBright;
+            _settingsHeaderLabel.BackColor = Color.Transparent;
+            _settingsHeaderLabel.AutoEllipsis = true;
+            _settingsHeaderLabel.SetBounds(16, 10, 414, 22);
 
+            _configFormatSubLabel.UseMnemonic = false;
             _configFormatSubLabel.Text = "Detected: Auto (config.ini v4 / Settings.ini S6)";
-            _configFormatSubLabel.Font = HextechFonts.Create(8.0f);
+            _configFormatSubLabel.Font = HextechFonts.Create(7.8f);
             _configFormatSubLabel.ForeColor = HextechColors.TextMuted;
             _configFormatSubLabel.BackColor = Color.Transparent;
             _configFormatSubLabel.AutoEllipsis = true;
-            _configFormatSubLabel.SetBounds(16, 34, 306, 16);
+            _configFormatSubLabel.SetBounds(16, 33, 414, 18);
 
             _browseClientDirBtn.Text = "FOLDER...";
             _browseClientDirBtn.AccessibleName = "Select Existing Client Install Folder";
@@ -5265,12 +5275,12 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 SyncGamingConfigButtons();
             };
 
-            Label profileHead = new Label();
-            profileHead.Text = "HARDWARE RENDER PROFILE";
-            profileHead.Font = HextechFonts.Create(7.8f, FontStyle.Bold);
-            profileHead.ForeColor = HextechColors.GoldPrimary;
-            profileHead.BackColor = Color.Transparent;
-            profileHead.SetBounds(16, 56, 260, 16);
+            _settingsProfileHead.UseMnemonic = false;
+            _settingsProfileHead.Text = "HARDWARE RENDER PROFILE";
+            _settingsProfileHead.Font = HextechFonts.Create(7.8f, FontStyle.Bold);
+            _settingsProfileHead.ForeColor = HextechColors.GoldPrimary;
+            _settingsProfileHead.BackColor = Color.Transparent;
+            _settingsProfileHead.SetBounds(16, 58, 280, 18);
 
             string[] presetTitles = new string[] { "LOW", "MEDIUM", "HIGH", "ULTRA" };
             string[] presetSpecs = new string[] { "Max FPS \\u00b7 0x", "Balanced \\u00b7 2x", "Sharp \\u00b7 4x", "Extreme \\u00b7 8x" };
@@ -5352,29 +5362,30 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 HextechColors.DrawMaterialBorder(e.Graphics, _settingsDisplayCard.ClientRectangle, 12, HextechColors.MaterialOutlineVariant, 1.0f);
             };
 
-            Label dispHead = new Label { Text = "DISPLAY & RESOLUTION", Font = HextechFonts.Create(8.0f, FontStyle.Bold), ForeColor = HextechColors.GoldBright, BackColor = Color.Transparent };
-            dispHead.SetBounds(14, 10, 236, 16);
+            Label dispHead = new Label { UseMnemonic = false, Text = "DISPLAY & RESOLUTION", Font = HextechFonts.Create(8.0f, FontStyle.Bold), ForeColor = HextechColors.GoldBright, BackColor = Color.Transparent };
+            dispHead.SetBounds(14, 10, 250, 18);
 
             _modeWindowedBtn.Text = "Window";
             _modeWindowedBtn.Font = HextechFonts.Create(7.6f, FontStyle.Bold);
-            _modeWindowedBtn.SetBounds(12, 30, 80, 26);
+            _modeWindowedBtn.SetBounds(12, 35, 80, 28);
             _modeWindowedBtn.Click += delegate { _displayMode = "Windowed"; SyncGamingConfigButtons(); };
 
             _modeBorderlessBtn.Text = "Borderless";
             _modeBorderlessBtn.Font = HextechFonts.Create(7.6f, FontStyle.Bold);
-            _modeBorderlessBtn.SetBounds(95, 30, 82, 26);
+            _modeBorderlessBtn.SetBounds(95, 35, 82, 28);
             _modeBorderlessBtn.Click += delegate { _displayMode = "Borderless"; SyncGamingConfigButtons(); };
 
             _modeFullBtn.Text = "Full";
             _modeFullBtn.Font = HextechFonts.Create(7.6f, FontStyle.Bold);
-            _modeFullBtn.SetBounds(180, 30, 78, 26);
+            _modeFullBtn.SetBounds(180, 35, 78, 28);
             _modeFullBtn.Click += delegate { _displayMode = "Fullscreen"; SyncGamingConfigButtons(); };
 
+            _settingsResLabel.UseMnemonic = false;
             _settingsResLabel.Text = "Resolution";
             _settingsResLabel.Font = HextechFonts.Create(7.5f);
             _settingsResLabel.ForeColor = HextechColors.TextMuted;
             _settingsResLabel.BackColor = Color.Transparent;
-            _settingsResLabel.SetBounds(12, 66, 120, 14);
+            _settingsResLabel.SetBounds(12, 71, 120, 18);
             _resolutionBox.AccessibleName = "Screen Resolution Preset";
             _resolutionBox.DropDownStyle = ComboBoxStyle.DropDownList;
             _resolutionBox.Font = HextechFonts.Create(8.2f);
@@ -5384,13 +5395,14 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _resolutionBox.Items.AddRange(new object[] { "640x480", "800x600", "1024x768", "1280x1024", "1366x768", "1600x900", "1920x1080", "2560x1440", "3840x2160" });
             _resolutionBox.SelectedIndex = 6;
             AttachDarkComboRenderer(_resolutionBox);
-            _resolutionBox.SetBounds(12, 83, 120, 26);
+            _resolutionBox.SetBounds(12, 91, 120, 26);
 
+            _settingsLangLabel.UseMnemonic = false;
             _settingsLangLabel.Text = "Language";
             _settingsLangLabel.Font = HextechFonts.Create(7.5f);
             _settingsLangLabel.ForeColor = HextechColors.TextMuted;
             _settingsLangLabel.BackColor = Color.Transparent;
-            _settingsLangLabel.SetBounds(140, 66, 118, 14);
+            _settingsLangLabel.SetBounds(140, 71, 118, 18);
             _languageBox.AccessibleName = "Client Language";
             _languageBox.DropDownStyle = ComboBoxStyle.DropDownList;
             _languageBox.Font = HextechFonts.Create(8.2f);
@@ -5400,14 +5412,14 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _languageBox.Items.AddRange(new object[] { "Eng", "Por", "Spn", "Chs", "Kor", "Vtm" });
             _languageBox.SelectedIndex = 0;
             AttachDarkComboRenderer(_languageBox);
-            _languageBox.SetBounds(140, 83, 118, 26);
+            _languageBox.SetBounds(140, 91, 118, 26);
 
             _settingsDisplayCard.Controls.AddRange(new Control[] {
                 dispHead, _modeWindowedBtn, _modeBorderlessBtn, _modeFullBtn, _settingsResLabel, _resolutionBox, _settingsLangLabel, _languageBox
             });
 
             // Right Card: Frame Cap & Shaders
-            _settingsFpsCard.SetBounds(296, 130, 270, 128);
+            _settingsFpsCard.SetBounds(296, 134, 270, 148);
             _settingsFpsCard.BackColor = Color.Transparent;
             _settingsFpsCard.Paint += (s, e) =>
             {
@@ -5420,8 +5432,8 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 HextechColors.DrawMaterialBorder(e.Graphics, _settingsFpsCard.ClientRectangle, 12, HextechColors.MaterialOutlineVariant, 1.0f);
             };
 
-            Label fpsHead = new Label { Text = "FRAME CAP & SHADERS", Font = HextechFonts.Create(8.0f, FontStyle.Bold), ForeColor = HextechColors.GoldBright, BackColor = Color.Transparent };
-            fpsHead.SetBounds(14, 10, 236, 16);
+            Label fpsHead = new Label { UseMnemonic = false, Text = "FRAME CAP & SHADERS", Font = HextechFonts.Create(8.0f, FontStyle.Bold), ForeColor = HextechColors.GoldBright, BackColor = Color.Transparent };
+            fpsHead.SetBounds(14, 10, 250, 18);
 
             _fps60Btn.Text = "60 FPS";
             _fps60Btn.Font = HextechFonts.Create(7.5f, FontStyle.Bold);
@@ -5478,8 +5490,8 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     e.Graphics.FillPath(bg, gp);
                 HextechColors.DrawMaterialBorder(e.Graphics, _settingsS6GfxCard.ClientRectangle, 12, HextechColors.MaterialOutlineVariant, 1.0f);
             };
-            Label s6GfxHead = new Label { Text = "[OTHER] UI & [GRAPHICS]", Font = HextechFonts.Create(8.0f, FontStyle.Bold), ForeColor = HextechColors.GoldBright, BackColor = Color.Transparent };
-            s6GfxHead.SetBounds(12, 10, 168, 16);
+            Label s6GfxHead = new Label { UseMnemonic = false, Text = "[OTHER] UI & [GRAPHICS]", Font = HextechFonts.Create(8.0f, FontStyle.Bold), ForeColor = HextechColors.GoldBright, BackColor = Color.Transparent };
+            s6GfxHead.SetBounds(12, 10, 180, 18);
             _s6MaxAnisoBtn.Font = HextechFonts.Create(7.2f, FontStyle.Bold);
             _s6MaxAnisoBtn.Style = HextechButtonStyle.DarkSolid;
             _s6MaxAnisoBtn.SetBounds(184, 7, 74, 22);
@@ -5491,11 +5503,12 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 SyncGamingConfigButtons();
             };
 
+            _s6IfaceLabel.UseMnemonic = false;
             _s6IfaceLabel.Text = "CustomInterface";
             _s6IfaceLabel.Font = HextechFonts.Create(7.3f);
             _s6IfaceLabel.ForeColor = HextechColors.TextMuted;
             _s6IfaceLabel.BackColor = Color.Transparent;
-            _s6IfaceLabel.SetBounds(12, 32, 120, 14);
+            _s6IfaceLabel.SetBounds(12, 34, 120, 17);
             _s6CustomIfaceBox.AccessibleName = "Season 6 Custom Interface Theme";
             _s6CustomIfaceBox.DropDownStyle = ComboBoxStyle.DropDownList;
             _s6CustomIfaceBox.Font = HextechFonts.Create(8.0f);
@@ -5512,13 +5525,14 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             {
                 if (_s6CustomIfaceBox.SelectedIndex >= 0) _s6CustomInterface = _s6CustomIfaceBox.SelectedIndex;
             };
-            _s6CustomIfaceBox.SetBounds(12, 48, 120, 24);
+            _s6CustomIfaceBox.SetBounds(12, 52, 120, 24);
 
+            _s6ResLabel.UseMnemonic = false;
             _s6ResLabel.Text = "Resolution";
             _s6ResLabel.Font = HextechFonts.Create(7.3f);
             _s6ResLabel.ForeColor = HextechColors.TextMuted;
             _s6ResLabel.BackColor = Color.Transparent;
-            _s6ResLabel.SetBounds(140, 32, 118, 14);
+            _s6ResLabel.SetBounds(140, 34, 118, 17);
             _s6ResBox.AccessibleName = "S6 Screen Resolution";
             _s6ResBox.DropDownStyle = ComboBoxStyle.DropDownList;
             _s6ResBox.Font = HextechFonts.Create(8.0f);
@@ -5572,8 +5586,8 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     e.Graphics.FillPath(bg, gp);
                 HextechColors.DrawMaterialBorder(e.Graphics, _settingsS6AntiLagCard.ClientRectangle, 12, HextechColors.MaterialOutlineVariant, 1.0f);
             };
-            Label s6AntiHead = new Label { Text = "[ANTILAG] & [OPTIONS] FLAGS", Font = HextechFonts.Create(8.0f, FontStyle.Bold), ForeColor = HextechColors.GoldBright, BackColor = Color.Transparent };
-            s6AntiHead.SetBounds(12, 10, 246, 16);
+            Label s6AntiHead = new Label { UseMnemonic = false, Text = "[ANTILAG] & [OPTIONS] FLAGS", Font = HextechFonts.Create(8.0f, FontStyle.Bold), ForeColor = HextechColors.GoldBright, BackColor = Color.Transparent };
+            s6AntiHead.SetBounds(12, 10, 250, 18);
 
             _s6NoGlowBtn.Font = HextechFonts.Create(7.0f, FontStyle.Bold);
             _s6NoGlowBtn.Click += delegate { _s6NoGlow = _s6NoGlow == 1 ? 0 : 1; _glowEnabled = _s6NoGlow == 0; SyncGamingConfigButtons(); };
@@ -5605,7 +5619,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             });
 
             // Bottom Strip Card: Audio & Commander ID
-            _settingsAudioCard.SetBounds(16, 282, 550, 94);
+            _settingsAudioCard.SetBounds(16, 290, 550, 102);
             _settingsAudioCard.BackColor = Color.Transparent;
             _settingsAudioCard.Paint += (s, e) =>
             {
@@ -5629,24 +5643,26 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _volumeTrack.Minimum = 0;
             _volumeTrack.Maximum = 10;
             _volumeTrack.Value = 8;
-            _volumeTrack.TickStyle = TickStyle.None;
-            _volumeTrack.BackColor = HextechColors.BgCard;
             _volumeTrack.SetBounds(174, 14, 114, 28);
             _volumeTrack.ValueChanged += delegate { _volumeValueLabel.Text = "VOL " + _volumeTrack.Value; };
 
+            _volumeValueLabel.UseMnemonic = false;
             _volumeValueLabel.Text = "VOL 8";
             _volumeValueLabel.Font = HextechFonts.Create(8.0f, FontStyle.Bold);
             _volumeValueLabel.ForeColor = HextechColors.MaterialBlue;
             _volumeValueLabel.BackColor = Color.Transparent;
-            _volumeValueLabel.SetBounds(290, 20, 44, 18);
+            _volumeValueLabel.TextAlign = ContentAlignment.MiddleCenter;
+            _volumeValueLabel.SetBounds(290, 19, 52, 20);
 
+            _settingsAccountLabel.UseMnemonic = false;
             _settingsAccountLabel.Text = "Commander ID";
             _settingsAccountLabel.Font = HextechFonts.Create(7.8f);
             _settingsAccountLabel.ForeColor = HextechColors.TextMuted;
             _settingsAccountLabel.BackColor = Color.Transparent;
-            _settingsAccountLabel.SetBounds(340, 20, 82, 16);
+            _settingsAccountLabel.TextAlign = ContentAlignment.MiddleRight;
+            _settingsAccountLabel.SetBounds(344, 19, 104, 20);
 
-            _settingsAccountWrap.SetBounds(424, 14, 114, 28);
+            _settingsAccountWrap.SetBounds(452, 14, 134, 28);
             _settingsAccountWrap.BackColor = Color.Transparent;
             _settingsAccountWrap.Paint += (s, e) =>
             {
@@ -5662,9 +5678,9 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _accountIdBox.ForeColor = HextechColors.GoldBright;
             _accountIdBox.BorderStyle = BorderStyle.None;
             _accountIdBox.Font = HextechFonts.Create(8.5f);
-            _accountIdBox.MaxLength = 14;
+            _accountIdBox.MaxLength = 24;
             _accountIdBox.Text = _playerName;
-            _accountIdBox.SetBounds(8, 7, 98, 16);
+            _accountIdBox.SetBounds(8, 5, 118, 20);
             _accountIdBox.GotFocus += delegate { _settingsAccountWrap.Invalidate(); };
             _accountIdBox.LostFocus += delegate { _settingsAccountWrap.Invalidate(); };
             _accountIdBox.TextChanged += delegate
@@ -5676,17 +5692,18 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             };
             _settingsAccountWrap.Controls.Add(_accountIdBox);
 
+            _installPathLabel.UseMnemonic = false;
             _installPathLabel.Font = HextechFonts.Create(7.8f);
             _installPathLabel.ForeColor = HextechColors.CyanAccent;
             _installPathLabel.BackColor = Color.Transparent;
             _installPathLabel.AutoEllipsis = true;
-            _installPathLabel.SetBounds(12, 54, 526, 32);
+            _installPathLabel.SetBounds(12, 48, 526, 46);
 
             _settingsAudioCard.Controls.AddRange(new Control[] {
                 _sfxToggleBtn, _musicToggleBtn, _volumeTrack, _volumeValueLabel, _settingsAccountLabel, _settingsAccountWrap, _installPathLabel
             });
 
-            _settingsRawFrame.SetBounds(16, 56, 550, 320);
+            _settingsRawFrame.SetBounds(16, 58, 550, 320);
             _settingsRawFrame.BackColor = Color.Transparent;
             _settingsRawFrame.Padding = new Padding(10);
             _settingsRawFrame.Visible = false;
@@ -5713,7 +5730,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _settingsResetButton.Text = "RESET DEFAULTS";
             _settingsResetButton.Style = HextechButtonStyle.DarkSolid;
             _settingsResetButton.Font = HextechFonts.Create(8.0f, FontStyle.Bold);
-            _settingsResetButton.SetBounds(16, 386, 126, 32);
+            _settingsResetButton.SetBounds(16, 400, 140, 32);
             _settingsResetButton.Click += delegate
             {
                 _selectedPreset = 2;
@@ -5752,12 +5769,13 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 SyncGamingConfigButtons();
             };
 
+            _settingsFeedbackLabel.UseMnemonic = false;
             _settingsFeedbackLabel.Font = HextechFonts.Create(8.0f, FontStyle.Bold);
             _settingsFeedbackLabel.ForeColor = HextechColors.EmeraldOnline;
             _settingsFeedbackLabel.BackColor = Color.Transparent;
             _settingsFeedbackLabel.TextAlign = ContentAlignment.MiddleRight;
             _settingsFeedbackLabel.AutoEllipsis = true;
-            _settingsFeedbackLabel.SetBounds(148, 392, 174, 20);
+            _settingsFeedbackLabel.SetBounds(162, 406, 174, 20);
 
             _settingsBackHomeButton.Text = "BACK";
             _settingsBackHomeButton.Style = HextechButtonStyle.DarkSolid;
@@ -6275,7 +6293,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
 
         private void BuildBottomDock()
         {
-            _bottomDock.SetBounds(1, 523, 582, 76);
+            _bottomDock.SetBounds(1, 523, 582, 78);
             _bottomDock.BackColor = Color.Transparent;
             _bottomDock.Paint += (s, e) =>
             {
@@ -6288,7 +6306,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 HextechColors.DrawMaterialLine(g, 0, 0, _bottomDock.Width, 0, HextechColors.MaterialOutlineSubtle, 1.0f);
 
                 // Module 1 Pod Frame: Launch CTA + Readiness Progress
-                int podH = 54;
+                int podH = 58;
                 int podY = (_bottomDock.Height - podH) / 2;
                 int launchRight = Math.Max(310, _progressBar.Right + 10);
                 Rectangle launchPod = new Rectangle(12, podY, launchRight - 12, podH);
@@ -6298,14 +6316,14 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 HextechColors.DrawMaterialBorder(g, launchPod, 11, Color.FromArgb(56, 142, 144, 153), 1.0f);
 
                 // Server name + shortCode subline inside Launch Pod
-                Rectangle subRect = new Rectangle(_progressBar.Left, _progressBar.Bottom + 3, _progressBar.Width, 13);
-                using (var fSub = HextechFonts.Create(6.6f))
-                using (var fCode = HextechFonts.Create(6.6f, FontStyle.Bold))
+                Rectangle subRect = new Rectangle(_progressBar.Left, _progressBar.Bottom + 3, _progressBar.Width, 14);
+                using (var fSub = HextechFonts.Create(6.8f))
+                using (var fCode = HextechFonts.Create(6.8f, FontStyle.Bold))
                 {
                     string srvCode = (ActiveServer.ShortCode ?? "").ToUpperInvariant();
-                    Size codeSz = TextRenderer.MeasureText(g, srvCode, fCode, new Size(64, 13), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-                    TextRenderer.DrawText(g, ActiveServer.Name, fSub, new Rectangle(subRect.X, subRect.Y, Math.Max(40, subRect.Width - codeSz.Width - 6), 13), Color.FromArgb(142, 148, 162), TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-                    TextRenderer.DrawText(g, srvCode, fCode, new Rectangle(subRect.Right - codeSz.Width - 2, subRect.Y, codeSz.Width + 2, 13), HextechColors.TextMuted, TextFormatFlags.Right | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    Size codeSz = TextRenderer.MeasureText(g, srvCode, fCode, new Size(72, 14), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, ActiveServer.Name, fSub, new Rectangle(subRect.X, subRect.Y, Math.Max(40, subRect.Width - codeSz.Width - 6), 14), Color.FromArgb(142, 148, 162), TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, srvCode, fCode, new Rectangle(subRect.Right - codeSz.Width - 2, subRect.Y, codeSz.Width + 2, 14), HextechColors.TextMuted, TextFormatFlags.Right | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 }
 
                 // Module 2 Pod Frame: Segmented Portal + Launcher Modules
@@ -6329,7 +6347,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _playButton.Font = HextechFonts.Create(10.5f, FontStyle.Bold);
             _playButton.AccessibleName = "Play Selected Server";
             _playButton.AccessibleDescription = "Verifies main.exe pre-flight requirements and launches the selected MuOnline server.";
-            _playButton.SetBounds(18, 18, 162, 40);
+            _playButton.SetBounds(18, 18, 162, 42);
             _playButton.Click += async delegate
             {
                 var srv = ActiveServer;
@@ -6346,7 +6364,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _dockRegisterButton.Glyph = HextechGlyphKind.Register;
             _dockRegisterButton.Text = "Register";
             _dockRegisterButton.AccessibleName = "Register Account";
-            _dockRegisterButton.SetBounds(398, 18, 58, 40);
+            _dockRegisterButton.SetBounds(398, 17, 72, 44);
             _dockRegisterButton.Click += delegate
             {
                 OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.RegisterUrl, ActiveServer.WebsiteUrl, "/register"));
@@ -6355,7 +6373,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _dockStoreButton.Glyph = HextechGlyphKind.Store;
             _dockStoreButton.Text = "Store";
             _dockStoreButton.AccessibleName = "Open Web Store";
-            _dockStoreButton.SetBounds(460, 18, 58, 40);
+            _dockStoreButton.SetBounds(474, 17, 72, 44);
             _dockStoreButton.Click += delegate
             {
                 OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.StoreUrl, ActiveServer.WebsiteUrl, "/store"));
@@ -6364,37 +6382,39 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _dockRankingsButton.Glyph = HextechGlyphKind.Rankings;
             _dockRankingsButton.Text = "Rankings";
             _dockRankingsButton.AccessibleName = "View Rankings";
-            _dockRankingsButton.SetBounds(522, 18, 58, 40);
+            _dockRankingsButton.SetBounds(550, 17, 72, 44);
             _dockRankingsButton.Click += delegate
             {
                 OpenExternalUrl(ResolveConfiguredUrl(ActiveServer.RankingsUrl, ActiveServer.WebsiteUrl, "/rankings"));
             };
 
-            _statusLabel.Font = HextechFonts.Create(7.6f, FontStyle.Bold);
+            _statusLabel.UseMnemonic = false;
+            _statusLabel.Font = HextechFonts.Create(7.5f, FontStyle.Bold);
             _statusLabel.ForeColor = HextechColors.GoldBright;
             _statusLabel.BackColor = Color.Transparent;
             _statusLabel.AutoEllipsis = true;
-            _statusLabel.SetBounds(188, 18, 114, 15);
+            _statusLabel.SetBounds(188, 17, 152, 17);
 
-            _progressPctLabel.Font = HextechFonts.Create(7.6f, FontStyle.Bold);
+            _progressPctLabel.UseMnemonic = false;
+            _progressPctLabel.Font = HextechFonts.Create(7.5f, FontStyle.Bold);
             _progressPctLabel.ForeColor = HextechColors.CyanAccent;
             _progressPctLabel.BackColor = Color.Transparent;
             _progressPctLabel.TextAlign = ContentAlignment.MiddleRight;
-            _progressPctLabel.SetBounds(302, 18, 38, 15);
+            _progressPctLabel.SetBounds(342, 17, 42, 17);
 
             _progressBar.AccessibleName = "Client Zip Installation and Update Progress";
-            _progressBar.SetBounds(188, 36, 152, 6);
+            _progressBar.SetBounds(188, 38, 196, 6);
 
             _dockNotesButton.Glyph = HextechGlyphKind.Notes;
             _dockNotesButton.Text = "Notes";
             _dockNotesButton.AccessibleName = "Open Patch Notes Tab";
-            _dockNotesButton.SetBounds(592, 18, 56, 40);
+            _dockNotesButton.SetBounds(634, 17, 62, 44);
             _dockNotesButton.Click += delegate { _selectedNewsIndex = -1; SwitchModuleTab("news"); };
 
             _dockChatButton.Glyph = HextechGlyphKind.Chat;
             _dockChatButton.Text = "Chat";
             _dockChatButton.AccessibleName = "Open Game Chat Tab";
-            _dockChatButton.SetBounds(652, 18, 56, 40);
+            _dockChatButton.SetBounds(700, 17, 62, 44);
             _dockChatButton.Click += async delegate { SwitchModuleTab("chat"); await LoadChatMessagesAsync(ActiveServer); };
 
             _dockOnlineLabel.BackColor = Color.Transparent;
@@ -6445,7 +6465,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             int railW = compactRail ? 64 : Math.Min(292, Math.Max(246, (int)(cw * 0.224)));
             int mainW = cw - railW - 2;
             bool narrowDock = mainW <= 980;
-            int dockH = 76;
+            int dockH = 78;
             int dockY = ch - dockH - 1;
 
             int fw = Math.Max(998, cw - 2);
@@ -6478,18 +6498,18 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _settingsModule.SetBounds(1, topY, mainW, stageH);
 
             // Center Stage: Home & Merged Game Servers + Realms
-            _homeHeaderBar.SetBounds(14, 8, mainW - 28, 24);
-            int telemetryH = 54;
+            _homeHeaderBar.SetBounds(14, 8, mainW - 28, 28);
+            int telemetryH = 64;
             _homeTelemetryBar.SetBounds(14, stageH - telemetryH - 12, mainW - 28, telemetryH);
-            _homeServersContainer.SetBounds(14, 36, mainW - 28, Math.Max(160, stageH - telemetryH - 54));
-            bool needsScroll = (_cfg.Servers.Count * 124) > _homeServersContainer.Height;
+            _homeServersContainer.SetBounds(14, 40, mainW - 28, Math.Max(160, stageH - telemetryH - 60));
+            bool needsScroll = (_cfg.Servers.Count * 129) > _homeServersContainer.Height;
             int cardW = Math.Max(460, _homeServersContainer.ClientSize.Width - (needsScroll ? 20 : 2));
             int cardY = 0;
             foreach (var card in _mergedServerCards)
             {
-                card.SetBounds(0, cardY, cardW, 116);
+                card.SetBounds(0, cardY, cardW, 122);
                 card.Invalidate();
-                cardY += 124;
+                cardY += 129;
             }
 
             // News Module
@@ -6498,138 +6518,140 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 RebuildNewsCards();
 
             // Chat Module
-            _chatSyncStatusLabel.SetBounds(mainW - 352, 14, 102, 24);
-            _chatCountLabel.SetBounds(mainW - 246, 14, 76, 24);
-            _chatDiscordLink.SetBounds(mainW - 166, 14, 152, 24);
+            _chatSyncStatusLabel.SetBounds(mainW - 428, 14, 118, 24);
+            _chatCountLabel.SetBounds(mainW - 304, 14, 88, 24);
+            _chatDiscordLink.SetBounds(mainW - 210, 14, 196, 24);
             _chatFeedFrame.SetBounds(14, 44, mainW - 28, stageH - 128);
-            _chatNoticeLabel.SetBounds(14, stageH - 78, mainW - 28, 16);
+            _chatNoticeLabel.SetBounds(14, stageH - 78, mainW - 28, 18);
             int inputY = stageH - 56;
-            _chatClassBtn.SetBounds(14, inputY, 62, 30);
-            _chatChannelCombo.SetBounds(82, inputY, 76, 30);
-            _chatAuthorWrap.SetBounds(164, inputY, 114, 30);
-            _chatAuthorBox.SetBounds(8, 7, 98, 18);
+            _chatClassBtn.SetBounds(14, inputY, 64, 30);
+            _chatChannelCombo.SetBounds(84, inputY, 96, 30);
+            _chatAuthorWrap.SetBounds(186, inputY, 156, 30);
+            _chatAuthorBox.SetBounds(8, 6, 140, 20);
             _chatSendButton.SetBounds(mainW - 100, inputY, 86, 30);
-            int inputWrapW = Math.Max(110, mainW - 394);
-            _chatInputWrap.SetBounds(284, inputY, inputWrapW, 30);
-            _chatInputBox.SetBounds(8, 7, inputWrapW - 16, 18);
+            int inputWrapW = Math.Max(130, mainW - 454);
+            _chatInputWrap.SetBounds(348, inputY, inputWrapW, 30);
+            _chatInputBox.SetBounds(8, 6, inputWrapW - 16, 20);
 
             // Settings Module (responsive reflow for v4 config.ini, S6 Settings.ini, audio & Commander ID)
-            _configFormatSubLabel.SetBounds(16, 34, Math.Max(140, mainW - 510), 16);
+            _settingsHeaderLabel.SetBounds(16, 10, Math.Max(220, mainW - 520), 22);
+            _configFormatSubLabel.SetBounds(16, 33, Math.Max(220, mainW - 520), 18);
             _browseClientDirBtn.SetBounds(mainW - 492, 14, 78, 28);
             _detectIniBtn.SetBounds(mainW - 408, 14, 92, 28);
             _configFormatBtn.SetBounds(mainW - 310, 14, 108, 28);
             _exportRegBtn.SetBounds(mainW - 196, 14, 54, 28);
             _rawConfigToggleBtn.SetBounds(mainW - 136, 14, 120, 28);
+            _settingsProfileHead.SetBounds(16, 58, 280, 18);
             int presetW = (mainW - 32 - 24) / 4;
             for (int i = 0; i < 4; i++)
             {
-                if (_presetCards[i] != null) _presetCards[i].SetBounds(16 + i * (presetW + 8), 74, presetW, 48);
+                if (_presetCards[i] != null) _presetCards[i].SetBounds(16 + i * (presetW + 8), 78, presetW, 48);
             }
             int halfCardW = (mainW - 44) / 2;
-            int cfgCardH = 144;
-            _settingsDisplayCard.SetBounds(16, 130, halfCardW, cfgCardH);
+            int cfgCardH = 148;
+            _settingsDisplayCard.SetBounds(16, 134, halfCardW, cfgCardH);
             int modeGap = 4;
             int modeBtnW = Math.Max(64, (halfCardW - 24 - modeGap * 2) / 3);
-            _modeWindowedBtn.SetBounds(12, 34, modeBtnW, 28);
-            _modeBorderlessBtn.SetBounds(12 + modeBtnW + modeGap, 34, modeBtnW, 28);
-            _modeFullBtn.SetBounds(12 + (modeBtnW + modeGap) * 2, 34, halfCardW - 24 - (modeBtnW + modeGap) * 2, 28);
+            _modeWindowedBtn.SetBounds(12, 35, modeBtnW, 28);
+            _modeBorderlessBtn.SetBounds(12 + modeBtnW + modeGap, 35, modeBtnW, 28);
+            _modeFullBtn.SetBounds(12 + (modeBtnW + modeGap) * 2, 35, halfCardW - 24 - (modeBtnW + modeGap) * 2, 28);
             int halfSelectW = Math.Max(80, (halfCardW - 32) / 2);
-            _settingsResLabel.SetBounds(12, 76, halfSelectW, 14);
-            _resolutionBox.SetBounds(12, 94, halfSelectW, 26);
-            _settingsLangLabel.SetBounds(20 + halfSelectW, 76, halfSelectW, 14);
-            _languageBox.SetBounds(20 + halfSelectW, 94, halfCardW - 32 - halfSelectW, 26);
+            _settingsResLabel.SetBounds(12, 71, halfSelectW, 18);
+            _resolutionBox.SetBounds(12, 91, halfSelectW, 26);
+            _settingsLangLabel.SetBounds(20 + halfSelectW, 71, halfSelectW, 18);
+            _languageBox.SetBounds(20 + halfSelectW, 91, halfCardW - 32 - halfSelectW, 26);
 
-            _settingsFpsCard.SetBounds(28 + halfCardW, 130, halfCardW, cfgCardH);
+            _settingsFpsCard.SetBounds(28 + halfCardW, 134, halfCardW, cfgCardH);
             int fpsGap = 4;
             int fpsBtnW = Math.Max(46, (halfCardW - 24 - fpsGap * 3) / 4);
-            _fps60Btn.SetBounds(12, 34, fpsBtnW, 28);
-            _fps120Btn.SetBounds(12 + fpsBtnW + fpsGap, 34, fpsBtnW, 28);
-            _fps144Btn.SetBounds(12 + (fpsBtnW + fpsGap) * 2, 34, fpsBtnW, 28);
-            _fpsMaxBtn.SetBounds(12 + (fpsBtnW + fpsGap) * 3, 34, halfCardW - 24 - (fpsBtnW + fpsGap) * 3, 28);
+            _fps60Btn.SetBounds(12, 35, fpsBtnW, 28);
+            _fps120Btn.SetBounds(12 + fpsBtnW + fpsGap, 35, fpsBtnW, 28);
+            _fps144Btn.SetBounds(12 + (fpsBtnW + fpsGap) * 2, 35, fpsBtnW, 28);
+            _fpsMaxBtn.SetBounds(12 + (fpsBtnW + fpsGap) * 3, 35, halfCardW - 24 - (fpsBtnW + fpsGap) * 3, 28);
             int shaderW = Math.Max(90, (halfCardW - 30) / 2);
-            _shaderGlowBtn.SetBounds(12, 72, shaderW, 26);
-            _shaderChromeBtn.SetBounds(18 + shaderW, 72, halfCardW - 30 - shaderW, 26);
-            _shaderFxaaBtn.SetBounds(12, 104, shaderW, 26);
-            _shaderFogBtn.SetBounds(18 + shaderW, 104, halfCardW - 30 - shaderW, 26);
+            _shaderGlowBtn.SetBounds(12, 72, shaderW, 28);
+            _shaderChromeBtn.SetBounds(18 + shaderW, 72, halfCardW - 30 - shaderW, 28);
+            _shaderFxaaBtn.SetBounds(12, 106, shaderW, 28);
+            _shaderFogBtn.SetBounds(18 + shaderW, 106, halfCardW - 30 - shaderW, 28);
 
-            _settingsS6GfxCard.SetBounds(16, 130, halfCardW, cfgCardH);
+            _settingsS6GfxCard.SetBounds(16, 134, halfCardW, cfgCardH);
             _s6MaxAnisoBtn.SetBounds(halfCardW - 92, 7, 80, 22);
-            _s6IfaceLabel.SetBounds(12, 32, halfSelectW, 14);
-            _s6CustomIfaceBox.SetBounds(12, 48, halfSelectW, 24);
-            _s6ResLabel.SetBounds(20 + halfSelectW, 32, halfSelectW, 14);
-            _s6ResBox.SetBounds(20 + halfSelectW, 48, halfCardW - 32 - halfSelectW, 24);
+            _s6IfaceLabel.SetBounds(12, 34, halfSelectW, 17);
+            _s6CustomIfaceBox.SetBounds(12, 52, halfSelectW, 24);
+            _s6ResLabel.SetBounds(20 + halfSelectW, 34, halfSelectW, 17);
+            _s6ResBox.SetBounds(20 + halfSelectW, 52, halfCardW - 32 - halfSelectW, 24);
             int s6C3Gap = 4;
             int s6C3W = Math.Max(68, (halfCardW - 24 - s6C3Gap * 2) / 3);
-            _s6AnisoBtn.SetBounds(12, 82, s6C3W, 24);
-            _s6FogBtn.SetBounds(12 + s6C3W + s6C3Gap, 82, s6C3W, 24);
-            _s6TronBtn.SetBounds(12 + (s6C3W + s6C3Gap) * 2, 82, halfCardW - 24 - (s6C3W + s6C3Gap) * 2, 24);
-            _s6WideBtn.SetBounds(12, 111, s6C3W, 24);
-            _s6SkyBoxBtn.SetBounds(12 + s6C3W + s6C3Gap, 111, s6C3W, 24);
-            _s6DayNightBtn.SetBounds(12 + (s6C3W + s6C3Gap) * 2, 111, halfCardW - 24 - (s6C3W + s6C3Gap) * 2, 24);
+            _s6AnisoBtn.SetBounds(12, 86, s6C3W, 25);
+            _s6FogBtn.SetBounds(12 + s6C3W + s6C3Gap, 86, s6C3W, 25);
+            _s6TronBtn.SetBounds(12 + (s6C3W + s6C3Gap) * 2, 86, halfCardW - 24 - (s6C3W + s6C3Gap) * 2, 25);
+            _s6WideBtn.SetBounds(12, 115, s6C3W, 25);
+            _s6SkyBoxBtn.SetBounds(12 + s6C3W + s6C3Gap, 115, s6C3W, 25);
+            _s6DayNightBtn.SetBounds(12 + (s6C3W + s6C3Gap) * 2, 115, halfCardW - 24 - (s6C3W + s6C3Gap) * 2, 25);
 
-            _settingsS6AntiLagCard.SetBounds(28 + halfCardW, 130, halfCardW, cfgCardH);
+            _settingsS6AntiLagCard.SetBounds(28 + halfCardW, 134, halfCardW, cfgCardH);
             int alGap = 4;
             int alW = Math.Max(46, (halfCardW - 24 - alGap * 3) / 4);
-            _s6NoGlowBtn.SetBounds(12, 34, alW, 28);
-            _s6NoDynBtn.SetBounds(12 + alW + alGap, 34, alW, 28);
-            _s6NoSkillBtn.SetBounds(12 + (alW + alGap) * 2, 34, alW, 28);
-            _s6NoWingsBtn.SetBounds(12 + (alW + alGap) * 3, 34, halfCardW - 24 - (alW + alGap) * 3, 28);
-            _s6NoShadowBtn.SetBounds(12, 68, alW, 28);
-            _s6NoBlurBtn.SetBounds(12 + alW + alGap, 68, alW, 28);
-            _s6NoStaticBtn.SetBounds(12 + (alW + alGap) * 2, 68, alW, 28);
-            _s6ReduceMemBtn.SetBounds(12 + (alW + alGap) * 3, 68, halfCardW - 24 - (alW + alGap) * 3, 28);
-            _s6HpPlayerBtn.SetBounds(12, 106, s6C3W, 26);
-            _s6HpMobBtn.SetBounds(12 + s6C3W + s6C3Gap, 106, s6C3W, 26);
-            _s6DiscordBtn.SetBounds(12 + (s6C3W + s6C3Gap) * 2, 106, halfCardW - 24 - (s6C3W + s6C3Gap) * 2, 26);
+            _s6NoGlowBtn.SetBounds(12, 35, alW, 28);
+            _s6NoDynBtn.SetBounds(12 + alW + alGap, 35, alW, 28);
+            _s6NoSkillBtn.SetBounds(12 + (alW + alGap) * 2, 35, alW, 28);
+            _s6NoWingsBtn.SetBounds(12 + (alW + alGap) * 3, 35, halfCardW - 24 - (alW + alGap) * 3, 28);
+            _s6NoShadowBtn.SetBounds(12, 71, alW, 28);
+            _s6NoBlurBtn.SetBounds(12 + alW + alGap, 71, alW, 28);
+            _s6NoStaticBtn.SetBounds(12 + (alW + alGap) * 2, 71, alW, 28);
+            _s6ReduceMemBtn.SetBounds(12 + (alW + alGap) * 3, 71, halfCardW - 24 - (alW + alGap) * 3, 28);
+            _s6HpPlayerBtn.SetBounds(12, 109, s6C3W, 26);
+            _s6HpMobBtn.SetBounds(12 + s6C3W + s6C3Gap, 109, s6C3W, 26);
+            _s6DiscordBtn.SetBounds(12 + (s6C3W + s6C3Gap) * 2, 109, halfCardW - 24 - (s6C3W + s6C3Gap) * 2, 26);
 
             int audioCardW = mainW - 32;
-            _settingsAudioCard.SetBounds(16, 282, audioCardW, 94);
+            _settingsAudioCard.SetBounds(16, 290, audioCardW, 102);
             _sfxToggleBtn.SetBounds(12, 14, 72, 28);
             _musicToggleBtn.SetBounds(90, 14, 78, 28);
-            int rightAccountW = Math.Min(180, Math.Max(114, audioCardW / 5));
-            int accountLabelW = 84;
-            int accountLabelX = audioCardW - 12 - rightAccountW - accountLabelW - 4;
-            int volValX = accountLabelX - 50;
-            int trackW = Math.Max(80, volValX - 178);
+            int rightAccountW = Math.Min(184, Math.Max(132, audioCardW / 5));
+            int accountLabelW = 104;
+            int accountLabelX = audioCardW - 12 - rightAccountW - accountLabelW - 6;
+            int volValX = accountLabelX - 58;
+            int trackW = Math.Max(80, volValX - 180);
             _volumeTrack.SetBounds(174, 14, trackW, 28);
-            _volumeValueLabel.SetBounds(volValX, 20, 44, 18);
-            _settingsAccountLabel.SetBounds(accountLabelX, 20, accountLabelW, 16);
+            _volumeValueLabel.SetBounds(volValX, 19, 52, 20);
+            _settingsAccountLabel.SetBounds(accountLabelX, 19, accountLabelW, 20);
             _settingsAccountWrap.SetBounds(audioCardW - 12 - rightAccountW, 14, rightAccountW, 28);
-            _accountIdBox.SetBounds(8, 7, rightAccountW - 16, 16);
-            _installPathLabel.SetBounds(12, 54, audioCardW - 24, 32);
+            _accountIdBox.SetBounds(8, 5, rightAccountW - 16, 20);
+            _installPathLabel.SetBounds(12, 48, audioCardW - 24, 46);
 
-            _settingsRawFrame.SetBounds(16, 56, mainW - 32, Math.Max(140, stageH - 124));
-            int footerBtnY = Math.Max(384, stageH - 46);
-            _settingsResetButton.SetBounds(16, footerBtnY, 126, 32);
-            _settingsFeedbackLabel.SetBounds(148, footerBtnY + 6, Math.Max(60, mainW - 394), 20);
+            _settingsRawFrame.SetBounds(16, 58, mainW - 32, Math.Max(140, stageH - 120));
+            int footerBtnY = Math.Max(400, stageH - 46);
+            _settingsResetButton.SetBounds(16, footerBtnY, 140, 32);
+            _settingsFeedbackLabel.SetBounds(162, footerBtnY + 6, Math.Max(60, mainW - 408), 20);
             _settingsBackHomeButton.SetBounds(mainW - 244, footerBtnY, 86, 32);
             _settingsBackButton.SetBounds(mainW - 150, footerBtnY, 134, 32);
 
             // Bottom Dock: 3-Pod Compact Modular Architecture (Launch Pod | Portal & Modules Pod | Status Capsule)
             _bottomDock.SetBounds(1, dockY, mainW, dockH);
             int dockPodY = 11;
-            int playW = narrowDock ? 156 : 168;
-            int progW = narrowDock ? 142 : 154;
-            _playButton.SetBounds(18, 18, playW, 40);
+            int playW = narrowDock ? 154 : 168;
+            int progW = narrowDock ? 168 : 196;
+            _playButton.SetBounds(18, 18, playW, 42);
             int progX = 18 + playW + 8;
-            _statusLabel.SetBounds(progX, 18, progW - 40, 15);
-            _progressPctLabel.SetBounds(progX + progW - 38, 18, 38, 15);
-            _progressBar.SetBounds(progX, 36, progW, 6);
+            _statusLabel.SetBounds(progX, 17, progW - 44, 17);
+            _progressPctLabel.SetBounds(progX + progW - 42, 17, 42, 17);
+            _progressBar.SetBounds(progX, 38, progW, 6);
 
             int launchPodRight = progX + progW + 10;
-            int statusPodW = narrowDock ? 146 : 162;
+            int statusPodW = narrowDock ? 146 : 164;
             int statusPodX = mainW - statusPodW - 12;
-            _dockOnlineLabel.SetBounds(statusPodX, dockPodY, statusPodW, 54);
+            _dockOnlineLabel.SetBounds(statusPodX, dockPodY, statusPodW, 56);
 
-            int pTileW = narrowDock ? 58 : 60;
-            int mTileW = narrowDock ? 54 : 56;
-            int tileH = 40;
+            int pTileW = narrowDock ? 68 : 76;
+            int mTileW = narrowDock ? 58 : 66;
+            int tileH = 44;
             int tileGap = 4;
             int divGap = 11;
             int navInnerW = (pTileW * 3) + (tileGap * 2) + divGap + (mTileW * 2) + tileGap;
             int navAreaMid = (launchPodRight + statusPodX) / 2;
             int navStartX = Math.Max(launchPodRight + 14, navAreaMid - (navInnerW / 2));
-            int tileY = 18;
+            int tileY = 17;
             _dockRegisterButton.SetBounds(navStartX, tileY, pTileW, tileH);
             _dockStoreButton.SetBounds(navStartX + pTileW + tileGap, tileY, pTileW, tileH);
             _dockRankingsButton.SetBounds(navStartX + (pTileW + tileGap) * 2, tileY, pTileW, tileH);
@@ -6789,6 +6811,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
         {
             using (Form dlg = new Form())
             {
+                dlg.AutoScaleMode = AutoScaleMode.None;
                 dlg.Text = "Player Profile & Character Class Icon (Season 1 - 22)";
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.StartPosition = FormStartPosition.CenterParent;
@@ -6819,9 +6842,9 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 previewBar.SetBounds(16, 64, 616, 74);
                 previewBar.BackColor = HextechColors.BgRail;
 
-                Label nameLbl = new Label { Text = "PLAYER NAME (SHOWN IN PROFILE & CHAT)", Left = 276, Top = 11, Width = 324, Height = 15, ForeColor = HextechColors.TextMuted, BackColor = Color.Transparent, Font = HextechFonts.Create(7.2f, FontStyle.Bold) };
+                Label nameLbl = new Label { UseMnemonic = false, Text = "PLAYER NAME (SHOWN IN PROFILE & CHAT)", Left = 276, Top = 11, Width = 324, Height = 16, ForeColor = HextechColors.TextMuted, BackColor = Color.Transparent, Font = HextechFonts.Create(7.2f, FontStyle.Bold) };
                 var nameWrap = new DoubleBufferedPanel { Left = 276, Top = 30, Width = 324, Height = 30, BackColor = HextechColors.BgCard };
-                TextBox nameBox = new TextBox { Text = _playerName, Left = 10, Top = 6, Width = 304, Height = 18, MaxLength = 24, BackColor = HextechColors.BgTop, ForeColor = HextechColors.GoldBright, BorderStyle = BorderStyle.None, Font = HextechFonts.Create(9.2f) };
+                TextBox nameBox = new TextBox { Text = _playerName, Left = 10, Top = 6, Width = 304, Height = 20, MaxLength = 24, BackColor = HextechColors.BgTop, ForeColor = HextechColors.GoldBright, BorderStyle = BorderStyle.None, Font = HextechFonts.Create(9.2f) };
                 nameWrap.Paint += (s, e) =>
                 {
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -6861,9 +6884,9 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 };
                 previewBar.Controls.AddRange(new Control[] { nameLbl, nameWrap });
 
-                Label gridLbl = new Label { Text = "AVAILABLE CHARACTER CLASS ICONS", Left = 16, Top = 148, Width = 380, Height = 16, ForeColor = HextechColors.TextMuted, Font = HextechFonts.Create(7.8f, FontStyle.Bold) };
-                Label gridCountLbl = new Label { Text = "16 CLASSES \\u00b7 S1-S22", Left = 440, Top = 148, Width = 192, Height = 16, TextAlign = ContentAlignment.MiddleRight, ForeColor = HextechColors.MaterialBlue, Font = HextechFonts.Create(7.6f, FontStyle.Bold) };
-                Label errLbl = new Label { Text = "", Left = 16, Top = 514, Width = 380, Height = 20, ForeColor = HextechColors.RedAlert, BackColor = Color.Transparent, Font = HextechFonts.Create(8.0f, FontStyle.Bold) };
+                Label gridLbl = new Label { UseMnemonic = false, Text = "AVAILABLE CHARACTER CLASS ICONS", Left = 16, Top = 148, Width = 380, Height = 18, ForeColor = HextechColors.TextMuted, Font = HextechFonts.Create(7.8f, FontStyle.Bold) };
+                Label gridCountLbl = new Label { UseMnemonic = false, Text = "16 CLASSES \\u00b7 S1-S22", Left = 440, Top = 148, Width = 192, Height = 18, TextAlign = ContentAlignment.MiddleRight, ForeColor = HextechColors.MaterialBlue, Font = HextechFonts.Create(7.6f, FontStyle.Bold) };
+                Label errLbl = new Label { UseMnemonic = false, Text = "", Left = 16, Top = 514, Width = 380, Height = 20, ForeColor = HextechColors.RedAlert, BackColor = Color.Transparent, Font = HextechFonts.Create(8.0f, FontStyle.Bold) };
 
                 FlowLayoutPanel grid = new FlowLayoutPanel { Left = 16, Top = 168, Width = 616, Height = 334, AutoScroll = true, BackColor = HextechColors.BgShell, Padding = new Padding(2, 2, 0, 2) };
                 HextechColors.ApplyDarkScrollbars(grid);
@@ -6969,6 +6992,20 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             RenderFilteredChat(false);
         }
 
+        private static bool ChatEntriesMatchPending(ChatEntry confirmed, ChatEntry pending)
+        {
+            if (confirmed == null || pending == null) return false;
+            if (!string.IsNullOrWhiteSpace(confirmed.ClientMessageId) &&
+                !string.IsNullOrWhiteSpace(pending.ClientMessageId) &&
+                string.Equals(confirmed.ClientMessageId.Trim(), pending.ClientMessageId.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            return string.Equals((confirmed.Channel ?? "").Trim(), (pending.Channel ?? "").Trim(), StringComparison.OrdinalIgnoreCase)
+                && string.Equals((confirmed.Author ?? "").Trim(), (pending.Author ?? "").Trim(), StringComparison.OrdinalIgnoreCase)
+                && string.Equals((confirmed.Text ?? "").Trim(), (pending.Text ?? "").Trim(), StringComparison.Ordinal);
+        }
+
         private void RenderFilteredChat(bool forceRedraw)
         {
             string sig = ComputeChatSignature();
@@ -6979,7 +7016,15 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             _lastRenderedChatSig = sig;
             _chatFeedBox.Clear();
             var combined = new List<ChatEntry>(_cachedChat);
-            foreach (var p in _pendingLocalChat) combined.Add(p);
+            foreach (var p in _pendingLocalChat)
+            {
+                bool alreadyConfirmed = false;
+                foreach (var c in _cachedChat)
+                {
+                    if (ChatEntriesMatchPending(c, p)) { alreadyConfirmed = true; break; }
+                }
+                if (!alreadyConfirmed) combined.Add(p);
+            }
 
             int shown = 0;
             foreach (var m in combined)
@@ -7592,6 +7637,65 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             }
         }
 
+        private void ApplyChatMessagesDto(ServerProfileEntry srv, Dictionary<string, object> dto)
+        {
+            var list = dto != null && dto.ContainsKey("messages") ? dto["messages"] as ArrayList : null;
+            _cachedChat.Clear();
+            if (list != null)
+            {
+                foreach (Dictionary<string, object> m in list)
+                {
+                    DateTime dt;
+                    string tsRaw = DictStr(m, "timestamp", "");
+                    string timeLbl = DateTime.TryParse(tsRaw, out dt) ? dt.ToLocalTime().ToString("HH:mm") : DateTime.Now.ToString("HH:mm");
+                    string msgId = DictStr(m, "id", "");
+                    string cMsgId = DictStr(m, "clientMessageId", "");
+                    bool isVerified = DictBool(m, "verifiedByServer", true);
+                    string dStatus = DictStr(m, "deliveryStatus", isVerified ? "verified" : "sending");
+                    _cachedChat.Add(new ChatEntry {
+                        Id = msgId,
+                        ClientMessageId = cMsgId,
+                        Channel = DictStr(m, "channel", "Global"),
+                        Author = DictStr(m, "author", "Player"),
+                        Role = DictStr(m, "role", "player"),
+                        CharacterClassId = DictStr(m, "characterClassId", ""),
+                        CharacterClass = DictStr(m, "characterClass", ""),
+                        Text = DictStr(m, "text", ""),
+                        TimeLabel = timeLbl,
+                        DeliveryStatus = dStatus,
+                        VerifiedByServer = isVerified
+                    });
+                }
+            }
+            for (int p = _pendingLocalChat.Count - 1; p >= 0; p--)
+            {
+                var pending = _pendingLocalChat[p];
+                bool matched = false;
+                foreach (var confirmed in _cachedChat)
+                {
+                    if (ChatEntriesMatchPending(confirmed, pending)) { matched = true; break; }
+                }
+                if (matched) _pendingLocalChat.RemoveAt(p);
+            }
+            _chatSyncOnline = true;
+            _chatSyncStatusLabel.ForeColor = HextechColors.EmeraldOnline;
+            _chatSyncStatusLabel.Text = "LIVE 1s SYNC";
+            if (!_webServerOnline)
+            {
+                _webServerChecked = true;
+                _webServerOnline = true;
+                _topBar.Invalidate();
+                _dockOnlineLabel.Invalidate();
+            }
+            RenderFilteredChat(true);
+            if (_cachedChat.Count > 0)
+            {
+                var last = _cachedChat[_cachedChat.Count - 1];
+                srv.InitialChatSnippet = last.Author + ": " + last.Text;
+                _chatPromoCard.Kicker = srv.InitialChatSnippet;
+            }
+        }
+
         private async Task LoadChatMessagesAsync(ServerProfileEntry srv)
         {
             if (string.IsNullOrWhiteSpace(srv.ChatUrl) || _loadingChat) return;
@@ -7603,51 +7707,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 if (ActiveServer.Id != targetId) return;
 
                 var dto = Json.Deserialize<Dictionary<string, object>>(raw);
-                var list = dto != null && dto.ContainsKey("messages") ? dto["messages"] as ArrayList : null;
-                _cachedChat.Clear();
-                var confirmedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                if (list != null)
-                {
-                    foreach (Dictionary<string, object> m in list)
-                    {
-                        DateTime dt;
-                        string tsRaw = DictStr(m, "timestamp", "");
-                        string timeLbl = DateTime.TryParse(tsRaw, out dt) ? dt.ToLocalTime().ToString("HH:mm") : DateTime.Now.ToString("HH:mm");
-                        string msgId = DictStr(m, "id", "");
-                        string cMsgId = DictStr(m, "clientMessageId", "");
-                        bool isVerified = DictBool(m, "verifiedByServer", true);
-                        string dStatus = DictStr(m, "deliveryStatus", isVerified ? "verified" : "sending");
-                        if (!string.IsNullOrWhiteSpace(cMsgId)) confirmedIds.Add(cMsgId);
-                        _cachedChat.Add(new ChatEntry {
-                            Id = msgId,
-                            ClientMessageId = cMsgId,
-                            Channel = DictStr(m, "channel", "Global"),
-                            Author = DictStr(m, "author", "Player"),
-                            Role = DictStr(m, "role", "player"),
-                            CharacterClassId = DictStr(m, "characterClassId", ""),
-                            CharacterClass = DictStr(m, "characterClass", ""),
-                            Text = DictStr(m, "text", ""),
-                            TimeLabel = timeLbl,
-                            DeliveryStatus = dStatus,
-                            VerifiedByServer = isVerified
-                        });
-                    }
-                }
-                for (int p = _pendingLocalChat.Count - 1; p >= 0; p--)
-                {
-                    if (!string.IsNullOrWhiteSpace(_pendingLocalChat[p].ClientMessageId) && confirmedIds.Contains(_pendingLocalChat[p].ClientMessageId))
-                        _pendingLocalChat.RemoveAt(p);
-                }
-                _chatSyncOnline = true;
-                _chatSyncStatusLabel.ForeColor = HextechColors.EmeraldOnline;
-                _chatSyncStatusLabel.Text = "LIVE 1s SYNC";
-                RenderFilteredChat(false);
-                if (_cachedChat.Count > 0)
-                {
-                    var last = _cachedChat[_cachedChat.Count - 1];
-                    srv.InitialChatSnippet = last.Author + ": " + last.Text;
-                    _chatPromoCard.Kicker = srv.InitialChatSnippet;
-                }
+                ApplyChatMessagesDto(srv, dto);
             }
             catch
             {
@@ -7669,6 +7729,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
 
         private async Task SendChatMessageAsync(ServerProfileEntry srv)
         {
+            if (_sendingChat) return;
             string txt = _chatInputBox.Text.Trim();
             string author = _chatAuthorBox.Text.Trim();
             if (author.Length < 2)
@@ -7678,6 +7739,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                 return;
             }
             if (txt.Length == 0 || string.IsNullOrWhiteSpace(srv.ChatUrl)) return;
+            _sendingChat = true;
             _chatSendButton.Enabled = false;
             _chatNoticeLabel.Text = "";
             string clientMsgId = "win-" + Guid.NewGuid().ToString("N").Substring(0, 10);
@@ -7727,7 +7789,16 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     _chatNoticeLabel.ForeColor = HextechColors.DiscordText;
                     _chatNoticeLabel.Text = "Verified on WebServer & sent to " + srv.DiscordChannel + " on Discord.";
                 }
-                await LoadChatMessagesAsync(srv);
+                _pendingLocalChat.Remove(optimistic);
+                if (dto != null && dto.ContainsKey("messages"))
+                {
+                    ApplyChatMessagesDto(srv, dto);
+                }
+                else
+                {
+                    while (_loadingChat) await Task.Delay(40);
+                    await LoadChatMessagesAsync(srv);
+                }
             }
             catch
             {
@@ -7739,6 +7810,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
             }
             finally
             {
+                _sendingChat = false;
                 _chatSendButton.Enabled = true;
             }
         }
@@ -7843,7 +7915,7 @@ ${formatCSharpChunkedBase64('private', 'EmbeddedCastlesBgPngBase64', EMBEDDED_CA
                     _playButton.Text = "UPDATE (" + activePending + ")";
                     _playButton.Tone = PlayBevelTone.AmberSync;
                     _playButton.Enabled = true;
-                    _statusLabel.Text = "UPDATE READY: " + activePending + " FILE(S) (" + FormatSizeShort(activePendingBytes) + ")";
+                    _statusLabel.Text = "UPDATE (" + activePending + "): " + FormatSizeShort(activePendingBytes);
                     _progressPctLabel.Text = "0%";
                     _progressBar.Value = 0;
                     _progressBar.FillColor = HextechColors.GoldPrimary;
